@@ -10,5 +10,6 @@ See `ROADMAP.md` for the planned graph-based engine.
 - `public/`: the static rating page.
 - `scripts/refresh.js`: runs one recommendation refresh from the CLI.
 - `dev/`: a local pf rule that forwards port 80 to 7000.
+- `deploy/`: the launchd service and the deploy notes for the Mac mini.
 - `test/`: `node:test` suites, run with `npm test`.
 - `.cache/` (git-ignored): ratings, recommendations, and the deck pool.

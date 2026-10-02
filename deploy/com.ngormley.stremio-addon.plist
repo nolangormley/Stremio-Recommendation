@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.ngormley.stremio-addon</string>
+	<key>ProgramArguments</key>
+	<array>
+		<!-- caffeinate holds a no-sleep assertion for as long as the server runs. -->
+		<string>/usr/bin/caffeinate</string>
+		<string>-is</string>
+		<string>/opt/homebrew/bin/node</string>
+		<string>index.js</string>
+	</array>
+	<key>WorkingDirectory</key>
+	<string>/Users/nolan/apps/stremio_fork</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<!-- The refresh runs `uv`, which Homebrew installs. -->
+		<key>PATH</key>
+		<string>/opt/homebrew/bin:/usr/bin:/bin</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>ThrottleInterval</key>
+	<integer>30</integer>
+	<key>StandardOutPath</key>
+	<string>/Users/nolan/Library/Logs/stremio-addon.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/nolan/Library/Logs/stremio-addon.log</string>
+</dict>
+</plist>
