@@ -3,12 +3,16 @@
 The Python recommender engine (uv project).
 It builds a title graph from IMDb, TMDB, and MovieLens data in DuckDB.
 
-- `src/engine/cli.py`: the `engine` command. Run `uv run engine download|ingest|tmdb|movielens|graph|similar <title>`. The `tmdb` command needs `--env-file ../.env`. Data goes in `data/` (git-ignored): `data/raw/` for the source files and `data/engine.duckdb`.
+- `src/engine/cli.py`: the `engine` command. Run `uv run engine download|ingest|tmdb|movielens|graph|similar <title>|recommend --profile <name>`. The `tmdb` command needs `--env-file ../.env`. Data goes in `data/` (git-ignored): `data/raw/` for the source files and `data/engine.duckdb`.
 - `src/engine/imdb.py`: `download()` fetches the IMDb TSVs and skips files that exist. `ingest()` builds these tables:
   - `titles`: movies and series above a vote floor
   - `credits`: title, person, role, and billing, merged from `title.principals` and `title.crew`
   - `people`
 - `src/engine/tmdb.py`: `enrich()` fetches keywords and the collection for each title into `tmdb_titles` and `tmdb_keywords`. It is resumable: it fetches most-voted titles first, records titles that TMDB does not know, retries failures on the next run, and backs off on 429.
 - `src/engine/movielens.py`: `download()` and `ingest()` write `ml_ratings`: MovieLens 32M joined to titles through `links.csv`, with each user capped to their 500 most recent ratings. `similarity()` writes `corating_edges`: the top 50 neighbors per title by adjusted cosine (user-mean-centered) with shrinkage. It is computed in blocks of 1000 titles, takes about 75 s, and peaks at about 4.6 GB RAM.
-- `src/engine/graph.py`: `build()` writes `graph_edges` (title, feature, weight). A feature is a person, a genre, or a TMDB keyword (when the TMDB tables exist). Each weight is a role weight (`ROLE_WEIGHTS`, plus billing for actors) multiplied by the feature IDF. `load()` makes an L2-row-normalized sparse `Graph`. `load()` also loads `corating_edges` as a symmetric title x title matrix. `similar()` blends feature cosine and co-rating similarity (`CORATING_MIX`). Each signal is scaled to its per-query maximum first. Titles without co-ratings (series, or titles after 2023) use features only.
+- `src/engine/graph.py`: `build()` writes `graph_edges` (title, feature, weight). A feature is a person, a genre, or a TMDB keyword (when the TMDB tables exist). Each weight is a role weight (`ROLE_WEIGHTS`, plus billing for actors) multiplied by the feature IDF. `load()` makes an L2-row-normalized sparse `Graph`. `load()` also loads `corating_edges` as a symmetric title x title matrix. `blended_similarity()` gives the similarity of every title to a set of titles on one absolute scale, so it can be summed. The feature cosine is shrunk by shared-feature count (`SHARED_SHRINKAGE`). The co-ratings are scaled by `corating_scale` (the ratio of the median best match of each signal) and mixed in by `CORATING_MIX`, but only where both titles have co-rating data. `similar()` ranks by it.
+- `src/engine/recommend.py`: makes personal recommendations from `.cache/ratings.json`.
+  - `seed_weights()` centers each rating on the profile mean in standard deviations; "not interested" is a strong negative and "haven't seen" is neutral.
+  - `score_profile()` sums seed weight times `blended_similarity` over each seed's 100 nearest titles.
+  - `recommend()` returns the top titles per kind. It blends several profiles (each scaled to its max), leaves out titles that any member judged, filters out IMDb ratings below 6, keeps one title per TMDB collection, halves the score of franchises the profile already knows, and lists the liked seeds behind each pick.
 - `tests/`: pytest with small fixtures; run it with `uv run pytest`.

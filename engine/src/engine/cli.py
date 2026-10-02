@@ -1,14 +1,17 @@
 import argparse
+import json
 import os
+from dataclasses import asdict
 from pathlib import Path
 
 import duckdb
 
-from engine import graph, imdb, movielens, tmdb
+from engine import graph, imdb, movielens, recommend, tmdb
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 RAW_DIR = DATA_DIR / "raw"
 DB_PATH = DATA_DIR / "engine.duckdb"
+RATINGS_PATH = DATA_DIR.parents[1] / ".cache" / "ratings.json"
 TITLE_LABEL = "name || ' (' || coalesce(start_year::VARCHAR, '?') || ')'"
 
 
@@ -43,6 +46,30 @@ def print_similar(query: str, count: int) -> None:
         print(f"  {neighbor.score:.3f}  {names[neighbor.title_id]}  ·  {', '.join(reasons)}")
 
 
+def print_recommendations(ratings_path: Path, members: list[str], count: int, output: Path | None) -> None:
+    profiles = recommend.load_profiles(ratings_path)
+    unknown = [member for member in members if member not in profiles]
+    if unknown:
+        raise SystemExit(f"unknown profile(s): {', '.join(unknown)}; known: {', '.join(profiles)}")
+
+    with duckdb.connect(DB_PATH, read_only=True) as con:
+        title_graph = graph.load(con)
+        catalog = recommend.load_catalog(con, title_graph)
+    results = recommend.recommend(title_graph, catalog, profiles, members, count)
+
+    if output:
+        output.write_text(json.dumps({kind: [asdict(item) for item in items] for kind, items in results.items()}, indent=2))
+        print(f"wrote {sum(map(len, results.values()))} recommendations to {output}")
+        return
+
+    name_of = dict(zip(title_graph.title_ids, catalog.names))
+    for kind, items in results.items():
+        print(f"{kind} for {' + '.join(members)}")
+        for item in items:
+            because = ", ".join(name_of[title_id] for title_id in item.because)
+            print(f"  {item.score:6.3f}  {name_of[item.title_id]}  ·  because: {because}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="engine")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -66,6 +93,12 @@ def main() -> None:
     similar = commands.add_parser("similar", help="show the titles nearest to one title")
     similar.add_argument("title", help="an IMDb id (tt...) or an exact title name")
     similar.add_argument("-n", "--count", type=int, default=10)
+
+    picks = commands.add_parser("recommend", help="recommend titles for one profile, or a blend of several")
+    picks.add_argument("--profile", action="append", required=True, help="repeat for a household blend")
+    picks.add_argument("-n", "--count", type=int, default=15, help="titles per kind")
+    picks.add_argument("--ratings", type=Path, default=RATINGS_PATH)
+    picks.add_argument("--output", type=Path, help="write JSON here instead of printing")
 
     args = parser.parse_args()
     if args.command == "download":
@@ -92,3 +125,5 @@ def main() -> None:
             print(f"graph_edges: {graph.build(con):,} rows")
     elif args.command == "similar":
         print_similar(args.title, args.count)
+    elif args.command == "recommend":
+        print_recommendations(args.ratings, args.profile, args.count, args.output)

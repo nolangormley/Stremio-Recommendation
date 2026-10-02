@@ -140,7 +140,8 @@ def test_corating_edges_are_symmetric_and_keep_the_larger_value(con):
 
 def test_co_ratings_can_reorder_feature_neighbors(con):
     # By features alone, tt02 (shared director) beats tt04 (shared extra).
-    add_corating(con, [("tt01", "tt04", 0.5, 400)])
+    # All three titles have co-ratings, so the blend applies to both candidates.
+    add_corating(con, [("tt01", "tt04", 0.5, 400), ("tt01", "tt02", 0.01, 20)])
     title_graph = graph.load(con)
 
     content_only = graph.similar(title_graph, "tt01", mix=0)
@@ -156,3 +157,40 @@ def test_titles_without_co_ratings_use_features_only(con):
     title_graph = graph.load(con)
 
     assert [neighbor.title_id for neighbor in graph.similar(title_graph, "tt05")] == ["tt06", "tt02"]
+
+
+def test_titles_without_co_ratings_are_not_penalized(con):
+    add_corating(con, [("tt01", "tt04", 0.5, 400)])
+    title_graph = graph.load(con)
+    first, second = title_graph.title_index("tt01"), title_graph.title_index("tt02")
+
+    blended = graph.blended_similarity(title_graph, np.array([first]), mix=0.8)[:, 0]
+    content = graph.blended_similarity(title_graph, np.array([first]), mix=0)[:, 0]
+    # tt02 has no co-rating data, so it keeps its full feature similarity.
+    assert blended[second] == pytest.approx(content[second])
+    assert blended[second] > 0
+
+
+def test_few_shared_features_are_shrunk(con):
+    title_graph = graph.load(con)
+    first = title_graph.title_index("tt01")
+    similarity = graph.blended_similarity(title_graph, np.array([first]), mix=0)[:, 0]
+    raw = (title_graph.matrix @ title_graph.matrix[first].T).toarray().ravel()
+
+    # tt01 and tt03 share one feature (the lead actor).
+    third = title_graph.title_index("tt03")
+    assert similarity[third] == pytest.approx(raw[third] * 1 / (1 + graph.SHARED_SHRINKAGE))
+    assert similarity[first] == 0
+
+
+def test_corating_scale_matches_the_median_best_matches(con):
+    add_corating(con, [("tt01", "tt02", 0.1, 50), ("tt03", "tt04", 0.1, 50)])
+    title_graph = graph.load(con)
+    rated = np.flatnonzero(title_graph.has_corating)
+    content_best = np.median(graph.blended_similarity(title_graph, rated, mix=0).max(axis=0))
+
+    assert title_graph.corating_scale == pytest.approx(content_best / 0.1)
+
+
+def test_corating_scale_is_one_without_co_ratings(con):
+    assert graph.load(con).corating_scale == 1.0

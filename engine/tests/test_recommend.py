@@ -1,0 +1,121 @@
+import duckdb
+import numpy as np
+import pytest
+
+from engine import graph, recommend
+
+# (title_id, kind, name, avg_rating)
+TITLES = [
+    ("m1", "movie", "Liked", 8.0),
+    ("m2", "movie", "Saga One", 7.5),
+    ("m3", "movie", "Saga Two", 7.0),
+    ("m4", "movie", "Disliked", 7.0),
+    ("m5", "movie", "Like Disliked", 7.0),
+    ("m6", "movie", "Badly Reviewed", 4.0),
+    ("m7", "movie", "Middling", 7.0),
+    ("s1", "series", "Show", 8.0),
+]
+# (title_id, person_id, role)
+CREDITS = [
+    *[(title, "director_a", "director") for title in ("m1", "m2", "m3", "m6", "s1")],
+    ("m4", "director_b", "director"),
+    ("m5", "director_b", "director"),
+]
+COLLECTIONS = [("m2", 100), ("m3", 100)]
+
+
+@pytest.fixture
+def title_graph_and_catalog():
+    with duckdb.connect() as con:
+        con.execute("CREATE TABLE titles (title_id VARCHAR, kind VARCHAR, name VARCHAR, avg_rating DOUBLE, genres VARCHAR[])")
+        con.executemany("INSERT INTO titles VALUES (?, ?, ?, ?, NULL)", TITLES)
+        con.execute("CREATE TABLE credits (title_id VARCHAR, person_id VARCHAR, role VARCHAR, billing INTEGER)")
+        con.executemany("INSERT INTO credits VALUES (?, ?, ?, NULL)", CREDITS)
+        con.execute("CREATE TABLE people (person_id VARCHAR, name VARCHAR)")
+        con.executemany("INSERT INTO people VALUES (?, ?)", [("director_a", "A"), ("director_b", "B")])
+        con.execute("CREATE TABLE tmdb_titles (title_id VARCHAR, tmdb_id INTEGER, collection_id INTEGER, collection_name VARCHAR)")
+        con.executemany("INSERT INTO tmdb_titles VALUES (?, 1, ?, 'Saga')", COLLECTIONS)
+        graph.build(con)
+        title_graph = graph.load(con)
+        yield title_graph, recommend.load_catalog(con, title_graph)
+
+
+ALEX = {"m1": {"rating": 9}, "m4": {"rating": 5}, "m7": {"rating": 7}}
+
+
+def ids(items):
+    return [item.title_id for item in items]
+
+
+def test_seed_weights_center_on_the_profile_mean():
+    weights = recommend.seed_weights({
+        **ALEX,
+        "x1": {"notInterested": True},
+        "x2": {"unseen": True},
+    })
+    spread = np.std([9, 5, 7])
+
+    assert weights["m1"] == pytest.approx(2 / spread)
+    assert weights["m4"] == pytest.approx(-2 / spread)
+    assert weights["x1"] == recommend.NOT_INTERESTED_WEIGHT
+    # A rating at the mean and "haven't seen" carry no signal.
+    assert "m7" not in weights and "x2" not in weights
+
+
+def test_seed_weights_handle_a_single_rating():
+    assert recommend.seed_weights({"m1": {"rating": 8}}) == {}
+    assert recommend.seed_weights({"m1": {"notInterested": True}}) == {"m1": recommend.NOT_INTERESTED_WEIGHT}
+
+
+def test_recommends_neighbors_of_liked_titles_and_explains_them(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    results = recommend.recommend(title_graph, catalog, {"alex": ALEX}, ["alex"])
+
+    assert ids(results["series"]) == ["s1"]
+    assert results["series"][0].because == ["m1"]
+    movies = ids(results["movie"])
+    # The neighbor of the disliked title, the badly reviewed title, and judged titles are left out.
+    assert not {"m5", "m6", "m1", "m4", "m7"} & set(movies)
+
+
+def test_keeps_one_title_per_franchise(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    movies = ids(recommend.recommend(title_graph, catalog, {"alex": ALEX}, ["alex"])["movie"])
+
+    assert len({"m2", "m3"} & set(movies)) == 1
+
+
+def test_known_franchises_are_scored_lower(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    fresh = recommend.recommend(title_graph, catalog, {"alex": ALEX}, ["alex"])["movie"]
+    knows_saga = {**ALEX, "m2": {"unseen": True}}
+    after = recommend.recommend(title_graph, catalog, {"alex": knows_saga}, ["alex"])["movie"]
+
+    fresh_score = next(item.score for item in fresh if item.title_id in {"m2", "m3"})
+    sequel = next(item for item in after if item.title_id == "m3")
+    assert sequel.score == pytest.approx(fresh_score * recommend.KNOWN_FRANCHISE_FACTOR)
+
+
+def test_not_interested_pushes_neighbors_down(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    profile = {"m1": {"rating": 9}, "m7": {"rating": 5}, "m2": {"notInterested": True}}
+    scores, _ = recommend.score_profile(title_graph, recommend.seed_weights(profile))
+    baseline, _ = recommend.score_profile(title_graph, recommend.seed_weights({"m1": {"rating": 9}, "m7": {"rating": 5}}))
+
+    third = title_graph.title_index("m3")
+    assert scores[third] < baseline[third]
+
+
+def test_household_blend_leaves_out_titles_any_member_judged(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    profiles = {"alex": ALEX, "sam": {"s1": {"notInterested": True}, "m5": {"rating": 9}, "m6": {"rating": 3}}}
+    results = recommend.recommend(title_graph, catalog, profiles, ["alex", "sam"])
+
+    assert "s1" not in ids(results["series"])
+    assert recommend.recommend(title_graph, catalog, profiles, ["alex"])["series"][0].title_id == "s1"
+
+
+def test_exclude_removes_titles(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    results = recommend.recommend(title_graph, catalog, {"alex": ALEX}, ["alex"], exclude=frozenset({"s1"}))
+    assert results["series"] == []

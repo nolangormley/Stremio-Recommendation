@@ -49,12 +49,16 @@ Each chunk is sized for about one evening.
 - Limits: the MovieLens data ends in Oct 2023 and has no series. Those titles use content features only.
 
 ## 5. Scoring
-- [ ] Treat `notInterested` (511) as an explicit negative seed. The old "unseen" judgements were split by hand: 511 not interested, 1,084 haven't seen. "Haven't seen" stays neutral.
-- [ ] Mean-center ratings per profile, because ratings bunch up at 6-8 (only 1 of 106 is 3 or lower), so raw 1-3 exclusion almost never fires
-- [ ] Personalized PageRank, seeded from watch history and ratings per profile
-- [ ] A household blend for "both of us" movie night
-- [ ] Franchise collapse and genre coverage
-- [ ] "Why" explanations, put in the Stremio `description` field
+- [x] `notInterested` (511) is a strong negative seed (-1.5 SD). The old "unseen" judgements were split by hand: 511 not interested, 1,084 haven't seen. "Haven't seen" stays neutral.
+- [x] Ratings are mean-centered per profile, in standard deviations, so the 6-8 bunching still separates likes from dislikes.
+- [x] Scoring: weighted neighbor aggregation (one hop of personalized PageRank), not full PPR. It keeps explanations exact. Multi-hop PPR can be a challenger in chunk 7.
+- [x] Household blend: each member's scores are scaled to that member's max and then averaged. A title that any member judged is left out.
+- [x] One title per TMDB collection. A franchise the profile already knows is scored at 0.5x.
+- [x] "Because you liked" seeds for each pick (the text for the Stremio description is chunk 6).
+- Fixed: scaling each seed to a max of 1 erased confidence, so weak links to sparsely credited documentaries got full-strength votes (Mindhunter -> Diego Maradona).
+  Similarity is now on one absolute scale: feature cosine shrunk by shared-feature count, and co-ratings multiplied by a learned scale (median best co-rating 0.024 vs. feature 0.29) and blended only where both titles have co-rating data.
+- First list for ngormley: Hotel Rwanda, Gerald's Game, Traffic, Gone Baby Gone, Blow, Coherence, Sling Blade.
+  Series are weaker (no co-ratings): The Midnight Club is good, but some spin-offs get through (Breaking Bad minisodes, PLL: Original Sin).
 
 ## 6. Wire into Node
 - [ ] `lib/refresh.js` runs the engine instead of the TMDB recommendation loop

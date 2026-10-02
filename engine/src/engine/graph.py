@@ -4,7 +4,7 @@ The graph is a sparse matrix with one row per title and one column per
 feature. A feature is a person or a genre.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import duckdb
 import numpy as np
@@ -28,6 +28,11 @@ GENRE_WEIGHT = 0.3
 KEYWORD_WEIGHT = 0.5
 # Share of the similarity that comes from MovieLens co-ratings; the rest comes from shared features.
 CORATING_MIX = 0.5
+# Feature similarity is multiplied by shared / (shared + this). One shared
+# person between two sparsely credited titles is weak evidence.
+SHARED_SHRINKAGE = 2.0
+# Titles sampled to find the scale factor between the two signals.
+SCALE_SAMPLE = 500
 
 
 @dataclass(frozen=True)
@@ -41,6 +46,16 @@ class Graph:
     # Title x title, symmetric. Empty when there are no co-rating edges.
     corating: sparse.csr_matrix
     co_raters: sparse.csr_matrix
+    # Multiplies co-rating similarity onto the scale of feature similarity.
+    corating_scale: float = 1.0
+
+    @property
+    def presence(self) -> sparse.csr_matrix:
+        return (self.matrix > 0).astype(np.float64)
+
+    @property
+    def has_corating(self) -> np.ndarray:
+        return np.diff(self.corating.indptr) > 0
 
     def title_index(self, title_id: str) -> int:
         matches = np.flatnonzero(self.title_ids == title_id)
@@ -135,7 +150,7 @@ def load(con: duckdb.DuckDBPyConnection) -> Graph:
             "SELECT DISTINCT 'keyword:' || keyword_id, '#' || keyword FROM tmdb_keywords"
         ).fetchall())
     corating, co_raters = _load_corating(con, title_ids)
-    return Graph(
+    title_graph = Graph(
         matrix=matrix.tocsr(),
         title_ids=title_ids,
         feature_ids=feature_ids,
@@ -143,6 +158,33 @@ def load(con: duckdb.DuckDBPyConnection) -> Graph:
         corating=corating,
         co_raters=co_raters,
     )
+    return replace(title_graph, corating_scale=_corating_scale(title_graph))
+
+
+def _corating_scale(graph: Graph) -> float:
+    """Ratio of the median best-neighbor score of each signal.
+
+    With this factor, a typical co-rating match and a typical feature match
+    have the same weight before CORATING_MIX is applied.
+    """
+    rated = np.flatnonzero(graph.has_corating)
+    if not rated.size:
+        return 1.0
+    sample = np.random.default_rng(0).choice(rated, min(SCALE_SAMPLE, rated.size), replace=False)
+    content = _content_similarity(graph, sample).max(axis=0)
+    corating = graph.corating[sample].max(axis=1).toarray().ravel()
+    content_median, corating_median = np.median(content), np.median(corating)
+    return float(content_median / corating_median) if content_median > 0 and corating_median > 0 else 1.0
+
+
+def _content_similarity(graph: Graph, indices: np.ndarray) -> np.ndarray:
+    """Shrunk feature cosine of every title to each title in `indices`, without self matches."""
+    cosine = (graph.matrix @ graph.matrix[indices].T).toarray()
+    presence = graph.presence
+    shared = (presence @ presence[indices].T).toarray()
+    cosine *= shared / (shared + SHARED_SHRINKAGE)
+    cosine[indices, np.arange(len(indices))] = 0
+    return cosine
 
 
 def _load_corating(con: duckdb.DuckDBPyConnection, title_ids: np.ndarray) -> tuple[sparse.csr_matrix, sparse.csr_matrix]:
@@ -163,26 +205,33 @@ def _load_corating(con: duckdb.DuckDBPyConnection, title_ids: np.ndarray) -> tup
     return corating.maximum(corating.T).tocsr(), co_raters.maximum(co_raters.T).tocsr()
 
 
+def blended_similarity(graph: Graph, indices: np.ndarray, mix: float = CORATING_MIX) -> np.ndarray:
+    """Similarity of every title to each title in `indices`, as a (titles, len(indices)) array.
+
+    Values are on one absolute scale for all columns, so they can be summed
+    across seeds. The co-ratings are blended in only where both titles have
+    co-rating data. A series, or a title newer than the MovieLens data, uses
+    features only and is not penalized for the missing signal. A title is
+    never similar to itself.
+    """
+    content = _content_similarity(graph, indices)
+    corating = graph.corating[indices].T.toarray() * graph.corating_scale
+    corating[indices, np.arange(len(indices))] = 0
+    has_corating = graph.has_corating
+    both = has_corating[:, None] & has_corating[indices][None, :]
+    return np.where(both, (1 - mix) * content + mix * corating, content)
+
+
 def similar(
     graph: Graph, title_id: str, count: int = 10, explain: int = 3, mix: float = CORATING_MIX
 ) -> list[Neighbor]:
-    """Rank titles by a blend of feature cosine similarity and co-rating similarity to `title_id`.
+    """Rank titles by blended similarity to `title_id`.
 
-    Each neighbor lists the shared features that contribute most. A title
-    without co-rating edges (a series, or a title newer than the MovieLens
-    data) is ranked by its features only.
+    Each neighbor lists the shared features that contribute most.
     """
     index = graph.title_index(title_id)
     row = graph.matrix[index]
-    content = (graph.matrix @ row.T).toarray().ravel()
-    corating = graph.corating[index].toarray().ravel()
-    content[index] = 0
-    corating[index] = 0
-    # The two signals have different scales, so each is scaled to a maximum of 1 before the blend.
-    if corating.any():
-        scores = (1 - mix) * content / max(content.max(), 1e-12) + mix * corating / corating.max()
-    else:
-        scores = content
+    scores = blended_similarity(graph, np.array([index]), mix)[:, 0]
 
     neighbors = []
     for candidate in np.argsort(-scores)[:count]:
