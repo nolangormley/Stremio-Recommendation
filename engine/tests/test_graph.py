@@ -104,3 +104,19 @@ def test_large_credit_lists_do_not_dominate(con):
 def test_unknown_title_raises(con):
     with pytest.raises(KeyError):
         graph.similar(graph.load(con), "tt99")
+
+
+def test_keywords_become_features_when_tmdb_tables_exist(con):
+    con.execute("CREATE TABLE tmdb_keywords (title_id VARCHAR, keyword_id INTEGER, keyword VARCHAR)")
+    con.executemany(
+        "INSERT INTO tmdb_keywords VALUES (?, ?, ?)",
+        [("tt03", 7, "heist"), ("tt04", 7, "heist"), ("tt04", 8, "one-off")],
+    )
+    graph.build(con)
+
+    expected = graph.KEYWORD_WEIGHT * math.log(TITLE_COUNT / 2)
+    assert edge_weight(con, "tt03", "keyword:7") == pytest.approx(expected)
+    assert edge_weight(con, "tt04", "keyword:8") is None
+    neighbors = graph.similar(graph.load(con), "tt03")
+    assert neighbors[0].title_id == "tt04"
+    assert neighbors[0].shared[0] == "#heist"

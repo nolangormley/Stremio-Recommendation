@@ -1,0 +1,152 @@
+"""Fetch TMDB keywords and collections for the ingested titles.
+
+The fetch can resume: each title is recorded once, including titles that
+TMDB does not know, so a new run continues from where the last one stopped.
+"""
+
+import json
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+
+import duckdb
+
+BASE_URL = "https://api.themoviedb.org/3"
+TMDB_TYPES = {"movie": "movie", "series": "tv"}
+MAX_RETRIES = 5
+
+Fetch = Callable[[str, dict[str, str]], dict]
+
+
+@dataclass(frozen=True)
+class TitleDetails:
+    title_id: str
+    tmdb_id: int | None
+    collection_id: int | None = None
+    collection_name: str | None = None
+    keywords: list[tuple[int, str]] = field(default_factory=list)
+
+
+def make_fetch(api_key: str) -> Fetch:
+    """Return a GET function for the TMDB API. It accepts a v3 key or a v4 token."""
+    is_v4_token = api_key.count(".") == 2
+
+    def fetch(path: str, params: dict[str, str]) -> dict:
+        query = dict(params) if is_v4_token else {**params, "api_key": api_key}
+        request = urllib.request.Request(f"{BASE_URL}{path}?{urllib.parse.urlencode(query)}")
+        if is_v4_token:
+            request.add_header("Authorization", f"Bearer {api_key}")
+
+        for _ in range(MAX_RETRIES - 1):
+            try:
+                with urllib.request.urlopen(request, timeout=30) as response:
+                    return json.load(response)
+            except urllib.error.HTTPError as error:
+                if error.code != 429:
+                    raise
+                time.sleep(float(error.headers.get("Retry-After", 1)))
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return json.load(response)
+
+    return fetch
+
+
+def fetch_details(fetch: Fetch, title_id: str, kind: str) -> TitleDetails:
+    tmdb_type = TMDB_TYPES[kind]
+    found = fetch(f"/find/{title_id}", {"external_source": "imdb_id"})
+    matches = found.get(f"{tmdb_type}_results") or []
+    if not matches:
+        return TitleDetails(title_id=title_id, tmdb_id=None)
+
+    tmdb_id = matches[0]["id"]
+    details = fetch(f"/{tmdb_type}/{tmdb_id}", {"append_to_response": "keywords"})
+    # Movies list keywords under "keywords"; series list them under "results".
+    keyword_block = details.get("keywords") or {}
+    keywords = keyword_block.get("keywords") or keyword_block.get("results") or []
+    collection = details.get("belongs_to_collection") or {}
+    return TitleDetails(
+        title_id=title_id,
+        tmdb_id=tmdb_id,
+        collection_id=collection.get("id"),
+        collection_name=collection.get("name"),
+        keywords=[(keyword["id"], keyword["name"]) for keyword in keywords],
+    )
+
+
+def create_tables(con: duckdb.DuckDBPyConnection) -> None:
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS tmdb_titles (
+            title_id VARCHAR PRIMARY KEY, tmdb_id INTEGER, collection_id INTEGER, collection_name VARCHAR
+        )
+    """)
+    con.execute("CREATE TABLE IF NOT EXISTS tmdb_keywords (title_id VARCHAR, keyword_id INTEGER, keyword VARCHAR)")
+
+
+def pending_titles(con: duckdb.DuckDBPyConnection, limit: int | None) -> list[tuple[str, str]]:
+    """Titles not fetched yet, most-voted first."""
+    return con.execute(
+        """
+        SELECT titles.title_id, titles.kind FROM titles ANTI JOIN tmdb_titles USING (title_id)
+        ORDER BY titles.num_votes DESC LIMIT $limit
+        """,
+        {"limit": limit},
+    ).fetchall()
+
+
+def save(con: duckdb.DuckDBPyConnection, batch: list[TitleDetails]) -> None:
+    con.executemany(
+        "INSERT INTO tmdb_titles VALUES (?, ?, ?, ?)",
+        [(item.title_id, item.tmdb_id, item.collection_id, item.collection_name) for item in batch],
+    )
+    keyword_rows = [(item.title_id, keyword_id, name) for item in batch for keyword_id, name in item.keywords]
+    if keyword_rows:
+        con.executemany("INSERT INTO tmdb_keywords VALUES (?, ?, ?)", keyword_rows)
+
+
+def _fetch_all(fetch: Fetch, titles: list[tuple[str, str]], workers: int) -> Iterator[TitleDetails | Exception]:
+    def safe_fetch(title: tuple[str, str]) -> TitleDetails | Exception:
+        try:
+            return fetch_details(fetch, *title)
+        except (urllib.error.URLError, TimeoutError, KeyError, ValueError) as error:
+            return error
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        yield from pool.map(safe_fetch, titles)
+
+
+def enrich(
+    con: duckdb.DuckDBPyConnection,
+    fetch: Fetch,
+    limit: int | None = None,
+    workers: int = 8,
+    batch_size: int = 200,
+    log: Callable[[str], None] = print,
+) -> dict[str, int]:
+    """Fetch and store TMDB details for titles that have none yet.
+
+    A title that fails is not stored, so that the next run tries it again.
+    """
+    create_tables(con)
+    titles = pending_titles(con, limit)
+    log(f"{len(titles):,} titles to fetch")
+
+    counts = {"saved": 0, "failed": 0}
+    batch: list[TitleDetails] = []
+    for result in _fetch_all(fetch, titles, workers):
+        if isinstance(result, Exception):
+            counts["failed"] += 1
+            continue
+        batch.append(result)
+        if len(batch) >= batch_size:
+            save(con, batch)
+            counts["saved"] += len(batch)
+            batch = []
+            log(f"saved {counts['saved']:,} / {len(titles):,} ({counts['failed']:,} failed)")
+    if batch:
+        save(con, batch)
+        counts["saved"] += len(batch)
+    return counts

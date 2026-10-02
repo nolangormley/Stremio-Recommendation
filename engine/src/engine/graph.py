@@ -24,6 +24,8 @@ ROLE_WEIGHTS = {
 # Top-billed actors get more weight than supporting actors.
 ACTOR_BILLING_WEIGHTS = ((2, 0.8), (4, 0.6))
 GENRE_WEIGHT = 0.3
+# TMDB keywords ("neo-noir", "unreliable narrator") describe tone better than credits do.
+KEYWORD_WEIGHT = 0.5
 
 
 @dataclass(frozen=True)
@@ -49,6 +51,10 @@ class Neighbor:
     shared: list[str]
 
 
+def _has_table(con: duckdb.DuckDBPyConnection, name: str) -> bool:
+    return bool(con.execute("SELECT count(*) FROM duckdb_tables() WHERE table_name = ?", [name]).fetchone()[0])
+
+
 def _values(mapping: dict[str, float]) -> str:
     return ", ".join(f"('{key}', {value})" for key, value in mapping.items())
 
@@ -64,7 +70,14 @@ def build(con: duckdb.DuckDBPyConnection) -> int:
     The weight of an edge is the role weight multiplied by the IDF of the
     feature. Thus prolific people and broad genres link titles less strongly.
     A feature that has only one title links nothing, so it is removed.
+    Keyword edges are included when the TMDB tables exist.
     """
+    keyword_edges = f"""
+        UNION ALL
+        SELECT DISTINCT tmdb_keywords.title_id, 'keyword:' || tmdb_keywords.keyword_id, {KEYWORD_WEIGHT}
+        FROM tmdb_keywords SEMI JOIN titles USING (title_id)
+    """ if _has_table(con, "tmdb_keywords") else ""
+
     con.execute(f"""
         CREATE OR REPLACE TABLE graph_edges AS
         WITH role_weights(role, weight) AS (VALUES {_values(ROLE_WEIGHTS)}),
@@ -78,7 +91,7 @@ def build(con: duckdb.DuckDBPyConnection) -> int:
             SELECT title_id, 'genre:' || unnest(genres) AS feature_id, {GENRE_WEIGHT} AS weight
             FROM titles WHERE genres IS NOT NULL
         ),
-        edges AS (SELECT * FROM person_edges UNION ALL SELECT * FROM genre_edges),
+        edges AS (SELECT * FROM person_edges UNION ALL SELECT * FROM genre_edges {keyword_edges}),
         document_frequency AS (
             SELECT feature_id, count(*) AS title_count FROM edges GROUP BY feature_id HAVING count(*) >= 2
         ),
@@ -111,6 +124,10 @@ def load(con: duckdb.DuckDBPyConnection) -> Graph:
         UNION ALL
         SELECT DISTINCT feature_id, replace(feature_id, 'genre:', '') FROM graph_edges WHERE feature_id LIKE 'genre:%'
     """).fetchall())
+    if _has_table(con, "tmdb_keywords"):
+        labels.update(con.execute(
+            "SELECT DISTINCT 'keyword:' || keyword_id, '#' || keyword FROM tmdb_keywords"
+        ).fetchall())
     return Graph(matrix=matrix.tocsr(), title_ids=title_ids, feature_ids=feature_ids, feature_labels=labels)
 
 

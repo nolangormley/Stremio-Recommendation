@@ -1,9 +1,10 @@
 import argparse
+import os
 from pathlib import Path
 
 import duckdb
 
-from engine import graph, imdb
+from engine import graph, imdb, tmdb
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 RAW_DIR = DATA_DIR / "raw"
@@ -51,6 +52,10 @@ def main() -> None:
     ingest = commands.add_parser("ingest", help="load the IMDb datasets into DuckDB")
     ingest.add_argument("--min-votes", type=int, default=1000)
 
+    enrich = commands.add_parser("tmdb", help="fetch TMDB keywords and collections (needs TMDB_API_KEY)")
+    enrich.add_argument("--limit", type=int, help="fetch at most this many titles")
+    enrich.add_argument("--workers", type=int, default=8)
+
     commands.add_parser("graph", help="build the weighted title-feature graph")
 
     similar = commands.add_parser("similar", help="show the titles nearest to one title")
@@ -65,6 +70,13 @@ def main() -> None:
             counts = imdb.ingest(con, RAW_DIR, args.min_votes)
         for table, count in counts.items():
             print(f"{table}: {count:,} rows")
+    elif args.command == "tmdb":
+        api_key = os.environ.get("TMDB_API_KEY")
+        if not api_key:
+            raise SystemExit("set TMDB_API_KEY, for example: uv run --env-file ../.env engine tmdb")
+        with duckdb.connect(DB_PATH) as con:
+            counts = tmdb.enrich(con, tmdb.make_fetch(api_key), limit=args.limit, workers=args.workers)
+        print(f"saved {counts['saved']:,}, failed {counts['failed']:,}")
     elif args.command == "graph":
         with duckdb.connect(DB_PATH) as con:
             print(f"graph_edges: {graph.build(con):,} rows")
