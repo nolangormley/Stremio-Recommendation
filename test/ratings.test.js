@@ -64,3 +64,24 @@ test('weightForRating maps the scale onto recommendation weights', () => {
 	assert.equal(ratings.weightForRating(9), 1.75)
 	assert.equal(ratings.weightForRating(10), 2.5)
 })
+
+test('parseJudgement accepts each kind of judgement', () => {
+	assert.deepEqual(ratings.parseJudgement({ rating: 7 }), { judgement: { rating: 7 } })
+	assert.deepEqual(ratings.parseJudgement({ unseen: true }), { judgement: { unseen: true } })
+	assert.deepEqual(ratings.parseJudgement({ notInterested: true }), { judgement: { notInterested: true } })
+	assert.deepEqual(ratings.parseJudgement({ rating: null }), { judgement: null })
+})
+
+test('parseJudgement rejects bad ratings and conflicting flags', () => {
+	assert.match(ratings.parseJudgement({ rating: 11 }).error, /1-10/)
+	assert.match(ratings.parseJudgement({ rating: 6.5 }).error, /1-10/)
+	assert.match(ratings.parseJudgement({ unseen: true, notInterested: true }).error, /exclusive/)
+})
+
+test('notInterested is stored and kept out of the household ratings', () => {
+	ratings.createProfile('alex')
+	ratings.judge('alex', 'tt1', { notInterested: true })
+
+	assert.equal(ratings.forProfile('alex').tt1.notInterested, true)
+	assert.deepEqual(ratings.householdRatings(), {})
+})

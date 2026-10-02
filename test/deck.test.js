@@ -55,7 +55,7 @@ test('nextCards fetches pages until it has enough cards and maps TMDB fields', a
 test('nextCards reuses the cached pool and leaves out judged titles', async () => {
 	await deck.nextCards({ tmdbClient: fakeTmdb(), profile: 'alex', types: ['movie'], count: 3 })
 	ratings.judge('alex', 'tt-movie-0', { rating: 8 })
-	ratings.judge('alex', 'tt-movie-1', { unseen: true })
+	ratings.judge('alex', 'tt-movie-1', { notInterested: true })
 
 	const tmdbClient = fakeTmdb()
 	const cards = await deck.nextCards({ tmdbClient, profile: 'alex', types: ['movie'], count: 3 })

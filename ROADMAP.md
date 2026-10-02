@@ -10,6 +10,7 @@ Each chunk is sized for about one evening.
 ## 0. Rating UI
 - [x] Profiles per person in `ratings.json`
 - [x] Quick-fire deck of the most-voted TMDB titles, with rate, haven't seen, skip, and undo
+- [x] Separate "not interested" (an explicit negative) from "haven't seen" (no taste signal)
 - [x] Phone-friendly `/rate` page, with keyboard shortcuts on desktop
 - [x] Rate 100+ titles: ngormley (106)
 - [ ] Rate 100+ titles: second profile
@@ -48,6 +49,7 @@ Each chunk is sized for about one evening.
 - Limits: the MovieLens data ends in Oct 2023 and has no series. Those titles use content features only.
 
 ## 5. Scoring
+- [ ] Treat `notInterested` as an explicit negative seed. Older `unseen` judgements (1,566, recorded before the split) stay ambiguous: test them as a weak negative in chunk 7.
 - [ ] Mean-center ratings per profile, because ratings bunch up at 6-8 (only 1 of 106 is 3 or lower), so raw 1-3 exclusion almost never fires
 - [ ] Personalized PageRank, seeded from watch history and ratings per profile
 - [ ] A household blend for "both of us" movie night

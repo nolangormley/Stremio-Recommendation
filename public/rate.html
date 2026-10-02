@@ -79,8 +79,9 @@
 	.scale button { height: 48px; font-size: 17px; font-weight: 600; padding: 0; }
 	.scale button.low { border-color: var(--low); }
 	.scale button.high { border-color: var(--high); }
-	.actions { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 8px; }
+	.actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 	.actions button { height: 44px; padding: 0; }
+	.actions button.low { border-color: var(--low); }
 
 	.footer { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--faint); margin-top: 12px; }
 	@media (hover: none) { .keys { display: none; } }
@@ -134,7 +135,7 @@
 			<div id="card"></div>
 			<div class="footer">
 				<span id="counter"></span>
-				<span class="keys">1–9, 0 = 10 · N haven't seen · S skip · Z undo</span>
+				<span class="keys">1–9, 0 = 10 · N haven't seen · X not interested · S skip · Z undo</span>
 			</div>
 		</section>
 
@@ -333,6 +334,7 @@ async function showCard() {
 		scale,
 		el('div', { className: 'actions' }, [
 			el('button', { textContent: "Haven't seen", onclick: () => decide('unseen') }),
+			el('button', { textContent: 'Not interested', className: 'low', onclick: () => decide('notInterested') }),
 			el('button', { textContent: 'Skip', onclick: () => decide('skip') }),
 			el('button', { textContent: 'Undo', disabled: !state.undoStack.length, onclick: undo })
 		])
@@ -355,6 +357,8 @@ function decide(action, rating) {
 		saveJudgement(card.id, { rating })
 	} else if (action === 'unseen') {
 		saveJudgement(card.id, { unseen: true })
+	} else if (action === 'notInterested') {
+		saveJudgement(card.id, { notInterested: true })
 	} else {
 		state.skipped.add(card.id)
 	}
@@ -376,6 +380,7 @@ document.addEventListener('keydown', (event) => {
 	const key = event.key.toLowerCase()
 	if (/^[0-9]$/.test(key)) decide('rate', key === '0' ? 10 : Number(key))
 	else if (key === 'n') decide('unseen')
+	else if (key === 'x') decide('notInterested')
 	else if (key === 's' || key === 'arrowright') decide('skip')
 	else if (key === 'z' || key === 'backspace') undo()
 	else return
