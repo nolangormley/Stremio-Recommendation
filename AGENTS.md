@@ -4,7 +4,7 @@ A Stremio addon that serves "Because You Watched" catalogs, plus a `/rate` page 
 See `ROADMAP.md` for the planned graph-based engine.
 
 - `index.js`: starts the Express server, the refresh timer, and the ratings backup timer.
-- `addon.js`: the Stremio manifest and catalog handler; reads `.cache/recommendations.json`.
+- `addon.js`: the Stremio manifest and catalog handler. It serves the TMDB catalogs from `.cache/recommendations.json` and the engine catalogs from `.cache/engine-picks.json`. The engine catalogs come from the profiles that exist at startup.
 - `lib/`: server, data, and recommendation modules.
 - `engine/`: the Python (uv) graph recommender, which is in progress.
 - `public/`: the static rating page.

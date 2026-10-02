@@ -70,6 +70,19 @@ def print_recommendations(ratings_path: Path, members: list[str], count: int, ou
             print(f"  {item.score:6.3f}  {name_of[item.title_id]}  ·  because: {because}")
 
 
+def write_catalog(ratings_path: Path, output: Path, exclude_path: Path | None, count: int) -> None:
+    profiles = recommend.load_profiles(ratings_path)
+    exclude = frozenset(json.loads(exclude_path.read_text())) if exclude_path else frozenset()
+    with duckdb.connect(DB_PATH, read_only=True) as con:
+        title_graph = graph.load(con)
+        catalog = recommend.load_catalog(con, title_graph)
+    picks = recommend.catalogs(title_graph, catalog, profiles, count, exclude)
+    partial = output.with_suffix(".part")
+    partial.write_text(json.dumps(picks, indent=2))
+    partial.replace(output)
+    print(f"wrote picks for {len(profiles)} profile(s) to {output}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="engine")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -100,6 +113,12 @@ def main() -> None:
     picks.add_argument("--ratings", type=Path, default=RATINGS_PATH)
     picks.add_argument("--output", type=Path, help="write JSON here instead of printing")
 
+    export = commands.add_parser("catalog", help="write picks for every profile and the household as JSON")
+    export.add_argument("--output", type=Path, required=True)
+    export.add_argument("--exclude", type=Path, help="a JSON list of IMDb ids to leave out (for example, watched titles)")
+    export.add_argument("-n", "--count", type=int, default=50, help="titles per kind")
+    export.add_argument("--ratings", type=Path, default=RATINGS_PATH)
+
     args = parser.parse_args()
     if args.command == "download":
         imdb.download(RAW_DIR, force=args.force)
@@ -127,3 +146,5 @@ def main() -> None:
         print_similar(args.title, args.count)
     elif args.command == "recommend":
         print_recommendations(args.ratings, args.profile, args.count, args.output)
+    elif args.command == "catalog":
+        write_catalog(args.ratings, args.output, args.exclude, args.count)

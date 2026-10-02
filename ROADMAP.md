@@ -61,10 +61,16 @@ Each chunk is sized for about one evening.
   Series are weaker (no co-ratings): The Midnight Club is good, but some spin-offs get through (Breaking Bad minisodes, PLL: Original Sin).
 
 ## 6. Wire into Node
-- [ ] `lib/refresh.js` runs the engine instead of the TMDB recommendation loop
-- [ ] One Stremio catalog per profile, plus a household catalog
+- [x] `lib/refresh.js` runs `engine catalog` with the watched list excluded, alongside the TMDB recommendations, not instead of them, so that both can be compared in Stremio.
+- [x] One Stremio catalog per profile and kind ("Picks for <name>"), plus a household catalog for two or more profiles. The description says "Because you liked ...", and posters come from metahub.
+- Bug fixed: Stremio stores titles played without being added to the library as `removed`/`temp`, and `isRecentlyWatched` dropped them.
+  310 of 336 watched titles were invisible to the TMDB recommender, the Watch history tab, and the engine exclude list.
+- Found: 251 watched titles are unrated, and they now show in the Watch history tab.
+  18 watched titles are marked "haven't seen" or "not interested" (probably abandoned).
+- Open: a new profile needs a server restart, and Stremio must reinstall the addon to see the new catalogs.
 
 ## 7. Eval
+- [ ] Try watched-but-unrated titles as weak positive seeds.
 - [ ] Leave-one-out over each person's ratings and history: hit@k for graph vs. the TMDB baseline
 - [ ] Tune edge weights against that metric
 

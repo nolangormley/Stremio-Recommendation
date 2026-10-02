@@ -27,8 +27,8 @@ COLLECTIONS = [("m2", 100), ("m3", 100)]
 @pytest.fixture
 def title_graph_and_catalog():
     with duckdb.connect() as con:
-        con.execute("CREATE TABLE titles (title_id VARCHAR, kind VARCHAR, name VARCHAR, avg_rating DOUBLE, genres VARCHAR[])")
-        con.executemany("INSERT INTO titles VALUES (?, ?, ?, ?, NULL)", TITLES)
+        con.execute("CREATE TABLE titles (title_id VARCHAR, kind VARCHAR, name VARCHAR, avg_rating DOUBLE, genres VARCHAR[], start_year INTEGER)")
+        con.executemany("INSERT INTO titles VALUES (?, ?, ?, ?, NULL, 2000)", TITLES)
         con.execute("CREATE TABLE credits (title_id VARCHAR, person_id VARCHAR, role VARCHAR, billing INTEGER)")
         con.executemany("INSERT INTO credits VALUES (?, ?, ?, NULL)", CREDITS)
         con.execute("CREATE TABLE people (person_id VARCHAR, name VARCHAR)")
@@ -119,3 +119,26 @@ def test_exclude_removes_titles(title_graph_and_catalog):
     title_graph, catalog = title_graph_and_catalog
     results = recommend.recommend(title_graph, catalog, {"alex": ALEX}, ["alex"], exclude=frozenset({"s1"}))
     assert results["series"] == []
+
+
+def test_catalogs_describe_each_profile_and_the_household(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    profiles = {"alex": ALEX, "sam": {"m5": {"rating": 9}, "m6": {"rating": 3}}}
+    output = recommend.catalogs(title_graph, catalog, profiles, exclude=frozenset({"m2"}))
+
+    assert set(output) == {"profiles", "household"}
+    assert set(output["profiles"]) == {"alex", "sam"}
+    show = output["profiles"]["alex"]["series"][0]
+    assert show == {"id": "s1", "name": "Show", "year": 2000, "score": show["score"], "because": ["Liked"]}
+    assert all(item["id"] != "m2" for item in output["profiles"]["alex"]["movie"])
+
+
+def test_catalogs_skip_the_household_for_one_profile(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    assert "household" not in recommend.catalogs(title_graph, catalog, {"alex": ALEX})
+
+
+def test_catalogs_handle_a_profile_without_judgements(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    output = recommend.catalogs(title_graph, catalog, {"alex": ALEX, "new": {}})
+    assert output["profiles"]["new"] == {"movie": [], "series": []}

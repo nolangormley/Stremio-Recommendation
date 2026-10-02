@@ -38,6 +38,7 @@ class Catalog:
 
     kinds: np.ndarray
     names: np.ndarray
+    years: np.ndarray  # 0 when unknown
     avg_ratings: np.ndarray
     collections: np.ndarray  # TMDB collection id, or -1
 
@@ -59,10 +60,17 @@ def load_catalog(con: duckdb.DuckDBPyConnection, graph: Graph) -> Catalog:
     collection = "coalesce(tmdb_titles.collection_id, -1)" if has_tmdb else "-1"
     join = "LEFT JOIN tmdb_titles USING (title_id)" if has_tmdb else ""
     rows = con.execute(f"""
-        SELECT titles.kind, titles.name, coalesce(titles.avg_rating, 0) AS avg_rating, {collection} AS collection_id
+        SELECT titles.kind, titles.name, coalesce(titles.start_year, 0) AS start_year,
+            coalesce(titles.avg_rating, 0) AS avg_rating, {collection} AS collection_id
         FROM titles {join} ORDER BY titles.title_id
     """).fetchnumpy()
-    return Catalog(kinds=rows["kind"], names=rows["name"], avg_ratings=rows["avg_rating"], collections=rows["collection_id"])
+    return Catalog(
+        kinds=rows["kind"],
+        names=rows["name"],
+        years=rows["start_year"],
+        avg_ratings=rows["avg_rating"],
+        collections=rows["collection_id"],
+    )
 
 
 def seed_weights(judgements: dict[str, dict]) -> dict[str, float]:
@@ -159,3 +167,36 @@ def recommend(
                 break
         results[kind] = picked
     return results
+
+
+def catalogs(
+    graph: Graph,
+    catalog: Catalog,
+    profiles: dict[str, dict[str, dict]],
+    count: int = 50,
+    exclude: frozenset[str] = frozenset(),
+) -> dict:
+    """JSON-ready picks for each profile and, with two or more profiles, for the household."""
+    index_of = {title_id: index for index, title_id in enumerate(graph.title_ids)}
+
+    def describe(results: dict[str, list[Recommendation]]) -> dict[str, list[dict]]:
+        return {
+            kind: [
+                {
+                    "id": item.title_id,
+                    "name": str(catalog.names[index_of[item.title_id]]),
+                    "year": int(catalog.years[index_of[item.title_id]]) or None,
+                    "score": round(item.score, 4),
+                    "because": [str(catalog.names[index_of[seed]]) for seed in item.because],
+                }
+                for item in items
+            ]
+            for kind, items in results.items()
+        }
+
+    output: dict = {
+        "profiles": {name: describe(recommend(graph, catalog, profiles, [name], count, exclude)) for name in profiles}
+    }
+    if len(profiles) > 1:
+        output["household"] = describe(recommend(graph, catalog, profiles, list(profiles), count, exclude))
+    return output

@@ -1,0 +1,83 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('fs')
+const path = require('path')
+const { useTempCache } = require('./tempCache')
+
+const cacheDir = useTempCache()
+const engine = require('../lib/engine')
+
+const watchedItem = (id, state) => ({ _id: id, type: 'movie', state: { lastWatched: '2015-01-01T00:00:00Z', ...state } })
+
+const PICKS = {
+	profiles: {
+		'Alex Q': { movie: [{ id: 'tt1', name: 'One', year: 2001, score: 0.5, because: ['Seed A', 'Seed B'] }], series: [] },
+		sam: { movie: [], series: [{ id: 'tt2', name: 'Two', year: null, score: 0.4, because: [] }] }
+	},
+	household: { movie: [{ id: 'tt3', name: 'Three', year: 2003, score: 0.3, because: ['Seed C'] }], series: [] }
+}
+
+test('watchedIds keeps every played IMDb title, however old, in the library or not', () => {
+	const items = [
+		watchedItem('tt1', { timesWatched: 1 }),
+		watchedItem('tt2', { timesWatched: 0, flaggedWatched: 0, timeWatched: 5000 }),
+		watchedItem('kitsu:3', { timesWatched: 4 }),
+		{ ...watchedItem('tt4', { timesWatched: 1 }), removed: true, temp: true }
+	]
+	assert.deepEqual(engine.watchedIds(items), ['tt1', 'tt4'])
+})
+
+test('catalogsFor adds a household catalog only for two or more profiles', () => {
+	assert.deepEqual(engine.catalogsFor(['Alex Q']).map((catalog) => catalog.id), [
+		'graph-movie-profile-alex-q',
+		'graph-series-profile-alex-q'
+	])
+	const ids = engine.catalogsFor(['Alex Q', 'sam']).map((catalog) => catalog.id)
+	assert.equal(ids.length, 6)
+	assert.ok(ids.includes('graph-movie-household'))
+	assert.equal(engine.catalogsFor(['sam'])[0].name, 'Picks for sam')
+})
+
+test('metasFor maps a profile catalog to Stremio metas', () => {
+	assert.deepEqual(engine.metasFor('graph-movie-profile-alex-q', PICKS), [{
+		id: 'tt1',
+		type: 'movie',
+		name: 'One',
+		poster: 'https://images.metahub.space/poster/medium/tt1/img',
+		releaseInfo: '2001',
+		description: 'Because you liked Seed A, Seed B.'
+	}])
+	const [show] = engine.metasFor('graph-series-profile-sam', PICKS)
+	assert.equal(show.releaseInfo, undefined)
+	assert.equal(show.description, undefined)
+})
+
+test('metasFor serves the household and handles missing data', () => {
+	assert.deepEqual(engine.metasFor('graph-movie-household', PICKS).map((meta) => meta.id), ['tt3'])
+	assert.deepEqual(engine.metasFor('graph-movie-household', { profiles: PICKS.profiles }), [])
+	assert.deepEqual(engine.metasFor('graph-movie-profile-nobody', PICKS), [])
+	assert.deepEqual(engine.metasFor('graph-movie-profile-alex-q', null), [])
+	assert.equal(engine.metasFor('dashboard-movies', PICKS), null)
+})
+
+test('refreshPicks writes the watched list and runs the engine catalog command', async () => {
+	const calls = []
+	const exec = async (command, args, options) => {
+		calls.push({ command, args, options })
+		fs.writeFileSync(path.join(cacheDir, engine.PICKS_FILE), JSON.stringify(PICKS))
+	}
+	const picks = await engine.refreshPicks({ libraryItems: [watchedItem('tt9', { timesWatched: 2 })], exec, log: () => {} })
+
+	assert.deepEqual(picks, PICKS)
+	assert.deepEqual(JSON.parse(fs.readFileSync(path.join(cacheDir, 'engine-exclude.json'), 'utf8')), ['tt9'])
+	const [{ command, args, options }] = calls
+	assert.equal(command, 'uv')
+	assert.deepEqual(args.slice(2, 5), ['run', 'engine', 'catalog'])
+	assert.equal(args[args.indexOf('--ratings') + 1], path.join(cacheDir, 'ratings.json'))
+	assert.ok(options.timeout > 0)
+})
+
+test('refreshPicks passes engine failures to the caller', async () => {
+	const exec = async () => { throw new Error('uv: command not found') }
+	await assert.rejects(engine.refreshPicks({ libraryItems: [], exec, log: () => {} }), /uv: command not found/)
+})
