@@ -111,7 +111,8 @@ def _fetch_all(fetch: Fetch, titles: list[tuple[str, str]], workers: int) -> Ite
     def safe_fetch(title: tuple[str, str]) -> TitleDetails | Exception:
         try:
             return fetch_details(fetch, *title)
-        except (urllib.error.URLError, TimeoutError, KeyError, ValueError) as error:
+        # OSError covers URLError, timeouts, and connection resets during the read.
+        except (OSError, KeyError, ValueError) as error:
             return error
 
     with ThreadPoolExecutor(max_workers=workers) as pool:

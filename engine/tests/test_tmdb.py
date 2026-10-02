@@ -18,13 +18,13 @@ MOVIE_RESPONSES = {
 }
 
 
-def fake_fetch(responses=MOVIE_RESPONSES, fail=frozenset()):
+def fake_fetch(responses=MOVIE_RESPONSES, fail=frozenset(), error=urllib.error.URLError("boom")):
     calls = []
 
     def fetch(path, params):
         calls.append(path)
         if path in fail:
-            raise urllib.error.URLError("boom")
+            raise error
         return responses[path]
 
     fetch.calls = calls
@@ -80,6 +80,12 @@ def test_enrich_resumes_and_retries_failures(con):
     second = tmdb.enrich(con, fetch, workers=2, log=lambda message: None)
     assert second == {"saved": 1, "failed": 0}
     assert fetch.calls == ["/find/tt02", "/tv/22"]
+
+
+def test_enrich_counts_connection_resets_as_failures(con):
+    fetch = fake_fetch(fail={"/movie/11"}, error=ConnectionResetError(54, "reset by peer"))
+    counts = tmdb.enrich(con, fetch, workers=2, log=lambda message: None)
+    assert counts == {"saved": 2, "failed": 1}
 
 
 def test_enrich_respects_limit_in_vote_order(con):
