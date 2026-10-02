@@ -30,8 +30,14 @@ Each chunk is sized for about one evening.
   Chunks 3-4 should fix the tone mismatch, and chunk 7 should tune the weights, instead of tuning by eye now.
 
 ## 3. TMDB enrichment
-- [ ] Keywords for the filtered set (cached), added as keyword nodes
-- [ ] Collections (`belongs_to_collection`), used to collapse franchises
+- [x] Keywords for the filtered set (cached), added as keyword nodes. Result: 61,332 of 62,072 titles matched, 369k keyword links, 32.8k distinct keywords. The graph has 1.43M edges.
+- [x] Collections (`belongs_to_collection`) stored for 6,774 titles. They are used in chunk 5 to collapse franchises.
+- Finding: keywords are topical, not about taste.
+  With keywords only, Cast Away gives deserted-island films (Crusoe, Man Friday), and Interstellar gives astronaut films (Passengers, but also Space Milkshake).
+  The matches are on-topic but blind to quality, and they lean obscure.
+  In the combined graph, people still carry about 66% of a title's weight, so director filmographies still win.
+  Neither signal alone is enough. Chunk 4's co-ratings add the missing quality and taste signal, and chunk 7 tunes the weights between the three.
+- Known: TMDB returns 404 for the details of tt15168124, so that title is retried on every run (2 calls). This is harmless.
 
 ## 4. MovieLens co-ratings (movies only)
 - [ ] Download MovieLens 32M and join on `links.csv` IMDb ids
