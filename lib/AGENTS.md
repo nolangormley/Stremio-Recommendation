@@ -6,5 +6,6 @@
 - `recommend.js`: the current TMDB-based recommender, with genre coverage.
 - `refresh.js`: a de-duplicated refresh that fetches the Stremio library, builds recommendations, and writes the cache.
 - `tmdb.js`, `stremioApi.js`: thin HTTP clients.
+- `backup.js`: `backupRatings()` makes dated copies of `ratings.json` in `BACKUP_DIR` and/or over ssh/scp to `BACKUP_SSH`. It copies only when the content changed (each destination has a hash in `.cache/backup-state.json`) and keeps the newest 60. A failed destination is tried again on the next run. `index.js` runs it at startup and every `BACKUP_INTERVAL_HOURS`.
 - `cache.js`: JSON file storage in `.cache/` (or in `CACHE_DIR`, for tests).
 - `genres.js`: static TMDB genre maps.
