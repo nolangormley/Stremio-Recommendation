@@ -86,7 +86,16 @@
 	.footer { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--faint); margin-top: 12px; }
 	@media (hover: none) { .keys { display: none; } }
 
-	#status { font-size: 13px; color: var(--muted); min-height: 18px; margin: 8px 0; }
+	#status {
+		position: sticky;
+		bottom: 0;
+		background: var(--bg);
+		font-size: 13px;
+		color: var(--muted);
+		min-height: 18px;
+		padding: 8px 0;
+	}
+	#status button { padding: 2px 10px; margin-left: 6px; font-size: 13px; }
 	#status.error { color: var(--low); }
 
 	.row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 10px 0; border-bottom: 1px solid #24252c; }
@@ -401,30 +410,53 @@ async function loadHistory() {
 		return
 	}
 	if (!items.length) {
-		list.replaceChildren(el('div', { className: 'empty', textContent: 'No watched titles in Stremio yet.' }))
+		list.replaceChildren(historyDone())
 		return
 	}
 	list.replaceChildren(...items.map(historyRow))
 }
 
+function historyDone() {
+	return el('div', { className: 'empty', textContent: 'All caught up. Nothing left to rate.' })
+}
+
+// A rated or dismissed title leaves the list. The status line offers to
+// undo the last action, because the row is no longer there to fix it.
+function resolveHistoryRow(item, row, judgement, message) {
+	const list = document.getElementById('list')
+	const next = row.nextSibling
+	row.remove()
+	if (!list.children.length) list.append(historyDone())
+	saveJudgement(item.id, judgement)
+
+	const status = document.getElementById('status')
+	status.classList.remove('error')
+	status.replaceChildren(`${message} `, el('button', {
+		textContent: 'Undo',
+		onclick: () => {
+			saveJudgement(item.id, { rating: null })
+			list.querySelector('.empty')?.remove()
+			list.insertBefore(row, next && next.parentNode === list ? next : null)
+			setStatus('')
+		}
+	}))
+}
+
 function historyRow(item) {
 	const buttons = []
-	const mark = (judgement) => {
-		buttons.forEach((btn) => btn.classList.toggle('active', btn.judgement != null && btn.judgement === judgement))
-	}
 	for (let rating = 1; rating <= 10; rating++) {
-		buttons.push(Object.assign(el('button', { textContent: rating }), { judgement: rating }))
+		buttons.push(el('button', {
+			textContent: rating,
+			onclick: () => resolveHistoryRow(item, row, { rating }, `Rated ${item.name} ${rating}.`)
+		}))
 	}
-	buttons.push(Object.assign(el('button', { textContent: '✕', title: 'Clear rating' }), { judgement: null }))
-	for (const btn of buttons) {
-		btn.onclick = () => {
-			mark(btn.judgement)
-			saveJudgement(item.id, { rating: btn.judgement })
-		}
-	}
-	mark(item.rating ?? null)
+	buttons.push(el('button', {
+		textContent: '✕',
+		title: 'Dismiss: watched briefly, no rating',
+		onclick: () => resolveHistoryRow(item, row, { dismissed: true }, `Dismissed ${item.name}.`)
+	}))
 
-	return el('div', { className: 'row' }, [
+	const row = el('div', { className: 'row' }, [
 		el('img', { src: item.poster || '', alt: '' }),
 		el('div', { className: 'meta' }, [
 			el('div', { className: 'name' }, [item.name, el('span', { className: 'type-tag', textContent: item.type })]),
@@ -435,6 +467,7 @@ function historyRow(item) {
 		]),
 		el('div', { className: 'mini' }, buttons)
 	])
+	return row
 }
 
 document.getElementById('refreshBtn').onclick = async () => {

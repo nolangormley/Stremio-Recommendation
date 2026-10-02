@@ -142,3 +142,7 @@ def test_catalogs_handle_a_profile_without_judgements(title_graph_and_catalog):
     title_graph, catalog = title_graph_and_catalog
     output = recommend.catalogs(title_graph, catalog, {"alex": ALEX, "new": {}})
     assert output["profiles"]["new"] == {"movie": [], "series": []}
+
+
+def test_dismissed_titles_carry_no_taste_signal():
+    assert recommend.seed_weights({**ALEX, "x1": {"dismissed": True}}) == recommend.seed_weights(ALEX)

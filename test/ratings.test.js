@@ -69,6 +69,7 @@ test('parseJudgement accepts each kind of judgement', () => {
 	assert.deepEqual(ratings.parseJudgement({ rating: 7 }), { judgement: { rating: 7 } })
 	assert.deepEqual(ratings.parseJudgement({ unseen: true }), { judgement: { unseen: true } })
 	assert.deepEqual(ratings.parseJudgement({ notInterested: true }), { judgement: { notInterested: true } })
+	assert.deepEqual(ratings.parseJudgement({ dismissed: true }), { judgement: { dismissed: true } })
 	assert.deepEqual(ratings.parseJudgement({ rating: null }), { judgement: null })
 })
 
@@ -76,6 +77,7 @@ test('parseJudgement rejects bad ratings and conflicting flags', () => {
 	assert.match(ratings.parseJudgement({ rating: 11 }).error, /1-10/)
 	assert.match(ratings.parseJudgement({ rating: 6.5 }).error, /1-10/)
 	assert.match(ratings.parseJudgement({ unseen: true, notInterested: true }).error, /exclusive/)
+	assert.match(ratings.parseJudgement({ dismissed: true, notInterested: true }).error, /exclusive/)
 })
 
 test('notInterested is stored and kept out of the household ratings', () => {
