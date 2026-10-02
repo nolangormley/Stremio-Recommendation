@@ -3,11 +3,42 @@ from pathlib import Path
 
 import duckdb
 
-from engine import imdb
+from engine import graph, imdb
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 RAW_DIR = DATA_DIR / "raw"
 DB_PATH = DATA_DIR / "engine.duckdb"
+TITLE_LABEL = "name || ' (' || coalesce(start_year::VARCHAR, '?') || ')'"
+
+
+def resolve_title(con: duckdb.DuckDBPyConnection, query: str) -> tuple[str, str]:
+    """Find a title by IMDb id, or else by name (the most-voted match wins)."""
+    row = con.execute(
+        f"""
+        SELECT title_id, {TITLE_LABEL} FROM titles
+        WHERE title_id = $query OR name ILIKE $query
+        ORDER BY title_id = $query DESC, num_votes DESC LIMIT 1
+        """,
+        {"query": query},
+    ).fetchone()
+    if row is None:
+        raise SystemExit(f"no title matches {query!r}")
+    return row
+
+
+def print_similar(query: str, count: int) -> None:
+    with duckdb.connect(DB_PATH, read_only=True) as con:
+        title_id, label = resolve_title(con, query)
+        title_graph = graph.load(con)
+        neighbors = graph.similar(title_graph, title_id, count)
+        names = dict(con.execute(
+            f"SELECT title_id, {TITLE_LABEL} FROM titles WHERE list_contains($ids, title_id)",
+            {"ids": [neighbor.title_id for neighbor in neighbors]},
+        ).fetchall())
+
+    print(f"similar to {label} [{title_id}]")
+    for neighbor in neighbors:
+        print(f"  {neighbor.score:.3f}  {names[neighbor.title_id]}  ·  {', '.join(neighbor.shared)}")
 
 
 def main() -> None:
@@ -20,6 +51,12 @@ def main() -> None:
     ingest = commands.add_parser("ingest", help="load the IMDb datasets into DuckDB")
     ingest.add_argument("--min-votes", type=int, default=1000)
 
+    commands.add_parser("graph", help="build the weighted title-feature graph")
+
+    similar = commands.add_parser("similar", help="show the titles nearest to one title")
+    similar.add_argument("title", help="an IMDb id (tt...) or an exact title name")
+    similar.add_argument("-n", "--count", type=int, default=10)
+
     args = parser.parse_args()
     if args.command == "download":
         imdb.download(RAW_DIR, force=args.force)
@@ -28,3 +65,8 @@ def main() -> None:
             counts = imdb.ingest(con, RAW_DIR, args.min_votes)
         for table, count in counts.items():
             print(f"{table}: {count:,} rows")
+    elif args.command == "graph":
+        with duckdb.connect(DB_PATH) as con:
+            print(f"graph_edges: {graph.build(con):,} rows")
+    elif args.command == "similar":
+        print_similar(args.title, args.count)

@@ -21,11 +21,13 @@ Each chunk is sized for about one evening.
 - [x] Load them into DuckDB and filter to movies and series with 1k+ votes. Result: 62k titles (49k movies, 13k series), 1.25M credits, 394k people. 363 of the 364 judged ids are covered.
 
 ## 2. Graph
-- [ ] Nodes: titles, people, genres
-- [ ] Edge weights by role: director > writer, DP, composer > lead > supporting
-- [ ] IDF hub penalty, so prolific people and broad genres do not connect everything. The biggest person hubs are composers (Morricone 162, Goldsmith 152, Zimmer 138).
-- [ ] Normalize by title degree as well. `title.crew` collects every episode's directors and writers onto a series (Tatort has 677 writers, SNL 451), so long-running shows become mega-hubs.
-- [ ] Store the graph as a scipy sparse matrix
+- [x] Nodes: titles, people, genres. The graph is a title x feature sparse matrix with 1.07M edges, stored in the `graph_edges` table.
+- [x] Edge weights by role: director > writer, DP, composer > lead > supporting
+- [x] IDF hub penalty. Features with only one title, and features shared by every title, are dropped.
+- [x] L2 row normalization, so a series with hundreds of crew has the same total weight as a film.
+- [x] `engine similar <title>` for checking results by eye
+- Finding: director edges dominate, so every neighbor list is mostly that director's filmography (for example, Cast Away -> The Polar Express).
+  Chunks 3-4 should fix the tone mismatch, and chunk 7 should tune the weights, instead of tuning by eye now.
 
 ## 3. TMDB enrichment
 - [ ] Keywords for the filtered set (cached), added as keyword nodes
