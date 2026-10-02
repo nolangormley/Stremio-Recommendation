@@ -4,7 +4,7 @@ from pathlib import Path
 
 import duckdb
 
-from engine import graph, imdb, tmdb
+from engine import graph, imdb, movielens, tmdb
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 RAW_DIR = DATA_DIR / "raw"
@@ -39,7 +39,8 @@ def print_similar(query: str, count: int) -> None:
 
     print(f"similar to {label} [{title_id}]")
     for neighbor in neighbors:
-        print(f"  {neighbor.score:.3f}  {names[neighbor.title_id]}  ·  {', '.join(neighbor.shared)}")
+        reasons = neighbor.shared + ([f"{neighbor.co_raters:,} co-raters"] if neighbor.co_raters else [])
+        print(f"  {neighbor.score:.3f}  {names[neighbor.title_id]}  ·  {', '.join(reasons)}")
 
 
 def main() -> None:
@@ -55,6 +56,10 @@ def main() -> None:
     enrich = commands.add_parser("tmdb", help="fetch TMDB keywords and collections (needs TMDB_API_KEY)")
     enrich.add_argument("--limit", type=int, help="fetch at most this many titles")
     enrich.add_argument("--workers", type=int, default=8)
+
+    corating = commands.add_parser("movielens", help="download MovieLens and build co-rating neighbors")
+    corating.add_argument("--max-per-user", type=int, default=500)
+    corating.add_argument("--shrinkage", type=float, default=100.0)
 
     commands.add_parser("graph", help="build the weighted title-feature graph")
 
@@ -77,6 +82,11 @@ def main() -> None:
         with duckdb.connect(DB_PATH) as con:
             counts = tmdb.enrich(con, tmdb.make_fetch(api_key), limit=args.limit, workers=args.workers)
         print(f"saved {counts['saved']:,}, failed {counts['failed']:,}")
+    elif args.command == "movielens":
+        movielens_dir = movielens.download(RAW_DIR)
+        with duckdb.connect(DB_PATH) as con:
+            print(f"ml_ratings: {movielens.ingest(con, movielens_dir, max_per_user=args.max_per_user):,} rows")
+            print(f"corating_edges: {movielens.similarity(con, shrinkage=args.shrinkage):,} rows")
     elif args.command == "graph":
         with duckdb.connect(DB_PATH) as con:
             print(f"graph_edges: {graph.build(con):,} rows")

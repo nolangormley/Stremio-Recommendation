@@ -120,3 +120,39 @@ def test_keywords_become_features_when_tmdb_tables_exist(con):
     neighbors = graph.similar(graph.load(con), "tt03")
     assert neighbors[0].title_id == "tt04"
     assert neighbors[0].shared[0] == "#heist"
+
+
+def add_corating(con, rows):
+    con.execute("CREATE TABLE corating_edges (title_id VARCHAR, neighbor_id VARCHAR, similarity DOUBLE, co_raters INTEGER)")
+    con.executemany("INSERT INTO corating_edges VALUES (?, ?, ?, ?)", rows)
+
+
+def test_corating_edges_are_symmetric_and_keep_the_larger_value(con):
+    add_corating(con, [("tt01", "tt04", 0.2, 50), ("tt04", "tt01", 0.6, 50), ("tt01", "tt99", 0.9, 10)])
+    title_graph = graph.load(con)
+    first, fourth = title_graph.title_index("tt01"), title_graph.title_index("tt04")
+
+    assert title_graph.corating[first, fourth] == pytest.approx(0.6)
+    assert title_graph.corating[fourth, first] == pytest.approx(0.6)
+    # tt99 is not an ingested title, so its edge is dropped.
+    assert title_graph.corating.nnz == 2
+
+
+def test_co_ratings_can_reorder_feature_neighbors(con):
+    # By features alone, tt02 (shared director) beats tt04 (shared extra).
+    add_corating(con, [("tt01", "tt04", 0.5, 400)])
+    title_graph = graph.load(con)
+
+    content_only = graph.similar(title_graph, "tt01", mix=0)
+    blended = graph.similar(title_graph, "tt01", mix=0.8)
+
+    assert content_only[0].title_id == "tt02"
+    assert blended[0].title_id == "tt04"
+    assert blended[0].co_raters == 400
+
+
+def test_titles_without_co_ratings_use_features_only(con):
+    add_corating(con, [("tt01", "tt04", 0.5, 400)])
+    title_graph = graph.load(con)
+
+    assert [neighbor.title_id for neighbor in graph.similar(title_graph, "tt05")] == ["tt06", "tt02"]

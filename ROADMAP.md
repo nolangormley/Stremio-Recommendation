@@ -40,8 +40,12 @@ Each chunk is sized for about one evening.
 - Known: TMDB returns 404 for the details of tt15168124, so that title is retried on every run (2 calls). This is harmless.
 
 ## 4. MovieLens co-ratings (movies only)
-- [ ] Download MovieLens 32M and join on `links.csv` IMDb ids
-- [ ] Item-item similarity with shrinkage, keeping the top-k neighbors per movie
+- [x] Download MovieLens 32M and join on `links.csv` IMDb ids. 26M ratings, with each user capped to their 500 most recent ratings.
+- [x] Item-item adjusted cosine (user-mean-centered) with shrinkage, keeping the top 50 neighbors per movie. Result: 872k edges across 17,445 movies, built in about 75 s.
+- [x] Blend into `similar()`. Each signal is scaled to its per-query maximum, then mixed 50/50 (`CORATING_MIX`).
+- Result: Cast Away now gives Forrest Gump, The Green Mile, Catch Me If You Can, and Apollo 13 (The Polar Express falls to #6). Sicario now gives Prisoners, Wind River, Hell or High Water, and No Country.
+- Bug fixed: DuckDB `lpad` truncates, so 7,067 MovieLens movies with 8-digit IMDb ids were dropped, or matched to the wrong title.
+- Limits: the MovieLens data ends in Oct 2023 and has no series. Those titles use content features only.
 
 ## 5. Scoring
 - [ ] Mean-center ratings per profile, because ratings bunch up at 6-8 (only 1 of 106 is 3 or lower), so raw 1-3 exclusion almost never fires

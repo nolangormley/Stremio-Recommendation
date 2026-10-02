@@ -26,6 +26,8 @@ ACTOR_BILLING_WEIGHTS = ((2, 0.8), (4, 0.6))
 GENRE_WEIGHT = 0.3
 # TMDB keywords ("neo-noir", "unreliable narrator") describe tone better than credits do.
 KEYWORD_WEIGHT = 0.5
+# Share of the similarity that comes from MovieLens co-ratings; the rest comes from shared features.
+CORATING_MIX = 0.5
 
 
 @dataclass(frozen=True)
@@ -36,6 +38,9 @@ class Graph:
     title_ids: np.ndarray
     feature_ids: np.ndarray
     feature_labels: dict[str, str]
+    # Title x title, symmetric. Empty when there are no co-rating edges.
+    corating: sparse.csr_matrix
+    co_raters: sparse.csr_matrix
 
     def title_index(self, title_id: str) -> int:
         matches = np.flatnonzero(self.title_ids == title_id)
@@ -49,6 +54,7 @@ class Neighbor:
     title_id: str
     score: float
     shared: list[str]
+    co_raters: int = 0
 
 
 def _has_table(con: duckdb.DuckDBPyConnection, name: str) -> bool:
@@ -128,15 +134,55 @@ def load(con: duckdb.DuckDBPyConnection) -> Graph:
         labels.update(con.execute(
             "SELECT DISTINCT 'keyword:' || keyword_id, '#' || keyword FROM tmdb_keywords"
         ).fetchall())
-    return Graph(matrix=matrix.tocsr(), title_ids=title_ids, feature_ids=feature_ids, feature_labels=labels)
+    corating, co_raters = _load_corating(con, title_ids)
+    return Graph(
+        matrix=matrix.tocsr(),
+        title_ids=title_ids,
+        feature_ids=feature_ids,
+        feature_labels=labels,
+        corating=corating,
+        co_raters=co_raters,
+    )
 
 
-def similar(graph: Graph, title_id: str, count: int = 10, explain: int = 3) -> list[Neighbor]:
-    """Rank titles by cosine similarity to `title_id`, with the features that contribute most."""
+def _load_corating(con: duckdb.DuckDBPyConnection, title_ids: np.ndarray) -> tuple[sparse.csr_matrix, sparse.csr_matrix]:
+    """Top-k neighbor lists are not symmetric, so each pair keeps its larger value."""
+    shape = (len(title_ids), len(title_ids))
+    if not _has_table(con, "corating_edges"):
+        return sparse.csr_matrix(shape), sparse.csr_matrix(shape)
+
+    edges = con.execute("""
+        SELECT title_id, neighbor_id, similarity, co_raters FROM corating_edges
+        SEMI JOIN titles USING (title_id)
+        WHERE neighbor_id IN (SELECT title_id FROM titles)
+    """).fetchnumpy()
+    rows = np.searchsorted(title_ids, edges["title_id"])
+    columns = np.searchsorted(title_ids, edges["neighbor_id"])
+    corating = sparse.csr_matrix((edges["similarity"], (rows, columns)), shape=shape)
+    co_raters = sparse.csr_matrix((edges["co_raters"].astype(np.float64), (rows, columns)), shape=shape)
+    return corating.maximum(corating.T).tocsr(), co_raters.maximum(co_raters.T).tocsr()
+
+
+def similar(
+    graph: Graph, title_id: str, count: int = 10, explain: int = 3, mix: float = CORATING_MIX
+) -> list[Neighbor]:
+    """Rank titles by a blend of feature cosine similarity and co-rating similarity to `title_id`.
+
+    Each neighbor lists the shared features that contribute most. A title
+    without co-rating edges (a series, or a title newer than the MovieLens
+    data) is ranked by its features only.
+    """
     index = graph.title_index(title_id)
     row = graph.matrix[index]
-    scores = (graph.matrix @ row.T).toarray().ravel()
-    scores[index] = 0
+    content = (graph.matrix @ row.T).toarray().ravel()
+    corating = graph.corating[index].toarray().ravel()
+    content[index] = 0
+    corating[index] = 0
+    # The two signals have different scales, so each is scaled to a maximum of 1 before the blend.
+    if corating.any():
+        scores = (1 - mix) * content / max(content.max(), 1e-12) + mix * corating / corating.max()
+    else:
+        scores = content
 
     neighbors = []
     for candidate in np.argsort(-scores)[:count]:
@@ -145,5 +191,10 @@ def similar(graph: Graph, title_id: str, count: int = 10, explain: int = 3) -> l
         contributions = row.multiply(graph.matrix[candidate]).tocoo()
         top = contributions.col[np.argsort(-contributions.data)[:explain]]
         shared = [graph.feature_labels.get(graph.feature_ids[column], graph.feature_ids[column]) for column in top]
-        neighbors.append(Neighbor(title_id=str(graph.title_ids[candidate]), score=float(scores[candidate]), shared=shared))
+        neighbors.append(Neighbor(
+            title_id=str(graph.title_ids[candidate]),
+            score=float(scores[candidate]),
+            shared=shared,
+            co_raters=int(graph.co_raters[index, candidate]),
+        ))
     return neighbors
