@@ -49,7 +49,7 @@ Each chunk is sized for about one evening.
 - Limits: the MovieLens data ends in Oct 2023 and has no series. Those titles use content features only.
 
 ## 5. Scoring
-- [ ] Treat `notInterested` as an explicit negative seed. Older `unseen` judgements (1,566, recorded before the split) stay ambiguous: test them as a weak negative in chunk 7.
+- [ ] Treat `notInterested` (511) as an explicit negative seed. The old "unseen" judgements were split by hand: 511 not interested, 1,084 haven't seen. "Haven't seen" stays neutral.
 - [ ] Mean-center ratings per profile, because ratings bunch up at 6-8 (only 1 of 106 is 3 or lower), so raw 1-3 exclusion almost never fires
 - [ ] Personalized PageRank, seeded from watch history and ratings per profile
 - [ ] A household blend for "both of us" movie night
