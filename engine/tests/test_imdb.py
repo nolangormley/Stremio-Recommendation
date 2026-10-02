@@ -1,0 +1,115 @@
+import gzip
+from pathlib import Path
+
+import duckdb
+import pytest
+
+from engine import imdb
+
+NULL = "\\N"
+
+
+def write_tsv(path: Path, header: list[str], rows: list[list[str]]) -> None:
+    lines = ["\t".join(header)] + ["\t".join(row) for row in rows]
+    with gzip.open(path, "wt") as out:
+        out.write("\n".join(lines) + "\n")
+
+
+@pytest.fixture
+def raw_dir(tmp_path: Path) -> Path:
+    write_tsv(
+        tmp_path / "title.basics.tsv.gz",
+        ["tconst", "titleType", "primaryTitle", "originalTitle", "isAdult", "startYear", "endYear", "runtimeMinutes", "genres"],
+        [
+            ["tt01", "movie", 'The "Quoted" Film', 'The "Quoted" Film', "0", "1999", NULL, "120", "Drama,Thriller"],
+            ["tt02", "tvSeries", "A Show", "A Show", "0", "2010", "2014", NULL, NULL],
+            ["tt03", "tvMiniSeries", "A Miniseries", "A Miniseries", "0", "2020", "2020", "55", "Crime"],
+            ["tt04", "movie", "Obscure Film", "Obscure Film", "0", "2001", NULL, "90", "Comedy"],
+            ["tt05", "tvEpisode", "An Episode", "An Episode", "0", "2011", NULL, "45", "Drama"],
+            ["tt06", "movie", "Adult Film", "Adult Film", "1", "2005", NULL, "80", "Adult"],
+        ],
+    )
+    write_tsv(
+        tmp_path / "title.ratings.tsv.gz",
+        ["tconst", "averageRating", "numVotes"],
+        [["tt01", "8.1", "50000"], ["tt02", "7.0", "2000"], ["tt03", "7.9", "1000"], ["tt04", "6.0", "999"],
+         ["tt05", "9.0", "90000"], ["tt06", "5.0", "90000"]],
+    )
+    write_tsv(
+        tmp_path / "title.principals.tsv.gz",
+        ["tconst", "ordering", "nconst", "category", "job", "characters"],
+        [
+            ["tt01", "1", "nm01", "actress", NULL, '["Lead"]'],
+            ["tt01", "2", "nm02", "actor", NULL, '["Sidekick"]'],
+            ["tt01", "3", "nm03", "director", NULL, NULL],
+            ["tt01", "4", "nm04", "self", NULL, NULL],
+            ["tt01", "5", "nm05", "cinematographer", "director of photography", NULL],
+            ["tt02", "1", "nm01", "actress", NULL, NULL],
+            ["tt04", "1", "nm06", "actor", NULL, NULL],
+        ],
+    )
+    write_tsv(
+        tmp_path / "title.crew.tsv.gz",
+        ["tconst", "directors", "writers"],
+        [["tt01", "nm03", "nm07,nm08"], ["tt03", "nm09", NULL], ["tt04", "nm06", NULL]],
+    )
+    write_tsv(
+        tmp_path / "name.basics.tsv.gz",
+        ["nconst", "primaryName", "birthYear", "deathYear", "primaryProfession", "knownForTitles"],
+        [[f"nm0{ii}", f"Person {ii}", NULL, NULL, NULL, NULL] for ii in range(1, 10)],
+    )
+    return tmp_path
+
+
+@pytest.fixture
+def con():
+    with duckdb.connect() as connection:
+        yield connection
+
+
+def test_titles_keep_movies_and_series_above_the_vote_floor(con, raw_dir):
+    imdb.ingest(con, raw_dir, min_votes=1000)
+    rows = con.execute("SELECT title_id, kind, name, start_year, runtime_minutes, genres FROM titles ORDER BY title_id").fetchall()
+
+    assert rows == [
+        ("tt01", "movie", 'The "Quoted" Film', 1999, 120, ["Drama", "Thriller"]),
+        ("tt02", "series", "A Show", 2010, None, None),
+        ("tt03", "series", "A Miniseries", 2020, 55, ["Crime"]),
+    ]
+
+
+def test_credits_merge_principals_and_crew(con, raw_dir):
+    imdb.ingest(con, raw_dir, min_votes=1000)
+    rows = con.execute("SELECT title_id, person_id, role, billing FROM credits ORDER BY ALL").fetchall()
+
+    assert rows == [
+        ("tt01", "nm01", "actor", 1),
+        ("tt01", "nm02", "actor", 2),
+        ("tt01", "nm03", "director", 3),
+        ("tt01", "nm05", "cinematographer", 5),
+        ("tt01", "nm07", "writer", None),
+        ("tt01", "nm08", "writer", None),
+        ("tt02", "nm01", "actor", 1),
+        ("tt03", "nm09", "director", None),
+    ]
+
+
+def test_people_cover_only_credited_people(con, raw_dir):
+    counts = imdb.ingest(con, raw_dir, min_votes=1000)
+    people = [row[0] for row in con.execute("SELECT person_id FROM people ORDER BY person_id").fetchall()]
+
+    assert people == ["nm01", "nm02", "nm03", "nm05", "nm07", "nm08", "nm09"]
+    assert counts == {"titles": 3, "credits": 8, "people": 7}
+
+
+def test_vote_floor_is_configurable(con, raw_dir):
+    counts = imdb.ingest(con, raw_dir, min_votes=0)
+    assert counts["titles"] == 4
+
+
+def test_download_skips_existing_files(tmp_path, monkeypatch):
+    for name in imdb.FILES:
+        (tmp_path / name).write_bytes(b"cached")
+    monkeypatch.setattr(imdb.urllib.request, "urlopen", lambda url: pytest.fail(f"fetched {url}"))
+
+    assert imdb.download(tmp_path) == [tmp_path / name for name in imdb.FILES]

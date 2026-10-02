@@ -1,0 +1,26 @@
+[project]
+name = "engine"
+version = "0.1.0"
+description = "Graph-based movie and series recommender for the Stremio addon"
+authors = [
+    { name = "Nolan Gormley", email = "nolangormley@gmail.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "duckdb>=1.5.6",
+]
+
+[project.scripts]
+engine = "engine:main"
+
+[build-system]
+requires = ["uv_build>=0.11.26,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+]
+
+[tool.pytest.ini_options]
+addopts = "--basetemp=.pytest-tmp"
