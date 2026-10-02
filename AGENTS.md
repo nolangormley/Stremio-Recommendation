@@ -1,0 +1,14 @@
+# stremio_fork
+
+A Stremio addon that serves "Because You Watched" catalogs, plus a `/rate` page for household ratings.
+See `ROADMAP.md` for the planned graph-based engine.
+
+- `index.js`: starts the Express server and the refresh timer.
+- `addon.js`: the Stremio manifest and catalog handler; reads `.cache/recommendations.json`.
+- `lib/`: server, data, and recommendation modules.
+- `engine/`: the Python (uv) graph recommender, which is in progress.
+- `public/`: the static rating page.
+- `scripts/refresh.js`: runs one recommendation refresh from the CLI.
+- `dev/`: a local pf rule that forwards port 80 to 7000.
+- `test/`: `node:test` suites, run with `npm test`.
+- `.cache/` (git-ignored): ratings, recommendations, and the deck pool.

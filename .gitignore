@@ -1,0 +1,9 @@
+node_modules/
+.env
+*.log
+.cache/
+test/.tmp-*
+engine/data/
+engine/.venv/
+engine/.pytest-tmp/
+__pycache__/

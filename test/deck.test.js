@@ -1,0 +1,102 @@
+const { test, beforeEach } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('fs')
+const path = require('path')
+const { useTempCache } = require('./tempCache')
+
+const cacheDir = useTempCache()
+const ratings = require('../lib/ratings')
+const deck = require('../lib/deck')
+
+// Serves `perPage` titles per discover page; ids encode type and position.
+function fakeTmdb({ perPage = 3, missingImdb = new Set() } = {}) {
+	const calls = { discover: [], externalIds: 0 }
+	return {
+		calls,
+		discover: async (tmdbType, { page }) => {
+			calls.discover.push(`${tmdbType}:${page}`)
+			const results = Array.from({ length: perPage }, (_, ii) => {
+				const id = (page - 1) * perPage + ii
+				return tmdbType === 'movie'
+					? { id, title: `Movie ${id}`, release_date: '2001-01-01', poster_path: '/m.jpg' }
+					: { id, name: `Show ${id}`, first_air_date: '2010-05-05' }
+			})
+			return { results }
+		},
+		externalIds: async (tmdbType, id) => {
+			calls.externalIds += 1
+			const imdbId = `tt-${tmdbType}-${id}`
+			return { imdb_id: missingImdb.has(imdbId) ? null : imdbId }
+		}
+	}
+}
+
+beforeEach(() => {
+	for (const file of ['ratings.json', 'deck-pool.json']) fs.rmSync(path.join(cacheDir, file), { force: true })
+	ratings.createProfile('alex')
+})
+
+test('nextCards fetches pages until it has enough cards and maps TMDB fields', async () => {
+	const tmdbClient = fakeTmdb()
+	const cards = await deck.nextCards({ tmdbClient, profile: 'alex', types: ['movie'], count: 5 })
+
+	assert.equal(cards.length, 5)
+	assert.deepEqual(tmdbClient.calls.discover, ['movie:1', 'movie:2'])
+	assert.deepEqual(cards[0], {
+		id: 'tt-movie-0',
+		type: 'movie',
+		name: 'Movie 0',
+		year: '2001',
+		poster: 'https://image.tmdb.org/t/p/w500/m.jpg',
+		overview: ''
+	})
+})
+
+test('nextCards reuses the cached pool and leaves out judged titles', async () => {
+	await deck.nextCards({ tmdbClient: fakeTmdb(), profile: 'alex', types: ['movie'], count: 3 })
+	ratings.judge('alex', 'tt-movie-0', { rating: 8 })
+	ratings.judge('alex', 'tt-movie-1', { unseen: true })
+
+	const tmdbClient = fakeTmdb()
+	const cards = await deck.nextCards({ tmdbClient, profile: 'alex', types: ['movie'], count: 3 })
+
+	assert.deepEqual(cards.map((card) => card.id), ['tt-movie-2', 'tt-movie-3', 'tt-movie-4'])
+	assert.deepEqual(tmdbClient.calls.discover, ['movie:2'])
+})
+
+test('nextCards drops titles without an IMDb id', async () => {
+	const tmdbClient = fakeTmdb({ missingImdb: new Set(['tt-movie-1']) })
+	const cards = await deck.nextCards({ tmdbClient, profile: 'alex', types: ['movie'], count: 3 })
+
+	assert.deepEqual(cards.map((card) => card.id), ['tt-movie-0', 'tt-movie-2', 'tt-movie-3'])
+})
+
+test('nextCards stops at the page limit when every title is judged', async () => {
+	const tmdbClient = fakeTmdb({ perPage: 1 })
+	for (let ii = 0; ii < 60; ii++) ratings.judge('alex', `tt-tv-${ii}`, { rating: 5 })
+
+	const cards = await deck.nextCards({ tmdbClient, profile: 'alex', types: ['series'], count: 1 })
+
+	assert.deepEqual(cards, [])
+	assert.equal(tmdbClient.calls.discover.length, 50)
+})
+
+test('concurrent nextCards calls do not fetch the same page twice', async () => {
+	const tmdbClient = fakeTmdb()
+	await Promise.all([
+		deck.nextCards({ tmdbClient, profile: 'alex', types: ['movie'], count: 3 }),
+		deck.nextCards({ tmdbClient, profile: 'alex', types: ['movie'], count: 3 })
+	])
+	assert.deepEqual(tmdbClient.calls.discover, ['movie:1'])
+})
+
+test('pickCards alternates types and skips judged titles', () => {
+	const card = (id) => ({ id })
+	const pool = {
+		movie: { items: [card('m1'), card('m2'), card('m3')] },
+		series: { items: [card('s1')] }
+	}
+	const cards = deck.pickCards(pool, new Set(['m2']), ['movie', 'series'], 10)
+
+	assert.deepEqual(cards.map((entry) => entry.id), ['m1', 's1', 'm3'])
+})
