@@ -97,3 +97,7 @@ test('parseJudgement accepts verdicts and the holdout flag', () => {
 	assert.match(ratings.parseJudgement({ verdict: 'loved', notInterested: true }).error, /exclusive/)
 	assert.match(ratings.parseJudgement({ rating: 9, unseen: true }).error, /exclusive/)
 })
+
+test('parseJudgement accepts the "maybe" verdict for unseen titles', () => {
+	assert.deepEqual(ratings.parseJudgement({ verdict: 'maybe', holdout: true }), { judgement: { verdict: 'maybe', holdout: true } })
+})

@@ -9,8 +9,10 @@ const VERDICTS = [
 	{ key: '1', label: 'Loved it', judgement: { verdict: 'loved' }, group: 'seen', className: 'high' },
 	{ key: '2', label: 'It was fine', judgement: { verdict: 'fine' }, group: 'seen', className: '' },
 	{ key: '3', label: "Didn't like it", judgement: { verdict: 'disliked' }, group: 'seen', className: 'low' },
-	{ key: '4', label: 'Want to watch', judgement: { verdict: 'want' }, group: 'unseen', className: 'high' },
-	{ key: '5', label: 'Not for me', judgement: { notInterested: true }, group: 'unseen', className: 'low' }
+	{ key: '4', label: "Yes, I'd watch this", judgement: { verdict: 'want' }, group: 'unseen', className: 'high' },
+	// "Not sure" counts for nothing, so uncertainty does not turn into a false "want".
+	{ key: '5', label: 'Not sure', judgement: { verdict: 'maybe' }, group: 'unseen', className: '' },
+	{ key: '6', label: 'Not for me', judgement: { notInterested: true }, group: 'unseen', className: 'low' }
 ]
 const REFILL_BELOW = 4
 const MODE_NOTES = {

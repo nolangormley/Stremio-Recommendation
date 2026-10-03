@@ -210,3 +210,10 @@ def test_explore_sample_is_stable_and_skips_settled_titles(title_graph_and_catal
     judged = {first[0]: {"rating": 8}, first[1]: {"unseen": True}}
     assert names(recommend.explore_sample(title_graph, known, "alex", judged)) == first[1:]
     assert recommend.explore_sample(title_graph, catalog, "alex", {}) == []  # Every fixture title has 5,000 votes.
+
+
+def test_maybe_carries_no_signal_and_stays_recommendable(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    assert "s1" not in recommend.seed_weights({**ALEX, "s1": {"verdict": "maybe"}})
+    profile = {**ALEX, "s1": {"verdict": "maybe"}}
+    assert ids(recommend.recommend(title_graph, catalog, {"alex": profile}, ["alex"])["series"]) == ["s1"]

@@ -40,9 +40,10 @@ SEED_BLOCK = 200
 EXPLAIN = 3
 # Feedback verdicts, in the same SD units as ratings. Not tuned yet: the test
 # set gives the data to tune them.
-VERDICT_WEIGHTS = {"loved": 1.5, "fine": 0.0, "disliked": -1.5, "want": 0.5, "pass": -0.25}
-# "pass" is a thumbs-down on the live page: "not tonight", so the title stays recommendable.
-UNSEEN_VERDICTS = {"want", "pass"}
+VERDICT_WEIGHTS = {"loved": 1.5, "fine": 0.0, "disliked": -1.5, "want": 0.5, "maybe": 0.0, "pass": -0.25}
+# "maybe" is "not sure" for an unseen title. "pass" is a thumbs-down on the live page:
+# "not tonight". Both leave the title recommendable.
+UNSEEN_VERDICTS = {"want", "maybe", "pass"}
 # The exploration sample: titles known well enough to judge from a poster.
 EXPLORE_MIN_VOTES = 10_000
 EXPLORE_COUNT = 300
