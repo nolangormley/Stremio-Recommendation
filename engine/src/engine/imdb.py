@@ -16,7 +16,9 @@ FILES = (
 )
 TITLE_TYPES = {"movie": "movie", "tvSeries": "series", "tvMiniSeries": "series"}
 # IMDb uses "actor" and "actress"; the graph needs only one acting role.
-# "self" and archive footage do not say anything about the title itself.
+# Archive footage does not say anything about the title itself. "self" is
+# kept only for UNSCRIPTED_GENRES, where it is the cast (hosts, contestants,
+# subjects); in scripted titles it is mostly cameos.
 PRINCIPAL_ROLES = {
     "actor": "actor",
     "actress": "actor",
@@ -27,7 +29,9 @@ PRINCIPAL_ROLES = {
     "cinematographer": "cinematographer",
     "editor": "editor",
     "production_designer": "production_designer",
+    "self": "self",
 }
+UNSCRIPTED_GENRES = ("Reality-TV", "Talk-Show", "Game-Show", "Documentary")
 
 
 def download(raw_dir: Path, force: bool = False) -> list[Path]:
@@ -84,6 +88,9 @@ def ingest(con: duckdb.DuckDBPyConnection, raw_dir: Path, min_votes: int) -> dic
                 principal_roles.role, CAST(principals.ordering AS INTEGER) AS billing
             FROM {_read_tsv(raw_dir / "title.principals.tsv.gz")} AS principals
             JOIN principal_roles USING (category)
+            WHERE principal_roles.role != 'self' OR principals.tconst IN (
+                SELECT title_id FROM titles WHERE list_has_any(genres, {list(UNSCRIPTED_GENRES)})
+            )
         ),
         crew AS (SELECT * FROM {_read_tsv(raw_dir / "title.crew.tsv.gz")}),
         crew_credits AS (

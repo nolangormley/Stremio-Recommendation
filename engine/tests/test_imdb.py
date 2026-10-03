@@ -27,13 +27,14 @@ def raw_dir(tmp_path: Path) -> Path:
             ["tt04", "movie", "Obscure Film", "Obscure Film", "0", "2001", NULL, "90", "Comedy"],
             ["tt05", "tvEpisode", "An Episode", "An Episode", "0", "2011", NULL, "45", "Drama"],
             ["tt06", "movie", "Adult Film", "Adult Film", "1", "2005", NULL, "80", "Adult"],
+            ["tt07", "tvSeries", "A Reality Show", "A Reality Show", "0", "2019", NULL, "45", "Reality-TV"],
         ],
     )
     write_tsv(
         tmp_path / "title.ratings.tsv.gz",
         ["tconst", "averageRating", "numVotes"],
         [["tt01", "8.1", "50000"], ["tt02", "7.0", "2000"], ["tt03", "7.9", "1000"], ["tt04", "6.0", "999"],
-         ["tt05", "9.0", "90000"], ["tt06", "5.0", "90000"]],
+         ["tt05", "9.0", "90000"], ["tt06", "5.0", "90000"], ["tt07", "6.5", "4000"]],
     )
     write_tsv(
         tmp_path / "title.principals.tsv.gz",
@@ -46,6 +47,7 @@ def raw_dir(tmp_path: Path) -> Path:
             ["tt01", "5", "nm05", "cinematographer", "director of photography", NULL],
             ["tt02", "1", "nm01", "actress", NULL, NULL],
             ["tt04", "1", "nm06", "actor", NULL, NULL],
+            ["tt07", "1", "nm09", "self", NULL, NULL],
         ],
     )
     write_tsv(
@@ -75,6 +77,7 @@ def test_titles_keep_movies_and_series_above_the_vote_floor(con, raw_dir):
         ("tt01", "movie", 'The "Quoted" Film', 1999, 120, ["Drama", "Thriller"]),
         ("tt02", "series", "A Show", 2010, None, None),
         ("tt03", "series", "A Miniseries", 2020, 55, ["Crime"]),
+        ("tt07", "series", "A Reality Show", 2019, 45, ["Reality-TV"]),
     ]
 
 
@@ -91,6 +94,8 @@ def test_credits_merge_principals_and_crew(con, raw_dir):
         ("tt01", "nm08", "writer", None),
         ("tt02", "nm01", "actor", 1),
         ("tt03", "nm09", "director", None),
+        # "self" is kept for unscripted titles (the cast of a reality show), and dropped for tt01 (a drama).
+        ("tt07", "nm09", "self", 1),
     ]
 
 
@@ -99,12 +104,12 @@ def test_people_cover_only_credited_people(con, raw_dir):
     people = [row[0] for row in con.execute("SELECT person_id FROM people ORDER BY person_id").fetchall()]
 
     assert people == ["nm01", "nm02", "nm03", "nm05", "nm07", "nm08", "nm09"]
-    assert counts == {"titles": 3, "credits": 8, "people": 7}
+    assert counts == {"titles": 4, "credits": 9, "people": 7}
 
 
 def test_vote_floor_is_configurable(con, raw_dir):
     counts = imdb.ingest(con, raw_dir, min_votes=0)
-    assert counts["titles"] == 4
+    assert counts["titles"] == 5
 
 
 def test_download_skips_existing_files(tmp_path, monkeypatch):

@@ -19,10 +19,11 @@ TITLES = [
     ("b3", "movie", "Bad Comedy", ["Comedy"], 2020, 85, 4.0),
     ("s1", "series", "Thriller Show", ["Thriller"], 2016, 50, 8.2),
     ("s2", "series", "Comedy Show", ["Comedy"], 2021, 25, 7.9),
+    ("s3", "series", "Show Without Runtime", ["Comedy"], 2022, None, 7.1),
 ]
 CREDITS = [
     *[(title, "director_a", "director") for title in ("a1", "a2", "a3", "s1")],
-    *[(title, "director_b", "director") for title in ("b1", "b2", "b3", "s2")],
+    *[(title, "director_b", "director") for title in ("b1", "b2", "b3", "s2", "s3")],
 ]
 
 
@@ -66,10 +67,10 @@ def test_taste_ranks_and_explains(engine):
 
 
 def test_filters(engine):
-    assert set(ids(engine.recommend(live.Request(members=["alex"], kind="series", count=5)))) == {"s1", "s2"}
+    assert set(ids(engine.recommend(live.Request(members=["alex"], kind="series", count=5)))) == {"s1", "s2", "s3"}
     assert ids(engine.recommend(live.Request(members=["alex"], genres=["Crime"], count=5))) == ["a3"]
     assert ids(engine.recommend(live.Request(members=["alex"], year_max=1990, count=5))) == ["a3"]
-    assert set(ids(engine.recommend(live.Request(members=["alex"], year_min=2019, count=5)))) == {"b2", "s2"}
+    assert set(ids(engine.recommend(live.Request(members=["alex"], year_min=2019, count=5)))) == {"b2", "s2", "s3"}
     assert "a3" not in ids(engine.recommend(live.Request(members=["alex"], kind="movie", max_runtime=120, count=5)))
 
 
@@ -134,3 +135,9 @@ def test_http_round_trip(engine):
         assert error.value.code == 400
     finally:
         server.shutdown()
+
+
+def test_titles_without_runtime_are_served_and_filtered_out_by_length(engine):
+    show = next(pick for pick in engine.recommend(live.Request(members=["alex"], kind="series", count=5))["picks"] if pick["id"] == "s3")
+    assert show["runtime"] is None
+    assert "s3" not in ids(engine.recommend(live.Request(members=["alex"], max_runtime=200, count=10)))

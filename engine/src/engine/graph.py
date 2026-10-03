@@ -20,6 +20,8 @@ ROLE_WEIGHTS = {
     "production_designer": 0.5,
     "producer": 0.3,
     "actor": 0.4,
+    # On-screen talent of unscripted titles (see imdb.UNSCRIPTED_GENRES), weighted like a lead actor.
+    "self": 0.8,
 }
 # Top-billed actors get more weight than supporting actors.
 ACTOR_BILLING_WEIGHTS = ((2, 0.8), (4, 0.6))

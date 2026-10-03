@@ -53,7 +53,8 @@ class LiveEngine:
                 "SELECT coalesce(genres, []) AS genres, runtime_minutes FROM titles ORDER BY title_id"
             ).fetchnumpy()
         self.title_genres = [set(genres) for genres in details["genres"]]
-        self.runtimes = np.array([value if value is not None else 0 for value in details["runtime_minutes"]], dtype=float)
+        # DuckDB returns NULL runtimes masked; 0 means unknown.
+        self.runtimes = np.ma.filled(np.ma.asarray(details["runtime_minutes"]).astype(float), 0.0)
         self.genre_names = sorted({genre for genres in self.title_genres for genre in genres})
         self.index_of = {title_id: index for index, title_id in enumerate(self.graph.title_ids)}
         self._blends: dict[tuple, recommend.Blend] = {}
