@@ -91,6 +91,8 @@ Each chunk is sized for about one evening.
 - [x] Feedback tab, designed from the elicitation literature: 5 verdicts instead of 1-10, no scores or reasons shown, and 25% random exploration in the picks queue.
 - [x] A fixed 60-title random test set per profile (holdout, never seeds), for measuring without popularity or selection bias.
 - [x] Fixed: titles marked "haven't seen" were never recommended (they counted as judged). Seen or refused titles are excluded; "haven't seen" and "want" titles are recommendable.
+- [x] Exploration and test-set sampling follow each profile's liked decades (`decade_weights()`, smoothed with 20 pseudo-titles). For ngormley this gives about x0.2 before 1980 and x0.4 for the 1980s; the new test set has 5 of 60 titles from before 1990 (17% before). The test set was reset on 2026-10-03 with 0 answers lost.
+- [ ] Try a release-year prior in the engine itself (from the same decade mix), and keep it only if the eval improves.
 - [ ] After the test set is answered: add test-set AUC to `engine evaluate`, and tune VERDICT_WEIGHTS (want +0.5, loved +1.5, disliked -1.5 are guesses).
 - [ ] Optional, from the research: A-vs-B comparisons in the 6-8 pile, and a re-rate check on another day for a noise ceiling.
 

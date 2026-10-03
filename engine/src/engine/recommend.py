@@ -47,6 +47,9 @@ UNSEEN_VERDICTS = {"want", "maybe", "pass"}
 # The exploration sample: titles known well enough to judge from a poster.
 EXPLORE_MIN_VOTES = 10_000
 EXPLORE_COUNT = 300
+# See decade_weights().
+EXPLORE_PRIOR_COUNT = 20
+EXPLORE_MIN_WEIGHT = 0.05
 
 
 @dataclass(frozen=True)
@@ -129,13 +132,49 @@ def settled(judgement: dict) -> bool:
     return not (judgement.get("unseen") or judgement.get("verdict") in UNSEEN_VERDICTS)
 
 
+def decade_weights(graph: Graph, catalog: Catalog, candidates: np.ndarray, judgements: dict[str, dict]) -> dict[int, float]:
+    """Sampling weight per decade: its share among the profile's liked titles, over its share of `candidates`.
+
+    Liked titles are ratings at or above the profile mean, "loved", and "want".
+    EXPLORE_PRIOR_COUNT pseudo-titles in the pool's own mix keep a thin
+    decade from swinging far, and give a profile without likes weight 1 everywhere.
+    """
+    decades = catalog.years // 10 * 10
+    pool_decades, pool_counts = np.unique(decades[candidates], return_counts=True)
+    pool_share = dict(zip(pool_decades.tolist(), (pool_counts / pool_counts.sum()).tolist()))
+
+    ratings = [judgement["rating"] for judgement in judgements.values() if judgement.get("rating") is not None]
+    mean = float(np.mean(ratings)) if ratings else 0.0
+    index_of = {title_id: index for index, title_id in enumerate(graph.title_ids)}
+    liked = [
+        index_of[title_id]
+        for title_id, judgement in judgements.items()
+        if title_id in index_of
+        and ((judgement.get("rating") is not None and judgement["rating"] >= mean) or judgement.get("verdict") in ("loved", "want"))
+    ]
+    liked_decades, liked_counts = np.unique(decades[liked], return_counts=True) if liked else ([], [])
+    liked_count = dict(zip(np.asarray(liked_decades).tolist(), np.asarray(liked_counts).tolist()))
+
+    total = len(liked) + EXPLORE_PRIOR_COUNT
+    return {
+        decade: max((liked_count.get(decade, 0) + EXPLORE_PRIOR_COUNT * share) / total / share, EXPLORE_MIN_WEIGHT)
+        for decade, share in pool_share.items()
+    }
+
+
 def explore_sample(graph: Graph, catalog: Catalog, profile: str, judgements: dict[str, dict]) -> list[int]:
     """Title indices in a random order that is stable for each profile, for the test set and exploration.
 
-    Titles the profile has settled are left out, so the order of the rest does not change.
+    Each decade is sampled in proportion to how much the profile likes it
+    (decade_weights), so a profile that rarely watches old films gets few.
+    Titles the profile has settled are left out.
     """
     candidates = np.flatnonzero(catalog.votes >= EXPLORE_MIN_VOTES)
-    order = np.random.default_rng(zlib.crc32(profile.encode())).permutation(candidates)
+    weights = decade_weights(graph, catalog, candidates, judgements)
+    title_weights = np.array([weights[decade] for decade in (catalog.years[candidates] // 10 * 10).tolist()])
+    # Weighted sampling without replacement (Efraimidis and Spirakis): sort by u ** (1 / w).
+    keys = np.random.default_rng(zlib.crc32(profile.encode())).random(len(candidates)) ** (1 / title_weights)
+    order = candidates[np.argsort(-keys)]
     settled_ids = {title_id for title_id, judgement in judgements.items() if settled(judgement)}
     return [int(index) for index in order if graph.title_ids[index] not in settled_ids][:EXPLORE_COUNT]
 

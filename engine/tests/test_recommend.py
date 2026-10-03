@@ -1,7 +1,5 @@
 from dataclasses import replace
 
-import numpy as np
-
 import duckdb
 import numpy as np
 import pytest
@@ -217,3 +215,34 @@ def test_maybe_carries_no_signal_and_stays_recommendable(title_graph_and_catalog
     assert "s1" not in recommend.seed_weights({**ALEX, "s1": {"verdict": "maybe"}})
     profile = {**ALEX, "s1": {"verdict": "maybe"}}
     assert ids(recommend.recommend(title_graph, catalog, {"alex": profile}, ["alex"])["series"]) == ["s1"]
+
+
+def test_decade_weights_follow_the_profiles_liked_decades(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    years = np.array([1975, 1975, 1975, 1975, 2015, 2015, 2015, 2015])
+    dated = replace(catalog, years=years)
+    candidates = np.arange(len(title_graph.title_ids))
+
+    assert recommend.decade_weights(title_graph, dated, candidates, {}) == {1970: 1.0, 2010: 1.0}
+
+    liked_recent = {title_graph.title_ids[index]: {"verdict": "loved"} for index in (4, 5, 6, 7)}
+    weights = recommend.decade_weights(title_graph, dated, candidates, liked_recent)
+    prior = recommend.EXPLORE_PRIOR_COUNT
+    assert weights[2010] == pytest.approx((4 + prior * 0.5) / (4 + prior) / 0.5)
+    assert weights[1970] == pytest.approx(max((0 + prior * 0.5) / (4 + prior) / 0.5, recommend.EXPLORE_MIN_WEIGHT))
+    assert weights[2010] > 1 > weights[1970]
+
+
+def test_explore_sample_undersamples_disliked_decades():
+    rng = np.random.default_rng(0)
+    count = 2000
+    title_ids = np.array([f"t{ii:04d}" for ii in range(count)])
+    years = np.where(np.arange(count) < count // 2, 1975, 2015)
+    fake_graph = type("G", (), {"title_ids": title_ids})()
+    fake_catalog = type("C", (), {"votes": np.full(count, recommend.EXPLORE_MIN_VOTES), "years": years})()
+    # The profile loved 200 recent titles and no old ones.
+    judgements = {title_ids[index]: {"verdict": "loved"} for index in rng.choice(np.arange(count // 2, count), 200, replace=False)}
+
+    sample = recommend.explore_sample(fake_graph, fake_catalog, "alex", judgements)
+    old_share = np.mean(years[sample] < 2000)
+    assert old_share < 0.2
