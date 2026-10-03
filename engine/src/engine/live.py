@@ -1,0 +1,227 @@
+"""Live, interactive recommendations for the /live page.
+
+The graph stays in memory. A request names who is watching, the filters
+(kind, genres, era, runtime), the session reactions so far, and the titles
+already shown. The base scores of each group of members are cached until
+ratings.json changes. A thumbs-up or thumbs-down adds or removes score near
+that title, and the neighbors of each reacted title are cached, so a new
+request costs milliseconds.
+"""
+
+import json
+import os
+from collections.abc import Callable
+from dataclasses import dataclass
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Lock
+
+import duckdb
+import numpy as np
+
+from engine import graph as graph_module
+from engine import recommend
+
+# Score added at the nearest neighbor of a reacted title; others get less, in
+# proportion to their similarity. Blended base scores are scaled to about 0-1.
+SESSION_REACTIONS = {"up": 0.6, "down": -0.6}
+SESSION_NEIGHBORS = 100
+COUNT_LIMIT = 20
+
+
+@dataclass(frozen=True)
+class Request:
+    members: list[str]
+    kind: str | None = None  # "movie", "series", or None for either
+    genres: list[str] | None = None  # Any of these
+    year_min: int | None = None
+    year_max: int | None = None
+    max_runtime: int | None = None
+    session: dict[str, str] | None = None  # title id -> "up" | "neutral" | "down"
+    shown: list[str] | None = None
+    count: int = 3
+
+
+class LiveEngine:
+    def __init__(self, db_path: Path, ratings_path: Path, watched_path: Path | None):
+        self.ratings_path = ratings_path
+        self.watched_path = watched_path
+        with duckdb.connect(db_path, read_only=True) as con:
+            self.graph = graph_module.load(con)
+            self.catalog = recommend.load_catalog(con, self.graph)
+            details = con.execute(
+                "SELECT coalesce(genres, []) AS genres, runtime_minutes FROM titles ORDER BY title_id"
+            ).fetchnumpy()
+        self.title_genres = [set(genres) for genres in details["genres"]]
+        self.runtimes = np.array([value if value is not None else 0 for value in details["runtime_minutes"]], dtype=float)
+        self.genre_names = sorted({genre for genres in self.title_genres for genre in genres})
+        self.index_of = {title_id: index for index, title_id in enumerate(self.graph.title_ids)}
+        self._blends: dict[tuple, recommend.Blend] = {}
+        self._neighbors: dict[int, tuple[np.ndarray, np.ndarray]] = {}
+        self._lock = Lock()
+
+    def _stamp(self) -> tuple[int, int]:
+        watched = self.watched_path.stat().st_mtime_ns if self.watched_path and self.watched_path.exists() else 0
+        return self.ratings_path.stat().st_mtime_ns, watched
+
+    def _blend(self, members: list[str]) -> recommend.Blend:
+        stamp = self._stamp()
+        key = (tuple(sorted(members)), stamp)
+        with self._lock:
+            # One entry per group of members, all dropped when ratings or the watched list change.
+            self._blends = {cached: blend for cached, blend in self._blends.items() if cached[1] == stamp}
+            if key not in self._blends:
+                profiles = recommend.load_profiles(self.ratings_path)
+                unknown = [member for member in members if member not in profiles]
+                if unknown:
+                    raise ValueError(f"unknown profile(s): {', '.join(unknown)}")
+                watched = frozenset(json.loads(self.watched_path.read_text())) if self.watched_path and self.watched_path.exists() else frozenset()
+                self._blends[key] = recommend.blend_profiles(self.graph, self.catalog, profiles, members, watched)
+            return self._blends[key]
+
+    def _title_neighbors(self, index: int) -> tuple[np.ndarray, np.ndarray]:
+        with self._lock:
+            if index not in self._neighbors:
+                neighbors, similarities = recommend.seed_neighbors(self.graph, np.array([index]), SESSION_NEIGHBORS)
+                self._neighbors[index] = (neighbors[0], similarities[0])
+            return self._neighbors[index]
+
+    def _filter_mask(self, request: Request) -> np.ndarray:
+        catalog = self.catalog
+        mask = catalog.avg_ratings >= recommend.MIN_AVG_RATING
+        if request.kind in ("movie", "series"):
+            mask &= catalog.kinds == request.kind
+        if request.genres:
+            wanted = set(request.genres)
+            mask &= np.array([bool(genres & wanted) for genres in self.title_genres])
+        if request.year_min is not None:
+            mask &= catalog.years >= request.year_min
+        if request.year_max is not None:
+            mask &= (catalog.years <= request.year_max) & (catalog.years > 0)
+        if request.max_runtime is not None:
+            mask &= (self.runtimes > 0) & (self.runtimes <= request.max_runtime)
+        return mask
+
+    def recommend(self, request: Request) -> dict:
+        blend = self._blend(request.members)
+        scores = blend.scores.copy()
+        reasons = {candidate: list(pairs) for candidate, pairs in blend.reasons.items()}
+        liked_in_session: dict[int, list[int]] = {}
+
+        for title_id, reaction in (request.session or {}).items():
+            weight = SESSION_REACTIONS.get(reaction)
+            index = self.index_of.get(title_id)
+            if weight is None or index is None:
+                continue
+            neighbors, similarities = self._title_neighbors(index)
+            if similarities.size and similarities[0] > 0:
+                scores[neighbors] += weight * similarities / similarities[0]
+                if weight > 0:
+                    for neighbor in neighbors[:20]:
+                        liked_in_session.setdefault(int(neighbor), []).append(index)
+
+        hidden = set(request.session or {}) | set(request.shown or [])
+        allowed = self._filter_mask(request) & ~blend.judged
+        allowed &= ~np.isin(self.graph.title_ids, list(hidden))
+
+        picks = []
+        seen_collections: set[int] = set()
+        candidates = np.flatnonzero(allowed)
+        for candidate in candidates[np.argsort(-scores[candidates])]:
+            collection = int(self.catalog.collections[candidate])
+            if collection >= 0:
+                if collection in seen_collections:
+                    continue
+                seen_collections.add(collection)
+            picks.append(self._describe(int(candidate), scores, reasons, liked_in_session))
+            if len(picks) == min(request.count, COUNT_LIMIT):
+                break
+        return {"picks": picks}
+
+    def _describe(self, index: int, scores: np.ndarray, reasons: dict, liked_in_session: dict[int, list[int]]) -> dict:
+        names = self.catalog.names
+        return {
+            "id": str(self.graph.title_ids[index]),
+            "kind": str(self.catalog.kinds[index]),
+            "name": str(names[index]),
+            "year": int(self.catalog.years[index]) or None,
+            "genres": sorted(self.title_genres[index]),
+            "runtime": int(self.runtimes[index]) or None,
+            "rating": round(float(self.catalog.avg_ratings[index]), 1),
+            "score": round(float(scores[index]), 4),
+            "because": [str(names[self.index_of[seed]]) for seed in recommend.explain(self.graph, reasons, index)],
+            "becauseTonight": [str(names[seed]) for seed in dict.fromkeys(liked_in_session.get(index, []))][:2],
+        }
+
+    def options(self) -> dict:
+        return {"genres": self.genre_names}
+
+
+def parse_request(body: dict) -> Request:
+    members = body.get("members")
+    if not isinstance(members, list) or not members or not all(isinstance(member, str) for member in members):
+        raise ValueError("members must be a non-empty list of profile names")
+
+    def optional_int(name: str) -> int | None:
+        value = body.get(name)
+        if value is None:
+            return None
+        if not isinstance(value, int):
+            raise ValueError(f"{name} must be an integer")
+        return value
+
+    session = body.get("session") or {}
+    if not isinstance(session, dict) or not all(reaction in ("up", "neutral", "down") for reaction in session.values()):
+        raise ValueError('session must map title ids to "up", "neutral", or "down"')
+    return Request(
+        members=members,
+        kind=body.get("kind") if body.get("kind") in ("movie", "series") else None,
+        genres=[genre for genre in body.get("genres") or [] if isinstance(genre, str)],
+        year_min=optional_int("yearMin"),
+        year_max=optional_int("yearMax"),
+        max_runtime=optional_int("maxRuntime"),
+        session=session,
+        shown=[title_id for title_id in body.get("shown") or [] if isinstance(title_id, str)],
+        count=optional_int("count") or 3,
+    )
+
+
+def make_handler(engine: LiveEngine, log: Callable[[str], None]) -> type[BaseHTTPRequestHandler]:
+    class Handler(BaseHTTPRequestHandler):
+        def _send(self, status: int, payload: dict) -> None:
+            body = json.dumps(payload).encode()
+            self.send_response(status)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self) -> None:
+            if self.path == "/options":
+                self._send(200, engine.options())
+            elif self.path == "/health":
+                self._send(200, {"ok": True})
+            else:
+                self._send(404, {"error": "not found"})
+
+        def do_POST(self) -> None:
+            if self.path != "/recommend":
+                self._send(404, {"error": "not found"})
+                return
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}")
+                self._send(200, engine.recommend(parse_request(body)))
+            except (ValueError, json.JSONDecodeError) as error:
+                self._send(400, {"error": str(error)})
+
+        def log_message(self, format: str, *args) -> None:
+            log(f"live: {format % args}")
+
+    return Handler
+
+
+def serve(db_path: Path, ratings_path: Path, watched_path: Path | None, port: int, log: Callable[[str], None] = print) -> None:
+    engine = LiveEngine(db_path, ratings_path, watched_path)
+    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(engine, log))
+    log(f"live engine ready on 127.0.0.1:{port} (pid {os.getpid()})")
+    server.serve_forever()

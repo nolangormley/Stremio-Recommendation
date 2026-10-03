@@ -94,6 +94,12 @@ Each chunk is sized for about one evening.
 - [ ] After the test set is answered: add test-set AUC to `engine evaluate`, and tune VERDICT_WEIGHTS (want +0.5, loved +1.5, disliked -1.5 are guesses).
 - [ ] Optional, from the research: A-vs-B comparisons in the 6-8 pile, and a re-rate check on another day for a noise ceiling.
 
+## 9. Live page
+- [x] `/live`: who is watching, movie or show, genre, era, and runtime; then 3 picks with 👍 😐 👎 that retune at once (4-17 ms per request after the first).
+- [x] Thumbs persist for one person (👍 = want, 👎 = pass at -0.25, "not tonight"); household sessions persist nothing.
+- [ ] Vibe: summarize each title's mood in a word or two by non-LLM sentiment analysis (an emotion lexicon such as NRC, or VADER) over TMDB overviews and user reviews. Use it as a filter on /live.
+- [ ] Session reactions (+-0.6 at the nearest neighbor) and the pass weight are guesses; tune them once there is usage data.
+
 ## Notes
 - `recommend.js` currently reads `ratings.householdRatings()`, the mean rating across profiles.
   This is temporary until chunk 5.

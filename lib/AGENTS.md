@@ -1,11 +1,12 @@
 # lib
 
-- `server.js`: Express routes for the addon, the `/rate` page, and the JSON API (`/api/profiles`, `/api/watched`, `/api/deck`, `/api/ratings`, `/api/refresh`).
+- `server.js`: Express routes for the addon, the `/rate` and `/live` pages, and the JSON API (including `/api/live` and `/api/live/options`) (`/api/profiles`, `/api/watched`, `/api/deck`, `/api/ratings`, `/api/refresh`).
 - `ratings.js`: per-profile judgements (a 1-10 rating, or one of unseen, notInterested, dismissed) in `.cache/ratings.json`. `parseJudgement()` validates API input; `householdRatings()` feeds the recommender.
 - `deck.js`: the quick-fire queue. It pages TMDB discover by vote count, caches the pool in `.cache/deck-pool.json`, and returns titles that the profile has not judged. Calls are serialized.
 - `recommend.js`: the TMDB-based recommender, with genre coverage. `isRecentlyWatched()` counts any played title, including titles that Stremio stores as `removed`/`temp` because they were never added to the library.
 - `history.js`: `pendingHistory()` gives the watched titles that a profile has not rated or dismissed yet. The Stremio history is shared, so only that profile's judgements hide a title.
 - `feedback.js`: the Feedback tab queues (`/api/feedback`). Test set: 60 titles, fixed once in `.cache/test-sets.json` from the start of the engine's random exploration sample; its answers carry `holdout` and are never seeds. Picks: engine picks with a random exploration title in every 4th place (test-set titles are always reserved). Cards get a TMDB overview, cached in `.cache/card-details.json`.
+- `live.js`: runs `engine serve` (the live engine, port LIVE_ENGINE_PORT, 127.0.0.1) as a child process, restarts it when it exits, and stops it with the server. `liveRequest()` proxies to it; a 503 means it is still starting.
 - `engine.js`: the bridge to the Python engine. `refreshPicks()` writes the watched ids to `.cache/engine-exclude.json`, runs `uv run engine catalog`, and reads `.cache/engine-picks.json`. `catalogsFor()` gives the manifest catalogs (one per profile and kind, plus a household catalog for two or more profiles). `metasFor()` serves them, with metahub posters and a "Because you liked ..." description.
 - `refresh.js`: a de-duplicated refresh. It fetches the Stremio library, then refreshes the engine picks and the TMDB recommendations; a failure in one does not stop the other. `refreshStatus()` reports whether a refresh is running or scheduled, and its errors (the /rate button shows them). `refreshSoon()` is debounced, and `/api/ratings` calls it, so a rating session causes one rebuild `AUTO_REFRESH_MINUTES` after the last rating.
 - `tmdb.js`, `stremioApi.js`: thin HTTP clients.

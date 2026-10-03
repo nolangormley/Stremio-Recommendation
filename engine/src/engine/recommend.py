@@ -40,8 +40,9 @@ SEED_BLOCK = 200
 EXPLAIN = 3
 # Feedback verdicts, in the same SD units as ratings. Not tuned yet: the test
 # set gives the data to tune them.
-VERDICT_WEIGHTS = {"loved": 1.5, "fine": 0.0, "disliked": -1.5, "want": 0.5}
-UNSEEN_VERDICTS = {"want"}
+VERDICT_WEIGHTS = {"loved": 1.5, "fine": 0.0, "disliked": -1.5, "want": 0.5, "pass": -0.25}
+# "pass" is a thumbs-down on the live page: "not tonight", so the title stays recommendable.
+UNSEEN_VERDICTS = {"want", "pass"}
 # The exploration sample: titles known well enough to judge from a poster.
 EXPLORE_MIN_VOTES = 10_000
 EXPLORE_COUNT = 300
@@ -179,21 +180,27 @@ def score_profile(
     return scores, reasons
 
 
-def recommend(
+@dataclass(frozen=True)
+class Blend:
+    """Scores for one profile or a blend of several, aligned with Graph.title_ids."""
+
+    scores: np.ndarray
+    evidence: np.ndarray  # True where some member has positive taste evidence.
+    judged: np.ndarray  # True where some member settled the title, or it is excluded.
+    reasons: dict[int, list[tuple[float, int]]]
+
+
+def blend_profiles(
     graph: Graph,
     catalog: Catalog,
     profiles: dict[str, dict[str, dict]],
     members: list[str],
-    count: int = 50,
     exclude: frozenset[str] = frozenset(),
-) -> dict[str, list[Recommendation]]:
-    """Top titles per kind ("movie", "series") for one profile, or a blend of several.
+) -> Blend:
+    """Score each member, add the popularity prior, scale each to its own maximum, and average.
 
-    For a blend, the score of each member is scaled to its own maximum, then
-    the scores are averaged. Thus a member with more ratings does not
-    outweigh the others. A title that any member judged is left out. The
-    popularity prior only reorders titles with positive taste evidence from
-    at least one member, so that every pick has a reason.
+    Thus a member with more ratings does not outweigh the others. Franchises
+    that a member already knows are scored lower.
     """
     blended = np.zeros(len(graph.title_ids))
     evidence = np.zeros(len(graph.title_ids), dtype=bool)
@@ -214,8 +221,32 @@ def recommend(
     judged_mask = np.isin(graph.title_ids, list(judged))
     known_collections = np.unique(catalog.collections[judged_mask & (catalog.collections >= 0)])
     blended[np.isin(catalog.collections, known_collections)] *= KNOWN_FRANCHISE_FACTOR
+    return Blend(scores=blended, evidence=evidence, judged=judged_mask, reasons=reasons)
 
-    allowed = evidence & (blended > 0) & (catalog.avg_ratings >= MIN_AVG_RATING) & ~judged_mask
+
+def explain(graph: Graph, reasons: dict[int, list[tuple[float, int]]], candidate: int) -> list[str]:
+    """The liked seeds that contribute most to `candidate`, as title ids."""
+    seeds = dict.fromkeys(str(graph.title_ids[seed]) for _, seed in sorted(reasons.get(candidate, []), reverse=True))
+    return list(seeds)[:EXPLAIN]
+
+
+def recommend(
+    graph: Graph,
+    catalog: Catalog,
+    profiles: dict[str, dict[str, dict]],
+    members: list[str],
+    count: int = 50,
+    exclude: frozenset[str] = frozenset(),
+) -> dict[str, list[Recommendation]]:
+    """Top titles per kind ("movie", "series") for one profile, or a blend of several.
+
+    A title that any member judged is left out. The popularity prior only
+    reorders titles with positive taste evidence from at least one member,
+    so that every pick has a reason.
+    """
+    blend = blend_profiles(graph, catalog, profiles, members, exclude)
+    blended = blend.scores
+    allowed = blend.evidence & (blended > 0) & (catalog.avg_ratings >= MIN_AVG_RATING) & ~blend.judged
 
     results: dict[str, list[Recommendation]] = {}
     for kind in ("movie", "series"):
@@ -228,12 +259,11 @@ def recommend(
                 if collection in seen_collections:
                     continue
                 seen_collections.add(collection)
-            because = list(dict.fromkeys(str(graph.title_ids[seed]) for _, seed in sorted(reasons[int(candidate)], reverse=True)))
             picked.append(Recommendation(
                 title_id=str(graph.title_ids[candidate]),
                 kind=kind,
                 score=float(blended[candidate]),
-                because=because[:EXPLAIN],
+                because=explain(graph, blend.reasons, int(candidate)),
             ))
             if len(picked) == count:
                 break

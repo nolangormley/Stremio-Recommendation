@@ -3,6 +3,7 @@ const addonInterface = require('./addon')
 const { createServer } = require('./lib/server')
 const { refresh } = require('./lib/refresh')
 const { backupRatings } = require('./lib/backup')
+const { startLiveEngine, stopLiveEngine } = require('./lib/live')
 
 const PORT = process.env.PORT || 7000
 const REFRESH_INTERVAL_HOURS = Number(process.env.REFRESH_INTERVAL_HOURS) || 12
@@ -11,7 +12,16 @@ const BACKUP_INTERVAL_HOURS = Number(process.env.BACKUP_INTERVAL_HOURS) || 12
 createServer(addonInterface).listen(PORT, () => {
 	console.log(`Addon: http://localhost:${PORT}/manifest.json`)
 	console.log(`Rate your watch history: http://localhost:${PORT}/rate`)
+	console.log(`Live recommendations: http://localhost:${PORT}/live`)
 })
+
+startLiveEngine()
+for (const signal of ['SIGTERM', 'SIGINT']) {
+	process.on(signal, () => {
+		stopLiveEngine()
+		process.exit(0)
+	})
+}
 
 refresh().catch((err) => console.error('recommendation refresh failed:', err.message))
 setInterval(() => {

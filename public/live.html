@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>What to watch</title>
+<style>
+	:root {
+		color-scheme: dark;
+		--bg: #14151a;
+		--surface: #1c1d24;
+		--raised: #2a2c36;
+		--border: #3a3c48;
+		--text: #e8e8ec;
+		--muted: #9a9aa5;
+		--faint: #7a7d8a;
+		--accent: #4f7cff;
+		--low: #b5485a;
+		--high: #3f9a6e;
+	}
+	* { box-sizing: border-box; }
+	body {
+		font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+		background: var(--bg);
+		color: var(--text);
+		margin: 0;
+		padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+		-webkit-tap-highlight-color: transparent;
+	}
+	main { max-width: 760px; margin: 0 auto; }
+	header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
+	h1 { font-size: 20px; margin: 0; }
+	header a { color: var(--muted); font-size: 13px; }
+	button {
+		font: inherit;
+		background: var(--raised);
+		color: var(--text);
+		border: 1px solid var(--border);
+		border-radius: 8px;
+		padding: 8px 14px;
+		cursor: pointer;
+		touch-action: manipulation;
+	}
+	button:disabled { opacity: 0.5; cursor: default; }
+	button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+	.question { margin-bottom: 14px; }
+	.question h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--faint); margin: 0 0 6px; font-weight: 600; }
+	.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+	.chips button { border-radius: 999px; padding: 6px 12px; font-size: 14px; }
+	#go { width: 100%; height: 48px; font-size: 16px; background: var(--accent); border-color: var(--accent); color: #fff; margin: 4px 0 18px; }
+	#filters[hidden] + #editFilters { display: block; }
+	#editFilters { display: none; margin-bottom: 14px; width: 100%; }
+
+	#status { font-size: 13px; color: var(--muted); min-height: 18px; margin-bottom: 10px; }
+	#status.error { color: var(--low); }
+	#status button { padding: 2px 10px; margin-left: 6px; font-size: 13px; }
+
+	.picks { display: grid; gap: 12px; }
+	.pick { display: flex; gap: 12px; background: var(--surface); border-radius: 12px; padding: 12px; }
+	.pick img { width: 96px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 6px; background: var(--raised); flex-shrink: 0; align-self: flex-start; }
+	.pick .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+	.pick .name { font-size: 16px; font-weight: 600; }
+	.pick .meta { font-size: 12px; color: var(--muted); }
+	.pick .overview {
+		font-size: 13px;
+		color: var(--muted);
+		line-height: 1.35;
+		margin: 2px 0;
+		display: -webkit-box;
+		-webkit-line-clamp: 3;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
+	}
+	.pick .why { font-size: 12px; color: var(--faint); }
+	.pick .row { display: flex; gap: 6px; align-items: center; margin-top: auto; padding-top: 6px; flex-wrap: wrap; }
+	.pick .row button { font-size: 18px; padding: 4px 14px; }
+	.pick .row button.up { border-color: var(--high); }
+	.pick .row button.down { border-color: var(--low); }
+	.pick .row a { color: var(--accent); font-size: 13px; margin-left: auto; }
+	.empty { color: var(--muted); padding: 20px 0; }
+</style>
+</head>
+<body>
+<main>
+	<header>
+		<h1>What should we watch?</h1>
+		<a href="/rate">Rate titles →</a>
+	</header>
+
+	<div id="filters">
+		<div class="question">
+			<h2>Who's watching?</h2>
+			<div class="chips" id="members"></div>
+		</div>
+		<div class="question">
+			<h2>Movie or show?</h2>
+			<div class="chips" id="kind"></div>
+		</div>
+		<div class="question">
+			<h2>Genre <span style="text-transform: none">(any if none picked)</span></h2>
+			<div class="chips" id="genres"></div>
+		</div>
+		<div class="question">
+			<h2>When was it made?</h2>
+			<div class="chips" id="era"></div>
+		</div>
+		<div class="question" id="runtimeQuestion">
+			<h2>How long?</h2>
+			<div class="chips" id="runtime"></div>
+		</div>
+		<button id="go">Show me something</button>
+	</div>
+	<button id="editFilters">Change what we're looking for</button>
+
+	<div id="status"></div>
+	<div class="picks" id="picks"></div>
+</main>
+<script src="live.js"></script>
+</body>
+</html>

@@ -1,4 +1,5 @@
 import argparse
+import functools
 import json
 import os
 from dataclasses import asdict
@@ -6,12 +7,13 @@ from pathlib import Path
 
 import duckdb
 
-from engine import evaluate, graph, imdb, movielens, recommend, tmdb
+from engine import evaluate, graph, imdb, live, movielens, recommend, tmdb
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 RAW_DIR = DATA_DIR / "raw"
 DB_PATH = DATA_DIR / "engine.duckdb"
 RATINGS_PATH = DATA_DIR.parents[1] / ".cache" / "ratings.json"
+WATCHED_PATH = DATA_DIR.parents[1] / ".cache" / "engine-exclude.json"
 TITLE_LABEL = "name || ' (' || coalesce(start_year::VARCHAR, '?') || ')'"
 
 
@@ -145,6 +147,11 @@ def main() -> None:
     check.add_argument("--watched", type=Path, help="a JSON list of watched IMDb ids (the addon's engine-exclude.json)")
     check.add_argument("--sweep", action="store_true", help="also try each setting change around the defaults")
 
+    server = commands.add_parser("serve", help="run the live recommendation service on 127.0.0.1")
+    server.add_argument("--port", type=int, default=7071)
+    server.add_argument("--ratings", type=Path, default=RATINGS_PATH)
+    server.add_argument("--watched", type=Path, default=WATCHED_PATH)
+
     args = parser.parse_args()
     if args.command == "download":
         imdb.download(RAW_DIR, force=args.force)
@@ -174,5 +181,7 @@ def main() -> None:
         print_recommendations(args.ratings, args.profile, args.count, args.output)
     elif args.command == "catalog":
         write_catalog(args.ratings, args.output, args.exclude, args.count)
+    elif args.command == "serve":
+        live.serve(DB_PATH, args.ratings, args.watched, args.port, functools.partial(print, flush=True))
     elif args.command == "evaluate":
         run_evaluation(args.ratings, args.profile, args.watched, args.sweep)

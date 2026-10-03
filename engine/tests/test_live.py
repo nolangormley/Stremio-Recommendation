@@ -1,0 +1,136 @@
+import json
+import threading
+import time
+import urllib.request
+from http.server import ThreadingHTTPServer
+
+import duckdb
+import pytest
+
+from engine import graph, live
+
+# (title_id, kind, name, genres, year, runtime, avg_rating)
+TITLES = [
+    ("a1", "movie", "Seed Thriller", ["Thriller"], 2010, 110, 8.0),
+    ("a2", "movie", "Similar Thriller", ["Thriller"], 2012, 95, 7.5),
+    ("a3", "movie", "Old Thriller", ["Thriller", "Crime"], 1975, 130, 7.2),
+    ("b1", "movie", "Seed Comedy", ["Comedy"], 2018, 100, 7.0),
+    ("b2", "movie", "Similar Comedy", ["Comedy"], 2019, 90, 6.8),
+    ("b3", "movie", "Bad Comedy", ["Comedy"], 2020, 85, 4.0),
+    ("s1", "series", "Thriller Show", ["Thriller"], 2016, 50, 8.2),
+    ("s2", "series", "Comedy Show", ["Comedy"], 2021, 25, 7.9),
+]
+CREDITS = [
+    *[(title, "director_a", "director") for title in ("a1", "a2", "a3", "s1")],
+    *[(title, "director_b", "director") for title in ("b1", "b2", "b3", "s2")],
+]
+
+
+@pytest.fixture
+def paths(tmp_path):
+    db_path = tmp_path / "engine.duckdb"
+    with duckdb.connect(db_path) as con:
+        con.execute("""CREATE TABLE titles (title_id VARCHAR, kind VARCHAR, name VARCHAR, genres VARCHAR[],
+            start_year INTEGER, runtime_minutes INTEGER, avg_rating DOUBLE, num_votes INTEGER)""")
+        con.executemany("INSERT INTO titles VALUES (?, ?, ?, ?, ?, ?, ?, 50000)", TITLES)
+        con.execute("CREATE TABLE credits (title_id VARCHAR, person_id VARCHAR, role VARCHAR, billing INTEGER)")
+        con.executemany("INSERT INTO credits VALUES (?, ?, ?, NULL)", CREDITS)
+        con.execute("CREATE TABLE people (person_id VARCHAR, name VARCHAR)")
+        con.executemany("INSERT INTO people VALUES (?, ?)", [("director_a", "A"), ("director_b", "B")])
+        graph.build(con)
+    ratings = tmp_path / "ratings.json"
+    ratings.write_text(json.dumps({"profiles": {
+        "alex": {"a1": {"rating": 9}, "b1": {"rating": 5}, "x0": {"rating": 7}},
+        "sam": {"b1": {"rating": 9}, "a1": {"rating": 5}, "x0": {"rating": 7}},
+    }}))
+    watched = tmp_path / "watched.json"
+    watched.write_text("[]")
+    return db_path, ratings, watched
+
+
+@pytest.fixture
+def engine(paths):
+    return live.LiveEngine(*paths)
+
+
+def ids(response):
+    return [pick["id"] for pick in response["picks"]]
+
+
+def test_taste_ranks_and_explains(engine):
+    response = engine.recommend(live.Request(members=["alex"], kind="movie", count=5))
+    assert ids(response)[0] == "a2"
+    assert response["picks"][0]["because"] == ["Seed Thriller"]
+    # Judged titles and titles rated below the IMDb floor are left out.
+    assert not {"a1", "b1", "b3"} & set(ids(response))
+
+
+def test_filters(engine):
+    assert set(ids(engine.recommend(live.Request(members=["alex"], kind="series", count=5)))) == {"s1", "s2"}
+    assert ids(engine.recommend(live.Request(members=["alex"], genres=["Crime"], count=5))) == ["a3"]
+    assert ids(engine.recommend(live.Request(members=["alex"], year_max=1990, count=5))) == ["a3"]
+    assert set(ids(engine.recommend(live.Request(members=["alex"], year_min=2019, count=5)))) == {"b2", "s2"}
+    assert "a3" not in ids(engine.recommend(live.Request(members=["alex"], kind="movie", max_runtime=120, count=5)))
+
+
+def test_session_reactions_retune_and_hide(engine):
+    base = ids(engine.recommend(live.Request(members=["alex"], kind="movie", count=5)))
+    assert base.index("a2") < base.index("b2")
+
+    tuned = engine.recommend(live.Request(members=["alex"], kind="movie", session={"a3": "down", "s2": "up"}, count=5))
+    assert "a3" not in ids(tuned)
+    assert ids(tuned)[0] == "b2"
+    assert tuned["picks"][0]["becauseTonight"] == ["Comedy Show"]
+
+    shown = engine.recommend(live.Request(members=["alex"], kind="movie", shown=["a2"], count=5))
+    assert "a2" not in ids(shown)
+
+
+def test_household_blend_and_cache_refresh(engine, paths):
+    _, ratings, watched = paths
+    both = engine.recommend(live.Request(members=["alex", "sam"], kind="movie", count=5))
+    assert not {"a1", "b1"} & set(ids(both))
+
+    watched.write_text(json.dumps(["a2"]))
+    time.sleep(0.01)
+    assert "a2" not in ids(engine.recommend(live.Request(members=["alex"], kind="movie", count=5)))
+
+    data = json.loads(ratings.read_text())
+    data["profiles"]["alex"]["a2"] = {"verdict": "fine"}
+    ratings.write_text(json.dumps(data))
+    watched.write_text("[]")
+    assert "a2" not in ids(engine.recommend(live.Request(members=["alex"], kind="movie", count=5)))
+
+    with pytest.raises(ValueError, match="unknown profile"):
+        engine.recommend(live.Request(members=["ghost"]))
+
+
+def test_parse_request_validates_input():
+    request = live.parse_request({"members": ["alex"], "kind": "series", "genres": ["Comedy"], "yearMin": 2000,
+                                  "session": {"a1": "up"}, "shown": ["b1"], "count": 4})
+    assert request == live.Request(members=["alex"], kind="series", genres=["Comedy"], year_min=2000,
+                                   session={"a1": "up"}, shown=["b1"], count=4)
+    assert live.parse_request({"members": ["alex"], "kind": "either"}).kind is None
+    for bad in ({}, {"members": []}, {"members": ["alex"], "yearMin": "2000"}, {"members": ["alex"], "session": {"a1": "love"}}):
+        with pytest.raises(ValueError):
+            live.parse_request(bad)
+
+
+def test_http_round_trip(engine):
+    server = ThreadingHTTPServer(("127.0.0.1", 0), live.make_handler(engine, lambda message: None))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        options = json.load(urllib.request.urlopen(f"{base}/options"))
+        assert options["genres"] == ["Comedy", "Crime", "Thriller"]
+
+        request = urllib.request.Request(f"{base}/recommend", data=json.dumps({"members": ["alex"], "kind": "movie"}).encode(),
+                                         headers={"content-type": "application/json"})
+        assert ids(json.load(urllib.request.urlopen(request)))[0] == "a2"
+
+        bad = urllib.request.Request(f"{base}/recommend", data=b'{"members": []}', headers={"content-type": "application/json"})
+        with pytest.raises(urllib.error.HTTPError) as error:
+            urllib.request.urlopen(bad)
+        assert error.value.code == 400
+    finally:
+        server.shutdown()
