@@ -1,5 +1,7 @@
 from dataclasses import replace
 
+import numpy as np
+
 import duckdb
 import numpy as np
 import pytest
@@ -90,7 +92,7 @@ def test_keeps_one_title_per_franchise(title_graph_and_catalog):
 def test_known_franchises_are_scored_lower(title_graph_and_catalog):
     title_graph, catalog = title_graph_and_catalog
     fresh = recommend.recommend(title_graph, catalog, {"alex": ALEX}, ["alex"])["movie"]
-    knows_saga = {**ALEX, "m2": {"unseen": True}}
+    knows_saga = {**ALEX, "m2": {"dismissed": True}}
     after = recommend.recommend(title_graph, catalog, {"alex": knows_saga}, ["alex"])["movie"]
 
     fresh_score = next(item.score for item in fresh if item.title_id in {"m2", "m3"})
@@ -143,7 +145,7 @@ def test_catalogs_skip_the_household_for_one_profile(title_graph_and_catalog):
 def test_catalogs_handle_a_profile_without_judgements(title_graph_and_catalog):
     title_graph, catalog = title_graph_and_catalog
     output = recommend.catalogs(title_graph, catalog, {"alex": ALEX, "new": {}})
-    assert output["profiles"]["new"] == {"movie": [], "series": []}
+    assert output["profiles"]["new"] == {"movie": [], "series": [], "explore": []}
 
 
 def test_dismissed_titles_carry_no_taste_signal():
@@ -171,3 +173,40 @@ def test_popularity_never_recommends_a_title_without_taste_evidence(title_graph_
 
     movies = ids(recommend.recommend(title_graph, boosted, {"alex": ALEX}, ["alex"])["movie"])
     assert "m5" not in movies
+
+
+def test_unseen_and_wanted_titles_can_be_recommended(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    for verdict in ({"unseen": True}, {"verdict": "want"}):
+        profile = {**ALEX, "s1": verdict}
+        assert ids(recommend.recommend(title_graph, catalog, {"alex": profile}, ["alex"])["series"]) == ["s1"]
+    seen = {**ALEX, "s1": {"verdict": "fine"}}
+    assert recommend.recommend(title_graph, catalog, {"alex": seen}, ["alex"])["series"] == []
+
+
+def test_verdicts_have_fixed_weights_and_holdout_is_never_a_seed():
+    weights = recommend.seed_weights({
+        **ALEX,
+        "v1": {"verdict": "loved"},
+        "v2": {"verdict": "fine"},
+        "v3": {"verdict": "want", "holdout": True},
+        "m1": {"rating": 9, "holdout": True},
+    })
+    assert weights["v1"] == recommend.VERDICT_WEIGHTS["loved"]
+    assert "v2" not in weights  # "fine" weighs 0.
+    assert "v3" not in weights and "m1" not in weights
+
+
+def test_explore_sample_is_stable_and_skips_settled_titles(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    known = replace(catalog, votes=np.full(len(title_graph.title_ids), recommend.EXPLORE_MIN_VOTES))
+    names = lambda sample: [str(title_graph.title_ids[index]) for index in sample]  # noqa: E731
+
+    first = names(recommend.explore_sample(title_graph, known, "alex", {}))
+    assert sorted(first) == sorted(title_graph.title_ids)
+    assert names(recommend.explore_sample(title_graph, known, "alex", {})) == first
+    assert names(recommend.explore_sample(title_graph, known, "sam", {})) != first
+
+    judged = {first[0]: {"rating": 8}, first[1]: {"unseen": True}}
+    assert names(recommend.explore_sample(title_graph, known, "alex", judged)) == first[1:]
+    assert recommend.explore_sample(title_graph, catalog, "alex", {}) == []  # Every fixture title has 5,000 votes.

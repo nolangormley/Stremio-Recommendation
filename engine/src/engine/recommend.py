@@ -3,8 +3,12 @@
 Each judged title is a seed. A rating counts by its distance from the
 profile's own mean, in standard deviations, so a profile that rates
 everything 6-8 still gets clear likes and dislikes. "Not interested" is a
-strong negative seed. "Haven't seen" carries no taste signal: those titles
-are not seeds, but they can be recommended.
+negative seed. A feedback verdict (loved, fine, disliked, want) has a fixed
+weight. "Haven't seen" and "dismissed" carry no taste signal. A judgement
+with `holdout` belongs to the profile's test set and is never a seed.
+
+A title the profile has seen or refused is never recommended. A title it has
+not seen ("haven't seen", "want") can be.
 
 A candidate scores the sum, over its seeds, of seed weight times blended
 similarity. Each seed adds to its nearest neighbors only, so a long tail
@@ -12,6 +16,7 @@ of weak similarities does not add noise.
 """
 
 import json
+import zlib
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
@@ -33,6 +38,13 @@ MIN_AVG_RATING = 6.0
 KNOWN_FRANCHISE_FACTOR = 0.5
 SEED_BLOCK = 200
 EXPLAIN = 3
+# Feedback verdicts, in the same SD units as ratings. Not tuned yet: the test
+# set gives the data to tune them.
+VERDICT_WEIGHTS = {"loved": 1.5, "fine": 0.0, "disliked": -1.5, "want": 0.5}
+UNSEEN_VERDICTS = {"want"}
+# The exploration sample: titles known well enough to judge from a poster.
+EXPLORE_MIN_VOTES = 10_000
+EXPLORE_COUNT = 300
 
 
 @dataclass(frozen=True)
@@ -43,6 +55,7 @@ class Catalog:
     names: np.ndarray
     years: np.ndarray  # 0 when unknown
     avg_ratings: np.ndarray
+    votes: np.ndarray
     popularity: np.ndarray  # log(IMDb votes), scaled to 0-1
     collections: np.ndarray  # TMDB collection id, or -1
 
@@ -65,7 +78,8 @@ def load_catalog(con: duckdb.DuckDBPyConnection, graph: Graph) -> Catalog:
     join = "LEFT JOIN tmdb_titles USING (title_id)" if has_tmdb else ""
     rows = con.execute(f"""
         SELECT titles.kind, titles.name, coalesce(titles.start_year, 0) AS start_year,
-            coalesce(titles.avg_rating, 0) AS avg_rating, ln(1 + coalesce(titles.num_votes, 0)) AS popularity,
+            coalesce(titles.avg_rating, 0) AS avg_rating, coalesce(titles.num_votes, 0) AS num_votes,
+            ln(1 + coalesce(titles.num_votes, 0)) AS popularity,
             {collection} AS collection_id
         FROM titles {join} ORDER BY titles.title_id
     """).fetchnumpy()
@@ -74,6 +88,7 @@ def load_catalog(con: duckdb.DuckDBPyConnection, graph: Graph) -> Catalog:
         names=rows["name"],
         years=rows["start_year"],
         avg_ratings=rows["avg_rating"],
+        votes=rows["num_votes"],
         popularity=rows["popularity"] / max(rows["popularity"].max(), 1e-12),
         collections=rows["collection_id"],
     )
@@ -94,13 +109,33 @@ def seed_weights(
 
     weights = {title_id: watched_weight for title_id in watched if title_id not in judgements}
     for title_id, judgement in judgements.items():
-        if judgement.get("rating") is not None:
+        if judgement.get("holdout"):
+            weights.pop(title_id, None)
+        elif judgement.get("rating") is not None:
             weights[title_id] = (judgement["rating"] - mean) / spread
         elif judgement.get("notInterested"):
             weights[title_id] = not_interested
         elif judgement.get("unseen"):
             weights[title_id] = unseen
+        elif judgement.get("verdict") in VERDICT_WEIGHTS:
+            weights[title_id] = VERDICT_WEIGHTS[judgement["verdict"]]
     return {title_id: weight for title_id, weight in weights.items() if weight != 0}
+
+
+def settled(judgement: dict) -> bool:
+    """True when the profile has seen or refused the title, so it is not recommended."""
+    return not (judgement.get("unseen") or judgement.get("verdict") in UNSEEN_VERDICTS)
+
+
+def explore_sample(graph: Graph, catalog: Catalog, profile: str, judgements: dict[str, dict]) -> list[int]:
+    """Title indices in a random order that is stable for each profile, for the test set and exploration.
+
+    Titles the profile has settled are left out, so the order of the rest does not change.
+    """
+    candidates = np.flatnonzero(catalog.votes >= EXPLORE_MIN_VOTES)
+    order = np.random.default_rng(zlib.crc32(profile.encode())).permutation(candidates)
+    settled_ids = {title_id for title_id, judgement in judgements.items() if settled(judgement)}
+    return [int(index) for index in order if graph.title_ids[index] not in settled_ids][:EXPLORE_COUNT]
 
 
 def seed_neighbors(
@@ -166,7 +201,7 @@ def recommend(
     judged: set[str] = set(exclude)
     for member in members:
         judgements = profiles[member]
-        judged.update(judgements)
+        judged.update(title_id for title_id, judgement in judgements.items() if settled(judgement))
         scores, member_reasons = score_profile(graph, seed_weights(judgements))
         evidence |= scores > 0
         scores = scores + POPULARITY_PRIOR * catalog.popularity
@@ -216,6 +251,14 @@ def catalogs(
     """JSON-ready picks for each profile and, with two or more profiles, for the household."""
     index_of = {title_id: index for index, title_id in enumerate(graph.title_ids)}
 
+    def card(index: int) -> dict:
+        return {
+            "id": str(graph.title_ids[index]),
+            "kind": str(catalog.kinds[index]),
+            "name": str(catalog.names[index]),
+            "year": int(catalog.years[index]) or None,
+        }
+
     def describe(results: dict[str, list[Recommendation]]) -> dict[str, list[dict]]:
         return {
             kind: [
@@ -232,7 +275,13 @@ def catalogs(
         }
 
     output: dict = {
-        "profiles": {name: describe(recommend(graph, catalog, profiles, [name], count, exclude)) for name in profiles}
+        "profiles": {
+            name: {
+                **describe(recommend(graph, catalog, profiles, [name], count, exclude)),
+                "explore": [card(index) for index in explore_sample(graph, catalog, name, profiles[name])],
+            }
+            for name in profiles
+        }
     }
     if len(profiles) > 1:
         output["household"] = describe(recommend(graph, catalog, profiles, list(profiles), count, exclude))

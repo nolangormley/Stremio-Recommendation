@@ -116,6 +116,17 @@
 		margin-left: 6px;
 	}
 	.empty { color: var(--muted); padding: 20px 0; }
+	.note { font-size: 13px; color: var(--muted); margin: 0 0 12px; line-height: 1.4; }
+	.verdict-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--faint); margin: 12px 0 6px; }
+	#feedbackCard .poster { height: min(28vh, 300px); }
+	.verdicts { display: grid; gap: 8px; }
+	.verdicts.seen { grid-template-columns: repeat(3, 1fr); }
+	.verdicts.unseen { grid-template-columns: repeat(2, 1fr); }
+	.verdicts button { height: 48px; padding: 0 4px; font-size: 14px; }
+	.verdicts button.low { border-color: var(--low); }
+	.verdicts button.high { border-color: var(--high); }
+	.progress { height: 4px; background: var(--raised); border-radius: 2px; overflow: hidden; margin-bottom: 12px; }
+	.progress div { height: 100%; background: var(--accent); }
 	.toolbar { margin-top: 20px; }
 </style>
 </head>
@@ -133,6 +144,7 @@
 		<div class="tabs">
 			<button data-tab="deck">Quick-fire</button>
 			<button data-tab="history">Watch history</button>
+			<button data-tab="feedback">Feedback</button>
 		</div>
 
 		<section id="deckView">
@@ -152,6 +164,19 @@
 			<div id="list"></div>
 			<div class="toolbar">
 				<button id="refreshBtn">Rebuild recommendations now</button>
+			</div>
+		</section>
+
+		<section id="feedbackView" hidden>
+			<div class="types">
+				<button data-feedback-mode="picks">Picks</button>
+				<button data-feedback-mode="test">Test set</button>
+			</div>
+			<div id="feedbackNote" class="note"></div>
+			<div id="feedbackCard"></div>
+			<div class="footer">
+				<span id="feedbackCounter"></span>
+				<span class="keys">1 loved · 2 fine · 3 didn't like · 4 want · 5 not for me · S skip · Z undo</span>
 			</div>
 		</section>
 
@@ -253,9 +278,11 @@ function renderTab() {
 	document.querySelectorAll('[data-tab]').forEach((btn) => btn.classList.toggle('active', btn.dataset.tab === state.tab))
 	document.getElementById('deckView').hidden = state.tab !== 'deck'
 	document.getElementById('historyView').hidden = state.tab !== 'history'
+	document.getElementById('feedbackView').hidden = state.tab !== 'feedback'
 	setStatus('')
 	if (state.tab === 'deck') showCard()
-	else loadHistory()
+	else if (state.tab === 'history') loadHistory()
+	else loadFeedback()
 }
 
 document.querySelectorAll('[data-tab]').forEach((btn) => {
@@ -492,6 +519,9 @@ document.getElementById('refreshBtn').onclick = async () => {
 	}
 }
 
+</script>
+<script src="feedback.js"></script>
+<script>
 renderProfiles().then(() => { if (state.profile) renderTab() })
 </script>
 </body>

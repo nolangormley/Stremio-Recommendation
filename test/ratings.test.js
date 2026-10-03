@@ -87,3 +87,13 @@ test('notInterested is stored and kept out of the household ratings', () => {
 	assert.equal(ratings.forProfile('alex').tt1.notInterested, true)
 	assert.deepEqual(ratings.householdRatings(), {})
 })
+
+test('parseJudgement accepts verdicts and the holdout flag', () => {
+	assert.deepEqual(ratings.parseJudgement({ verdict: 'loved' }), { judgement: { verdict: 'loved' } })
+	assert.deepEqual(ratings.parseJudgement({ verdict: 'want', holdout: true }), { judgement: { verdict: 'want', holdout: true } })
+	assert.deepEqual(ratings.parseJudgement({ notInterested: true, holdout: true }), { judgement: { notInterested: true, holdout: true } })
+	assert.match(ratings.parseJudgement({ verdict: 'meh' }).error, /verdict must be one of/)
+	assert.match(ratings.parseJudgement({ verdict: 'loved', rating: 9 }).error, /exclusive/)
+	assert.match(ratings.parseJudgement({ verdict: 'loved', notInterested: true }).error, /exclusive/)
+	assert.match(ratings.parseJudgement({ rating: 9, unseen: true }).error, /exclusive/)
+})
