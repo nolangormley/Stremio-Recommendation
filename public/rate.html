@@ -473,19 +473,23 @@ function historyRow(item) {
 document.getElementById('refreshBtn').onclick = async () => {
 	const btn = document.getElementById('refreshBtn')
 	btn.disabled = true
-	setStatus('Rebuilding… this can take a minute or two.')
+	setStatus('Rebuilding… about 30 seconds.')
 
-	const before = await api('/api/refresh-status')
-	await api('/api/refresh', {})
+	try {
+		await api('/api/refresh', {})
+		let current
+		do {
+			await new Promise((resolve) => setTimeout(resolve, 2000))
+			current = await api('/api/refresh-status')
+		} while (current.running)
 
-	const poll = setInterval(async () => {
-		const now = await api('/api/refresh-status')
-		if (now.updatedAt && now.updatedAt !== before.updatedAt) {
-			clearInterval(poll)
-			btn.disabled = false
-			setStatus('Done. Recommendations updated.')
-		}
-	}, 3000)
+		if (current.errors.length) setStatus(`Rebuild failed: ${current.errors.join('; ')}`, true)
+		else setStatus('Done. Recommendations updated. Reopen the Stremio board to see them.')
+	} catch (err) {
+		setStatus(`Rebuild failed: ${err.message}`, true)
+	} finally {
+		btn.disabled = false
+	}
 }
 
 renderProfiles().then(() => { if (state.profile) renderTab() })
