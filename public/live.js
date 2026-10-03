@@ -166,6 +166,7 @@ function describeWhy(pick) {
 }
 
 function pickCard(pick, slot) {
+	const [media, player] = mediaControls(pick)
 	const runtime = pick.runtime && pick.kind === 'movie' ? `${Math.floor(pick.runtime / 60)}h ${pick.runtime % 60}m` : null
 	const meta = [pick.year, pick.kind === 'series' ? 'Show' : 'Movie', runtime, `IMDb ${pick.rating}`, pick.genres.join(', ')]
 	return el('div', { className: 'pick' }, [
@@ -175,13 +176,15 @@ function pickCard(pick, slot) {
 			el('div', { className: 'meta', textContent: meta.filter(Boolean).join(' · ') }),
 			el('p', { className: 'overview', textContent: pick.overview }),
 			el('div', { className: 'why', textContent: describeWhy(pick) }),
+			media,
 			el('div', { className: 'row' }, [
 				el('button', { textContent: '👍', className: 'up', title: 'More like this', onclick: () => react(slot, 'up') }),
 				el('button', { textContent: '😐', title: 'Not this one', onclick: () => react(slot, 'neutral') }),
 				el('button', { textContent: '👎', className: 'down', title: 'Less like this', onclick: () => react(slot, 'down') }),
 				el('a', { href: `stremio:///detail/${pick.kind}/${pick.id}`, textContent: 'Open in Stremio' })
 			])
-		])
+		]),
+		player
 	])
 }
 

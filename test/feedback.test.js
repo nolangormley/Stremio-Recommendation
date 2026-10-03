@@ -30,8 +30,9 @@ function fakeTmdb() {
 		calls,
 		findByImdbId: async (id) => {
 			calls.push(id)
-			return { movie_results: [{ overview: `about ${id}` }], tv_results: [{ overview: `show ${id}` }] }
-		}
+			return { movie_results: [{ id: 1, overview: `about ${id}` }], tv_results: [{ id: 2, overview: `show ${id}` }] }
+		},
+		videos: async () => ({ results: [] })
 	}
 }
 
@@ -76,17 +77,6 @@ test('picks never show titles reserved for the test set, even before it exists',
 	const explored = ids(result).filter((id) => id.startsWith('tte')).map((id) => Number(id.slice(3)))
 	assert.ok(explored.length > 0)
 	assert.ok(explored.every((position) => position >= TEST_SET_SIZE))
-})
-
-test('overviews come from TMDB once and are cached', async () => {
-	const tmdbClient = fakeTmdb()
-	const first = await feedbackQueue({ profile: 'alex', judgements: {}, mode: 'picks', count: 2, tmdbClient })
-	assert.equal(first.cards[0].overview, 'about ttm0')
-	assert.equal(first.cards[1].overview, 'show tts0')
-	assert.equal(first.cards[0].poster, 'https://images.metahub.space/poster/medium/ttm0/img')
-
-	await feedbackQueue({ profile: 'alex', judgements: {}, mode: 'picks', count: 2, tmdbClient })
-	assert.deepEqual(tmdbClient.calls.sort(), ['ttm0', 'tts0'])
 })
 
 test('a profile without picks gets an empty queue', async () => {

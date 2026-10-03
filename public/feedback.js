@@ -77,6 +77,7 @@ function renderFeedback() {
 	}
 	if (feedback.queue.length < REFILL_BELOW) fetchFeedback()
 
+	const [media, player] = mediaControls(card)
 	const buttons = (group) => el('div', { className: `verdicts ${group}` }, VERDICTS
 		.filter((verdict) => verdict.group === group)
 		.map((verdict) => el('button', { textContent: verdict.label, className: verdict.className, onclick: () => decideFeedback(verdict) })))
@@ -87,6 +88,8 @@ function renderFeedback() {
 		el('div', { className: 'title', textContent: card.name }),
 		el('div', { className: 'sub', textContent: [card.year, card.type === 'series' ? 'Show' : 'Movie'].filter(Boolean).join(' · ') }),
 		el('p', { className: 'overview', textContent: card.overview }),
+		media,
+		player,
 		el('div', { className: 'verdict-label', textContent: 'Seen it' }),
 		buttons('seen'),
 		el('div', { className: 'verdict-label', textContent: "Haven't seen it" }),
