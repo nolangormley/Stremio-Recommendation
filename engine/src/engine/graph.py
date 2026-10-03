@@ -27,7 +27,8 @@ GENRE_WEIGHT = 0.3
 # TMDB keywords ("neo-noir", "unreliable narrator") describe tone better than credits do.
 KEYWORD_WEIGHT = 0.5
 # Share of the similarity that comes from MovieLens co-ratings; the rest comes from shared features.
-CORATING_MIX = 0.5
+# Tuned with `engine evaluate` on 2026-10-03.
+CORATING_MIX = 0.25
 # Feature similarity is multiplied by shared / (shared + this). One shared
 # person between two sparsely credited titles is weak evidence.
 SHARED_SHRINKAGE = 2.0

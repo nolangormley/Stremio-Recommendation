@@ -6,7 +6,7 @@ from pathlib import Path
 
 import duckdb
 
-from engine import graph, imdb, movielens, recommend, tmdb
+from engine import evaluate, graph, imdb, movielens, recommend, tmdb
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 RAW_DIR = DATA_DIR / "raw"
@@ -83,6 +83,26 @@ def write_catalog(ratings_path: Path, output: Path, exclude_path: Path | None, c
     print(f"wrote picks for {len(profiles)} profile(s) to {output}")
 
 
+def run_evaluation(ratings_path: Path, profile: str, watched_path: Path | None, sweep: bool) -> None:
+    judgements = recommend.load_profiles(ratings_path)[profile]
+    watched = frozenset(json.loads(watched_path.read_text())) if watched_path else frozenset()
+
+    api_key = os.environ.get("TMDB_API_KEY")
+    with duckdb.connect(DB_PATH) as con:
+        if api_key:
+            rated = [title_id for title_id, judgement in judgements.items() if judgement.get("rating") is not None]
+            print(f"fetched TMDB recommendations for {tmdb.fetch_recommendations(con, tmdb.make_fetch(api_key), rated)} new titles")
+        else:
+            print("TMDB_API_KEY not set: the TMDB baseline uses only the recommendations cached already")
+        title_graph = graph.load(con)
+        configs = evaluate.sweep(evaluate.Params()) if sweep else [evaluate.Params()]
+        results = evaluate.run(con, title_graph, judgements, watched, configs)
+
+    print(evaluate.HEADER)
+    for result in results:
+        print(result.row())
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="engine")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -119,6 +139,12 @@ def main() -> None:
     export.add_argument("-n", "--count", type=int, default=50, help="titles per kind")
     export.add_argument("--ratings", type=Path, default=RATINGS_PATH)
 
+    check = commands.add_parser("evaluate", help="cross-validate the engine against baselines on one profile")
+    check.add_argument("--profile", required=True)
+    check.add_argument("--ratings", type=Path, default=RATINGS_PATH)
+    check.add_argument("--watched", type=Path, help="a JSON list of watched IMDb ids (the addon's engine-exclude.json)")
+    check.add_argument("--sweep", action="store_true", help="also try each setting change around the defaults")
+
     args = parser.parse_args()
     if args.command == "download":
         imdb.download(RAW_DIR, force=args.force)
@@ -148,3 +174,5 @@ def main() -> None:
         print_recommendations(args.ratings, args.profile, args.count, args.output)
     elif args.command == "catalog":
         write_catalog(args.ratings, args.output, args.exclude, args.count)
+    elif args.command == "evaluate":
+        run_evaluation(args.ratings, args.profile, args.watched, args.sweep)

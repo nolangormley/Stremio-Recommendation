@@ -123,3 +123,22 @@ def test_make_fetch_sends_v4_tokens_as_bearer(monkeypatch):
 
     assert seen["auth"] == "Bearer header.payload.signature"
     assert "api_key" not in seen["url"]
+
+
+def test_fetch_recommendations_maps_to_imdb_ids_and_falls_back_to_similar(con):
+    con.execute("CREATE TABLE tmdb_titles (title_id VARCHAR, tmdb_id INTEGER, collection_id INTEGER, collection_name VARCHAR)")
+    con.executemany("INSERT INTO tmdb_titles VALUES (?, ?, NULL, NULL)", [("tt01", 11), ("tt02", 22), ("tt03", 33)])
+    responses = {
+        "/movie/11/recommendations": {"results": [{"id": 33}, {"id": 999}]},
+        "/tv/22/recommendations": {"results": []},
+        "/tv/22/similar": {"results": [{"id": 22}]},
+    }
+    fetch = fake_fetch(responses)
+
+    assert tmdb.fetch_recommendations(con, fetch, ["tt01", "tt02"], workers=1) == 2
+    assert con.execute("SELECT * FROM tmdb_recommendations ORDER BY title_id").fetchall() == [
+        ("tt01", 0, "tt03"),
+        ("tt02", 0, "tt02"),
+    ]
+    # Cached titles are not fetched again.
+    assert tmdb.fetch_recommendations(con, fake_fetch(responses), ["tt01", "tt02"], workers=1) == 0

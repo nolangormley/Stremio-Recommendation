@@ -70,9 +70,22 @@ Each chunk is sized for about one evening.
 - Open: a new profile needs a server restart, and Stremio must reinstall the addon to see the new catalogs.
 
 ## 7. Eval
-- [ ] Try watched-but-unrated titles as weak positive seeds.
-- [ ] Leave-one-out over each person's ratings and history: hit@k for graph vs. the TMDB baseline
-- [ ] Tune edge weights against that metric
+- [x] 5-fold cross-validation × 2-4 repeats over ngormley's 406 ratings and 514 "not interested" (`engine evaluate`).
+- [x] Baselines: random, popularity, IMDb rating, and TMDB's recommendations from the same rated seeds (the addon's old rows).
+- [x] Settings sweep, then a combined check. Tuned: CORATING_MIX 0.5 -> 0.25, NOT_INTERESTED_WEIGHT -1.5 -> -0.75, POPULARITY_PRIOR 0 -> 0.5.
+  The popularity prior only reorders titles that have taste evidence.
+
+| method | AUC | AUC, rated only | recall@100 |
+|---|---|---|---|
+| TMDB recs (old rows) | 0.59 | 0.50 | 0.10 |
+| popularity | 0.60 | 0.48 | 0.69 |
+| IMDb rating | 0.65 | 0.67 | 0.04 |
+| engine, first guesses | 0.82 | 0.77 | 0.21 |
+| engine, tuned | 0.85 | 0.77 | 0.28 |
+
+- Findings: "haven't seen" as a weak negative hurts (0.82 -> 0.75), so it stays neutral. Watched-but-unrated as weak positives: no effect. A quality prior adds nothing beyond the IMDb >= 6 filter.
+- Caveat: the held-out titles come from a popularity-biased deck, so recall partly measures popularity (popularity alone gets 0.69).
+  The research notes suggest a fixed, uniformly random test set for unbiased measurement.
 
 ## Notes
 - `recommend.js` currently reads `ratings.householdRatings()`, the mean rating across profiles.

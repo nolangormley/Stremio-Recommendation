@@ -151,3 +151,52 @@ def enrich(
         save(con, batch)
         counts["saved"] += len(batch)
     return counts
+
+
+def fetch_recommendations(
+    con: duckdb.DuckDBPyConnection, fetch: Fetch, title_ids: list[str], workers: int = 8
+) -> int:
+    """Cache TMDB's own recommendations for `title_ids` in tmdb_recommendations, as the addon fetches them.
+
+    Like the addon, this uses /recommendations and falls back to /similar when
+    that is empty. Titles that are cached already are skipped. Returns the number
+    of titles fetched.
+    """
+    con.execute("CREATE TABLE IF NOT EXISTS tmdb_recommendations (title_id VARCHAR, rank INTEGER, rec_title_id VARCHAR)")
+    con.execute("CREATE TABLE IF NOT EXISTS tmdb_recommendations_done (title_id VARCHAR PRIMARY KEY)")
+    todo = con.execute(
+        """
+        SELECT titles.title_id, titles.kind, tmdb_titles.tmdb_id
+        FROM titles JOIN tmdb_titles USING (title_id)
+        WHERE tmdb_titles.tmdb_id IS NOT NULL AND list_contains($ids, titles.title_id)
+        AND titles.title_id NOT IN (SELECT title_id FROM tmdb_recommendations_done)
+        """,
+        {"ids": title_ids},
+    ).fetchall()
+    imdb_of = {
+        (kind, tmdb_id): title_id
+        for title_id, kind, tmdb_id in con.execute(
+            "SELECT title_id, kind, tmdb_id FROM titles JOIN tmdb_titles USING (title_id) WHERE tmdb_id IS NOT NULL"
+        ).fetchall()
+    }
+
+    def related(row: tuple[str, str, int]) -> tuple[str, list[str]] | None:
+        title_id, kind, tmdb_id = row
+        path = f"/{TMDB_TYPES[kind]}/{tmdb_id}"
+        try:
+            results = fetch(f"{path}/recommendations", {}).get("results") or fetch(f"{path}/similar", {}).get("results") or []
+        except (OSError, KeyError, ValueError):
+            return None
+        return title_id, [imdb_of[(kind, item["id"])] for item in results if (kind, item["id"]) in imdb_of]
+
+    fetched = 0
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for result in pool.map(related, todo):
+            if result is None:
+                continue
+            title_id, recs = result
+            if recs:
+                con.executemany("INSERT INTO tmdb_recommendations VALUES (?, ?, ?)", [(title_id, rank, rec) for rank, rec in enumerate(recs)])
+            con.execute("INSERT INTO tmdb_recommendations_done VALUES (?)", [title_id])
+            fetched += 1
+    return fetched

@@ -19,10 +19,13 @@ from pathlib import Path
 import duckdb
 import numpy as np
 
-from engine.graph import Graph, blended_similarity
+from engine.graph import CORATING_MIX, Graph, blended_similarity
 
-# In standard deviations of the profile's ratings: about as strong as a very low rating.
-NOT_INTERESTED_WEIGHT = -1.5
+# NOT_INTERESTED_WEIGHT is in standard deviations of the profile's ratings.
+# POPULARITY_PRIOR is added times each title's popularity (0-1) before each
+# member's scores are scaled. Both were tuned with `engine evaluate` on 2026-10-03.
+NOT_INTERESTED_WEIGHT = -0.75
+POPULARITY_PRIOR = 0.5
 NEIGHBORS_PER_SEED = 100
 MIN_AVG_RATING = 6.0
 # Score multiplier for a title in a franchise (TMDB collection) that the profile
@@ -40,6 +43,7 @@ class Catalog:
     names: np.ndarray
     years: np.ndarray  # 0 when unknown
     avg_ratings: np.ndarray
+    popularity: np.ndarray  # log(IMDb votes), scaled to 0-1
     collections: np.ndarray  # TMDB collection id, or -1
 
 
@@ -61,7 +65,8 @@ def load_catalog(con: duckdb.DuckDBPyConnection, graph: Graph) -> Catalog:
     join = "LEFT JOIN tmdb_titles USING (title_id)" if has_tmdb else ""
     rows = con.execute(f"""
         SELECT titles.kind, titles.name, coalesce(titles.start_year, 0) AS start_year,
-            coalesce(titles.avg_rating, 0) AS avg_rating, {collection} AS collection_id
+            coalesce(titles.avg_rating, 0) AS avg_rating, ln(1 + coalesce(titles.num_votes, 0)) AS popularity,
+            {collection} AS collection_id
         FROM titles {join} ORDER BY titles.title_id
     """).fetchnumpy()
     return Catalog(
@@ -69,46 +74,73 @@ def load_catalog(con: duckdb.DuckDBPyConnection, graph: Graph) -> Catalog:
         names=rows["name"],
         years=rows["start_year"],
         avg_ratings=rows["avg_rating"],
+        popularity=rows["popularity"] / max(rows["popularity"].max(), 1e-12),
         collections=rows["collection_id"],
     )
 
 
-def seed_weights(judgements: dict[str, dict]) -> dict[str, float]:
+def seed_weights(
+    judgements: dict[str, dict],
+    not_interested: float = NOT_INTERESTED_WEIGHT,
+    unseen: float = 0.0,
+    watched: frozenset[str] = frozenset(),
+    watched_weight: float = 0.0,
+) -> dict[str, float]:
+    """Seed weight per title. `watched` titles without a judgement get `watched_weight`."""
     ratings = np.array([judgement["rating"] for judgement in judgements.values() if judgement.get("rating") is not None])
     mean = ratings.mean() if ratings.size else 0.0
     spread = ratings.std() if ratings.size > 1 else 0.0
     spread = spread or 1.0
 
-    weights = {}
+    weights = {title_id: watched_weight for title_id in watched if title_id not in judgements}
     for title_id, judgement in judgements.items():
         if judgement.get("rating") is not None:
             weights[title_id] = (judgement["rating"] - mean) / spread
         elif judgement.get("notInterested"):
-            weights[title_id] = NOT_INTERESTED_WEIGHT
+            weights[title_id] = not_interested
+        elif judgement.get("unseen"):
+            weights[title_id] = unseen
     return {title_id: weight for title_id, weight in weights.items() if weight != 0}
 
 
-def score_profile(graph: Graph, weights: dict[str, float]) -> tuple[np.ndarray, dict[int, list[tuple[float, int]]]]:
-    """Return a score per title, plus the positive (contribution, seed index) pairs per candidate."""
-    index_of = {title_id: index for index, title_id in enumerate(graph.title_ids)}
-    seeds = [(index_of[title_id], weight) for title_id, weight in weights.items() if title_id in index_of]
-    scores = np.zeros(len(graph.title_ids))
-    reasons: dict[int, list[tuple[float, int]]] = defaultdict(list)
-    keep = min(NEIGHBORS_PER_SEED, len(graph.title_ids) - 1)
-
+def seed_neighbors(
+    graph: Graph, seeds: np.ndarray, keep: int = NEIGHBORS_PER_SEED, mix: float = CORATING_MIX
+) -> tuple[np.ndarray, np.ndarray]:
+    """The `keep` nearest titles of each seed, as (seeds, keep) index and similarity arrays, nearest first."""
+    keep = min(keep, len(graph.title_ids) - 1)
+    neighbors = np.empty((len(seeds), keep), dtype=np.int64)
+    similarities = np.empty((len(seeds), keep))
     for start in range(0, len(seeds), SEED_BLOCK):
         block = seeds[start:start + SEED_BLOCK]
-        indices = np.array([index for index, _ in block])
-        similarity = blended_similarity(graph, indices)
+        similarity = blended_similarity(graph, block, mix)
         nearest = np.argpartition(-similarity, keep - 1, axis=0)[:keep]
-        for column, (seed, weight) in enumerate(block):
-            candidates = nearest[:, column]
-            contributions = weight * similarity[candidates, column]
-            np.add.at(scores, candidates, contributions)
-            if weight > 0:
-                for candidate, contribution in zip(candidates, contributions):
-                    if contribution > 0:
-                        reasons[int(candidate)].append((float(contribution), seed))
+        nearest_similarity = np.take_along_axis(similarity, nearest, axis=0)
+        order = np.argsort(-nearest_similarity, axis=0)
+        neighbors[start:start + len(block)] = np.take_along_axis(nearest, order, axis=0).T
+        similarities[start:start + len(block)] = np.take_along_axis(nearest_similarity, order, axis=0).T
+    return neighbors, similarities
+
+
+def score_profile(
+    graph: Graph, weights: dict[str, float], keep: int = NEIGHBORS_PER_SEED, mix: float = CORATING_MIX
+) -> tuple[np.ndarray, dict[int, list[tuple[float, int]]]]:
+    """Return a score per title, plus the positive (contribution, seed index) pairs per candidate."""
+    index_of = {title_id: index for index, title_id in enumerate(graph.title_ids)}
+    pairs = [(index_of[title_id], weight) for title_id, weight in weights.items() if title_id in index_of]
+    scores = np.zeros(len(graph.title_ids))
+    reasons: dict[int, list[tuple[float, int]]] = defaultdict(list)
+    if not pairs:
+        return scores, reasons
+
+    seeds = np.array([index for index, _ in pairs])
+    seed_weight = np.array([weight for _, weight in pairs])
+    neighbors, similarities = seed_neighbors(graph, seeds, keep, mix)
+    contributions = seed_weight[:, None] * similarities
+    np.add.at(scores, neighbors, contributions)
+    for row in np.flatnonzero(seed_weight > 0):
+        for candidate, contribution in zip(neighbors[row], contributions[row]):
+            if contribution > 0:
+                reasons[int(candidate)].append((float(contribution), int(seeds[row])))
     return scores, reasons
 
 
@@ -124,15 +156,20 @@ def recommend(
 
     For a blend, the score of each member is scaled to its own maximum, then
     the scores are averaged. Thus a member with more ratings does not
-    outweigh the others. A title that any member judged is left out.
+    outweigh the others. A title that any member judged is left out. The
+    popularity prior only reorders titles with positive taste evidence from
+    at least one member, so that every pick has a reason.
     """
     blended = np.zeros(len(graph.title_ids))
+    evidence = np.zeros(len(graph.title_ids), dtype=bool)
     reasons: dict[int, list[tuple[float, int]]] = defaultdict(list)
     judged: set[str] = set(exclude)
     for member in members:
         judgements = profiles[member]
         judged.update(judgements)
         scores, member_reasons = score_profile(graph, seed_weights(judgements))
+        evidence |= scores > 0
+        scores = scores + POPULARITY_PRIOR * catalog.popularity
         top = scores.max()
         blended += scores / top if top > 0 else scores
         for candidate, pairs in member_reasons.items():
@@ -143,7 +180,7 @@ def recommend(
     known_collections = np.unique(catalog.collections[judged_mask & (catalog.collections >= 0)])
     blended[np.isin(catalog.collections, known_collections)] *= KNOWN_FRANCHISE_FACTOR
 
-    allowed = (blended > 0) & (catalog.avg_ratings >= MIN_AVG_RATING) & ~judged_mask
+    allowed = evidence & (blended > 0) & (catalog.avg_ratings >= MIN_AVG_RATING) & ~judged_mask
 
     results: dict[str, list[Recommendation]] = {}
     for kind in ("movie", "series"):

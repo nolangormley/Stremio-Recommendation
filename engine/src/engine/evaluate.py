@@ -1,0 +1,240 @@
+"""Offline evaluation by cross-validation over one profile's judgements.
+
+Each fold hides part of the labeled judgements, scores every title from
+the rest, and measures:
+- auc: how often a hidden liked title outscores a hidden negative title
+  (a rating at least 0.5 SD below the mean, or "not interested").
+- auc_rated: the same, but only between rated titles. This separates
+  "loved it" from "watched it and was let down", which is harder.
+- recall: the share of hidden liked titles that rank in the top
+  RECALL_DEPTH of their kind, among all titles that are not training seeds.
+0.5 is chance for both AUCs.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
+
+import duckdb
+import numpy as np
+
+from engine import recommend
+from engine.graph import CORATING_MIX, Graph
+
+LIKED = 0.5  # In SDs above the profile mean.
+DISLIKED = -0.5
+RECALL_DEPTH = 100
+MAX_NEIGHBORS = 200
+# The addon's weightForRating() for its TMDB catalog.
+TMDB_RATING_WEIGHTS = ((3, 0.0), (5, 0.5), (7, 1.0), (9, 1.75), (10, 2.5))
+
+
+@dataclass(frozen=True)
+class Params:
+    mix: float = CORATING_MIX
+    keep: int = recommend.NEIGHBORS_PER_SEED
+    not_interested: float = recommend.NOT_INTERESTED_WEIGHT
+    unseen: float = 0.0
+    watched_weight: float = 0.0
+    # Added to the score, times each title's popularity or IMDb quality, both scaled to 0-1.
+    popularity: float = recommend.POPULARITY_PRIOR
+    quality: float = 0.0
+
+
+@dataclass(frozen=True)
+class Fold:
+    train: dict[str, dict]
+    liked: np.ndarray  # Title indices.
+    negative: np.ndarray
+    negative_rated: np.ndarray
+
+
+@dataclass
+class Result:
+    name: str
+    auc: list[float] = field(default_factory=list)
+    auc_rated: list[float] = field(default_factory=list)
+    recall: list[float] = field(default_factory=list)
+
+    def row(self) -> str:
+        def summary(values: list[float]) -> str:
+            return f"{np.mean(values):.3f} ±{np.std(values):.3f}" if values else "   -"
+        return f"{self.name:<62} {summary(self.auc):>13} {summary(self.auc_rated):>13} {summary(self.recall):>13}"
+
+
+def auc(positive: np.ndarray, negative: np.ndarray) -> float:
+    """Probability that a random positive outscores a random negative (ties count half)."""
+    if not positive.size or not negative.size:
+        return float("nan")
+    greater = (positive[:, None] > negative[None, :]).sum()
+    ties = (positive[:, None] == negative[None, :]).sum()
+    return float((greater + 0.5 * ties) / (positive.size * negative.size))
+
+
+def make_folds(
+    graph: Graph, judgements: dict[str, dict], folds: int, repeats: int, seed: int = 0
+) -> list[Fold]:
+    index_of = {title_id: index for index, title_id in enumerate(graph.title_ids)}
+    ratings = np.array([j["rating"] for j in judgements.values() if j.get("rating") is not None], dtype=float)
+    mean, spread = ratings.mean(), ratings.std() or 1.0
+
+    labels: dict[str, str] = {}
+    for title_id, judgement in judgements.items():
+        if title_id not in index_of:
+            continue
+        if judgement.get("rating") is not None:
+            z = (judgement["rating"] - mean) / spread
+            if z >= LIKED:
+                labels[title_id] = "liked"
+            elif z <= DISLIKED:
+                labels[title_id] = "disliked"
+        elif judgement.get("notInterested"):
+            labels[title_id] = "not_interested"
+
+    labeled = np.array(sorted(labels))
+    result = []
+    rng = np.random.default_rng(seed)
+    for _ in range(repeats):
+        for hidden in np.array_split(rng.permutation(labeled), folds):
+            hidden_set = set(hidden)
+
+            def indices(*kinds: str) -> np.ndarray:
+                return np.array([index_of[t] for t in hidden if labels[t] in kinds], dtype=np.int64)
+
+            result.append(Fold(
+                train={t: j for t, j in judgements.items() if t not in hidden_set},
+                liked=indices("liked"),
+                negative=indices("disliked", "not_interested"),
+                negative_rated=indices("disliked"),
+            ))
+    return result
+
+
+def recall_at_depth(scores: np.ndarray, fold: Fold, train_mask: np.ndarray, kinds: np.ndarray) -> float:
+    if not fold.liked.size:
+        return float("nan")
+    hits = 0
+    for title in fold.liked:
+        universe = (~train_mask) & (kinds == kinds[title])
+        hits += int((scores[universe] > scores[title]).sum() < RECALL_DEPTH)
+    return hits / fold.liked.size
+
+
+class NeighborCache:
+    """Nearest titles for every possible seed, computed once per mix, so that a sweep only re-weights."""
+
+    def __init__(self, graph: Graph, seeds: list[str], catalog: recommend.Catalog):
+        index_of = {title_id: index for index, title_id in enumerate(graph.title_ids)}
+        self.graph = graph
+        self.seed_ids = [title_id for title_id in seeds if title_id in index_of]
+        self.position = {title_id: position for position, title_id in enumerate(self.seed_ids)}
+        self.indices = np.array([index_of[title_id] for title_id in self.seed_ids])
+        self._by_mix: dict[float, tuple[np.ndarray, np.ndarray]] = {}
+        self.popularity = catalog.popularity
+        self.quality = catalog.avg_ratings / 10
+
+    def neighbors(self, mix: float) -> tuple[np.ndarray, np.ndarray]:
+        if mix not in self._by_mix:
+            self._by_mix[mix] = recommend.seed_neighbors(self.graph, self.indices, MAX_NEIGHBORS, mix)
+        return self._by_mix[mix]
+
+    def score(self, weights: dict[str, float], params: Params) -> np.ndarray:
+        neighbors, similarities = self.neighbors(params.mix)
+        rows = np.array([self.position[t] for t in weights if t in self.position], dtype=np.int64)
+        seed_weight = np.array([weights[t] for t in weights if t in self.position])
+        scores = np.zeros(len(self.graph.title_ids))
+        np.add.at(scores, neighbors[rows, :params.keep], seed_weight[:, None] * similarities[rows, :params.keep])
+        return scores + params.popularity * self.popularity + params.quality * self.quality
+
+
+def tmdb_scores(graph: Graph, train: dict[str, dict], related: dict[str, list[str]], popularity: np.ndarray) -> np.ndarray:
+    """The addon's TMDB catalog: each rated seed votes for TMDB's recommendations of it."""
+    index_of = {title_id: index for index, title_id in enumerate(graph.title_ids)}
+    scores = popularity * 1e-6  # The addon breaks ties by popularity.
+    for title_id, judgement in train.items():
+        rating = judgement.get("rating")
+        if rating is None:
+            continue
+        weight = next(weight for limit, weight in TMDB_RATING_WEIGHTS if rating <= limit)
+        for rec in related.get(title_id, []):
+            if rec in index_of:
+                scores[index_of[rec]] += weight
+    return scores
+
+
+def evaluate(
+    name: str, folds: list[Fold], score: Callable[[Fold], np.ndarray], graph: Graph, kinds: np.ndarray
+) -> Result:
+    index_of = {title_id: index for index, title_id in enumerate(graph.title_ids)}
+    result = Result(name)
+    for fold in folds:
+        scores = score(fold)
+        train_mask = np.zeros(len(graph.title_ids), dtype=bool)
+        train_mask[[index_of[t] for t in fold.train if t in index_of]] = True
+        result.auc.append(auc(scores[fold.liked], scores[fold.negative]))
+        result.auc_rated.append(auc(scores[fold.liked], scores[fold.negative_rated]))
+        result.recall.append(recall_at_depth(scores, fold, train_mask, kinds))
+    for values in (result.auc, result.auc_rated, result.recall):
+        values[:] = [value for value in values if not np.isnan(value)]
+    return result
+
+
+def sweep(base: Params) -> list[Params]:
+    """Change one setting at a time around `base`."""
+    options = {
+        "mix": [0.0, 0.25, 0.5, 0.75, 1.0],
+        "keep": [25, 50, 100, 200],
+        "not_interested": [0.0, -0.75, -1.5, -3.0],
+        "unseen": [0.0, -0.25],
+        "watched_weight": [0.0, 0.25, 0.5],
+        "popularity": [0.0, 0.25, 0.5, 1.0, 2.0],
+        "quality": [0.0, 0.25, 0.5, 1.0, 2.0],
+    }
+    configs = [base]
+    for name, values in options.items():
+        configs += [replace(base, **{name: value}) for value in values if value != getattr(base, name)]
+    return configs
+
+
+def run(
+    con: duckdb.DuckDBPyConnection,
+    graph: Graph,
+    judgements: dict[str, dict],
+    watched: frozenset[str],
+    configs: list[Params],
+    folds: int = 5,
+    repeats: int = 2,
+) -> list[Result]:
+    catalog = recommend.load_catalog(con, graph)
+    popularity = catalog.popularity
+    related: dict[str, list[str]] = {}
+    for title_id, rec in con.execute("SELECT title_id, rec_title_id FROM tmdb_recommendations ORDER BY title_id, rank").fetchall():
+        related.setdefault(title_id, []).append(rec)
+
+    fold_list = make_folds(graph, judgements, folds, repeats)
+    cache = NeighborCache(graph, sorted(set(judgements) | set(watched)), catalog)
+
+    def engine_score(params: Params) -> Callable[[Fold], np.ndarray]:
+        def score(fold: Fold) -> np.ndarray:
+            weights = recommend.seed_weights(
+                fold.train, params.not_interested, params.unseen, watched, params.watched_weight
+            )
+            return cache.score(weights, params)
+        return score
+
+    results = [
+        evaluate("baseline: random", fold_list, lambda fold: np.random.default_rng(1).random(len(graph.title_ids)), graph, catalog.kinds),
+        evaluate("baseline: popularity (IMDb votes)", fold_list, lambda fold: popularity, graph, catalog.kinds),
+        evaluate("baseline: IMDb rating", fold_list, lambda fold: catalog.avg_ratings.astype(float), graph, catalog.kinds),
+        evaluate("baseline: TMDB recs (addon's old rows)", fold_list,
+                 lambda fold: tmdb_scores(graph, fold.train, related, popularity), graph, catalog.kinds),
+    ]
+    for params in configs:
+        label = (
+            f"engine mix={params.mix} k={params.keep} ni={params.not_interested} un={params.unseen} "
+            f"w={params.watched_weight} pop={params.popularity} q={params.quality}"
+        )
+        results.append(evaluate(label, fold_list, engine_score(params), graph, catalog.kinds))
+    return results
+
+
+HEADER = f"{'method':<62} {'auc':>13} {'auc_rated':>13} {'recall@' + str(RECALL_DEPTH):>13}"

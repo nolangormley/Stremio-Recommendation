@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import duckdb
 import numpy as np
 import pytest
@@ -27,8 +29,8 @@ COLLECTIONS = [("m2", 100), ("m3", 100)]
 @pytest.fixture
 def title_graph_and_catalog():
     with duckdb.connect() as con:
-        con.execute("CREATE TABLE titles (title_id VARCHAR, kind VARCHAR, name VARCHAR, avg_rating DOUBLE, genres VARCHAR[], start_year INTEGER)")
-        con.executemany("INSERT INTO titles VALUES (?, ?, ?, ?, NULL, 2000)", TITLES)
+        con.execute("CREATE TABLE titles (title_id VARCHAR, kind VARCHAR, name VARCHAR, avg_rating DOUBLE, genres VARCHAR[], start_year INTEGER, num_votes INTEGER)")
+        con.executemany("INSERT INTO titles VALUES (?, ?, ?, ?, NULL, 2000, 5000)", TITLES)
         con.execute("CREATE TABLE credits (title_id VARCHAR, person_id VARCHAR, role VARCHAR, billing INTEGER)")
         con.executemany("INSERT INTO credits VALUES (?, ?, ?, NULL)", CREDITS)
         con.execute("CREATE TABLE people (person_id VARCHAR, name VARCHAR)")
@@ -146,3 +148,26 @@ def test_catalogs_handle_a_profile_without_judgements(title_graph_and_catalog):
 
 def test_dismissed_titles_carry_no_taste_signal():
     assert recommend.seed_weights({**ALEX, "x1": {"dismissed": True}}) == recommend.seed_weights(ALEX)
+
+
+def test_seed_weights_experiment_options():
+    judgements = {**ALEX, "x1": {"unseen": True}, "x2": {"notInterested": True}}
+    weights = recommend.seed_weights(
+        judgements, not_interested=-3.0, unseen=-0.25, watched=frozenset({"m1", "w1"}), watched_weight=0.5
+    )
+
+    assert weights["x1"] == -0.25
+    assert weights["x2"] == -3.0
+    assert weights["w1"] == 0.5
+    # A watched title that has a rating keeps its rating weight.
+    assert weights["m1"] == recommend.seed_weights(ALEX)["m1"]
+
+
+def test_popularity_never_recommends_a_title_without_taste_evidence(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    popularity = catalog.popularity.copy()
+    popularity[title_graph.title_index("m5")] = 1000.0  # Only linked to the disliked m4.
+    boosted = replace(catalog, popularity=popularity)
+
+    movies = ids(recommend.recommend(title_graph, boosted, {"alex": ALEX}, ["alex"])["movie"])
+    assert "m5" not in movies

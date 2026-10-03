@@ -1,0 +1,39 @@
+import numpy as np
+import pytest
+
+from engine import evaluate, recommend
+from tests.test_recommend import ALEX, title_graph_and_catalog  # noqa: F401 (fixture)
+
+
+def test_auc_counts_wins_and_half_ties():
+    assert evaluate.auc(np.array([3.0, 2.0]), np.array([1.0, 0.0])) == 1.0
+    assert evaluate.auc(np.array([1.0]), np.array([1.0])) == 0.5
+    assert evaluate.auc(np.array([0.0, 2.0]), np.array([1.0])) == 0.5
+    assert np.isnan(evaluate.auc(np.array([]), np.array([1.0])))
+
+
+def test_folds_hide_each_labeled_title_once_per_repeat(title_graph_and_catalog):
+    title_graph, _ = title_graph_and_catalog
+    judgements = {**ALEX, "m2": {"notInterested": True}, "s1": {"unseen": True}}
+    folds = evaluate.make_folds(title_graph, judgements, folds=2, repeats=3)
+
+    assert len(folds) == 6
+    for repeat in range(3):
+        hidden = []
+        for fold in folds[repeat * 2:(repeat + 1) * 2]:
+            fold_hidden = [title_graph.title_ids[i] for i in np.concatenate([fold.liked, fold.negative])]
+            assert not set(fold_hidden) & set(fold.train)
+            hidden += fold_hidden
+        # m1 is liked, m4 disliked, m2 not interested; m7 (at the mean) and s1 (unseen) are not labels.
+        assert sorted(hidden) == ["m1", "m2", "m4"]
+    assert all("s1" in fold.train for fold in folds)
+
+
+def test_eval_scoring_matches_production_scoring(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    params = evaluate.Params(popularity=0.0)
+    cache = evaluate.NeighborCache(title_graph, sorted(ALEX), catalog)
+    weights = recommend.seed_weights(ALEX)
+
+    production, _ = recommend.score_profile(title_graph, weights)
+    assert cache.score(weights, params) == pytest.approx(production)
