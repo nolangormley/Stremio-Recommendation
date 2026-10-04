@@ -85,7 +85,7 @@ def write_catalog(ratings_path: Path, output: Path, exclude_path: Path | None, c
     print(f"wrote picks for {len(profiles)} profile(s) to {output}")
 
 
-def run_evaluation(ratings_path: Path, profile: str, watched_path: Path | None, sweep: bool) -> None:
+def run_evaluation(ratings_path: Path, profile: str, watched_path: Path | None, sweep: bool, test_set: bool) -> None:
     judgements = recommend.load_profiles(ratings_path)[profile]
     watched = frozenset(json.loads(watched_path.read_text())) if watched_path else frozenset()
 
@@ -98,6 +98,12 @@ def run_evaluation(ratings_path: Path, profile: str, watched_path: Path | None, 
             print("TMDB_API_KEY not set: the TMDB baseline uses only the recommendations cached already")
         title_graph = graph.load(con)
         configs = evaluate.sweep(evaluate.Params()) if sweep else [evaluate.Params()]
+        if test_set:
+            holdout, positives, negatives = evaluate.run_holdout(con, title_graph, judgements, watched, configs)
+            print(f"test set: {positives} positive, {negatives} negative answers; AUC of positive over negative")
+            for result in holdout:
+                print(result.row())
+            return
         results = evaluate.run(con, title_graph, judgements, watched, configs)
 
     print(evaluate.HEADER)
@@ -146,6 +152,7 @@ def main() -> None:
     check.add_argument("--ratings", type=Path, default=RATINGS_PATH)
     check.add_argument("--watched", type=Path, help="a JSON list of watched IMDb ids (the addon's engine-exclude.json)")
     check.add_argument("--sweep", action="store_true", help="also try each setting change around the defaults")
+    check.add_argument("--test-set", action="store_true", help="score the fixed test set (holdout answers) instead of cross-validating")
 
     server = commands.add_parser("serve", help="run the live recommendation service on 127.0.0.1")
     server.add_argument("--port", type=int, default=7071)
@@ -184,4 +191,4 @@ def main() -> None:
     elif args.command == "serve":
         live.serve(DB_PATH, args.ratings, args.watched, args.port, functools.partial(print, flush=True))
     elif args.command == "evaluate":
-        run_evaluation(args.ratings, args.profile, args.watched, args.sweep)
+        run_evaluation(args.ratings, args.profile, args.watched, args.sweep, args.test_set)

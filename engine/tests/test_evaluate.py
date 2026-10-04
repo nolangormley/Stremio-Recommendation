@@ -37,3 +37,26 @@ def test_eval_scoring_matches_production_scoring(title_graph_and_catalog):
 
     production, _ = recommend.score_profile(title_graph, weights)
     assert cache.score(weights, params) == pytest.approx(production)
+
+
+def test_holdout_labels_use_only_test_set_answers(title_graph_and_catalog):
+    title_graph, _ = title_graph_and_catalog
+    judgements = {
+        "m2": {"verdict": "want", "holdout": True},
+        "m3": {"verdict": "loved", "holdout": True},
+        "m5": {"notInterested": True, "holdout": True},
+        "m6": {"verdict": "disliked", "holdout": True},
+        "m7": {"verdict": "maybe", "holdout": True},
+        "s1": {"verdict": "want"},  # Not a test answer.
+    }
+    positive, negative = evaluate.holdout_labels(title_graph, judgements)
+    names = lambda indices: sorted(str(title_graph.title_ids[i]) for i in indices)  # noqa: E731
+    assert names(positive) == ["m2", "m3"]
+    assert names(negative) == ["m5", "m6"]
+
+
+def test_bootstrap_interval_brackets_the_auc():
+    positive, negative = np.array([3.0, 2.5, 1.0, 2.0]), np.array([0.5, 1.5, 0.0, 2.2])
+    low, high = evaluate.bootstrap_interval(positive, negative)
+    assert low <= evaluate.auc(positive, negative) <= high
+    assert evaluate.bootstrap_interval(positive, negative) == (low, high)  # Seeded, so repeatable.

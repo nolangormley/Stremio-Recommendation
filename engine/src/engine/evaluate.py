@@ -238,3 +238,85 @@ def run(
 
 
 HEADER = f"{'method':<62} {'auc':>13} {'auc_rated':>13} {'recall@' + str(RECALL_DEPTH):>13}"
+
+
+# The test set: holdout judgements, scored with everything else as training.
+POSITIVE_VERDICTS = {"want", "loved"}
+NEGATIVE_VERDICTS = {"disliked"}
+BOOTSTRAP_ROUNDS = 2000
+
+
+@dataclass(frozen=True)
+class HoldoutResult:
+    name: str
+    auc: float
+    low: float
+    high: float
+
+    def row(self) -> str:
+        return f"{self.name:<62} {self.auc:>6.3f}   90% interval {self.low:.2f}-{self.high:.2f}"
+
+
+def holdout_labels(graph: Graph, judgements: dict[str, dict]) -> tuple[np.ndarray, np.ndarray]:
+    """Title indices of the test-set positives ("yes", "loved") and negatives ("not for me", "disliked").
+
+    "Not sure" and "fine" are not labels.
+    """
+    index_of = {title_id: index for index, title_id in enumerate(graph.title_ids)}
+    positive, negative = [], []
+    for title_id, judgement in judgements.items():
+        if not judgement.get("holdout") or title_id not in index_of:
+            continue
+        if judgement.get("verdict") in POSITIVE_VERDICTS:
+            positive.append(index_of[title_id])
+        elif judgement.get("notInterested") or judgement.get("verdict") in NEGATIVE_VERDICTS:
+            negative.append(index_of[title_id])
+    return np.array(positive, dtype=np.int64), np.array(negative, dtype=np.int64)
+
+
+def bootstrap_interval(positive: np.ndarray, negative: np.ndarray, seed: int = 0) -> tuple[float, float]:
+    """5th and 95th percentile of the AUC when both label sets are resampled with replacement."""
+    rng = np.random.default_rng(seed)
+    values = [
+        auc(rng.choice(positive, positive.size), rng.choice(negative, negative.size))
+        for _ in range(BOOTSTRAP_ROUNDS)
+    ]
+    return float(np.percentile(values, 5)), float(np.percentile(values, 95))
+
+
+def run_holdout(
+    con: duckdb.DuckDBPyConnection,
+    graph: Graph,
+    judgements: dict[str, dict],
+    watched: frozenset[str],
+    configs: list[Params],
+) -> tuple[list[HoldoutResult], int, int]:
+    """Score the test set with each method. Returns the results and the positive and negative counts."""
+    positive, negative = holdout_labels(graph, judgements)
+    if not positive.size or not negative.size:
+        raise ValueError("the test set needs both positive and negative answers")
+    catalog = recommend.load_catalog(con, graph)
+    related: dict[str, list[str]] = {}
+    for title_id, rec in con.execute("SELECT title_id, rec_title_id FROM tmdb_recommendations ORDER BY title_id, rank").fetchall():
+        related.setdefault(title_id, []).append(rec)
+    train = {title_id: judgement for title_id, judgement in judgements.items() if not judgement.get("holdout")}
+    cache = NeighborCache(graph, sorted(set(train) | set(watched)), catalog)
+
+    def result(name: str, scores: np.ndarray) -> HoldoutResult:
+        low, high = bootstrap_interval(scores[positive], scores[negative])
+        return HoldoutResult(name, auc(scores[positive], scores[negative]), low, high)
+
+    results = [
+        result("baseline: random", np.random.default_rng(1).random(len(graph.title_ids))),
+        result("baseline: popularity (IMDb votes)", catalog.popularity),
+        result("baseline: IMDb rating", catalog.avg_ratings.astype(float)),
+        result("baseline: TMDB recs (addon's old rows)", tmdb_scores(graph, train, related, catalog.popularity)),
+    ]
+    for params in configs:
+        weights = recommend.seed_weights(train, params.not_interested, params.unseen, watched, params.watched_weight)
+        label = (
+            f"engine mix={params.mix} k={params.keep} ni={params.not_interested} un={params.unseen} "
+            f"w={params.watched_weight} pop={params.popularity} q={params.quality}"
+        )
+        results.append(result(label, cache.score(weights, params)))
+    return results, positive.size, negative.size
