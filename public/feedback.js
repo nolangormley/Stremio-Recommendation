@@ -107,7 +107,8 @@ function decideFeedback(verdict) {
 	const card = feedback.queue.shift()
 	if (!card) return
 	const holdout = feedback.mode === 'test' ? { holdout: true } : {}
-	saveJudgement(card.id, { ...verdict.judgement, ...holdout })
+	const source = card.source ? { source: card.source } : {}
+	saveJudgement(card.id, { ...verdict.judgement, ...holdout, ...source })
 	feedback.handled.add(card.id)
 	feedback.undoStack.push(card)
 	if (feedback.progress) feedback.progress.done += 1

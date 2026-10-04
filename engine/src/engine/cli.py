@@ -85,8 +85,15 @@ def write_catalog(ratings_path: Path, output: Path, exclude_path: Path | None, c
     print(f"wrote picks for {len(profiles)} profile(s) to {output}")
 
 
-def run_evaluation(ratings_path: Path, profile: str, watched_path: Path | None, sweep: bool, test_set: bool) -> None:
+def run_evaluation(ratings_path: Path, profile: str, watched_path: Path | None, sweep: bool, test_set: bool, picks: bool) -> None:
     judgements = recommend.load_profiles(ratings_path)[profile]
+    if picks:
+        for source, row in evaluate.picks_report(judgements).items():
+            print(
+                f"{source:<8} {row['answers']:>4} answers | yes {row['yes']}, not sure {row['not sure']}, "
+                f"fine {row['fine']}, no {row['no']} | yes rate {row['yes_rate']:.0%} (90% interval {row['low']:.0%}-{row['high']:.0%})"
+            )
+        return
     watched = frozenset(json.loads(watched_path.read_text())) if watched_path else frozenset()
 
     api_key = os.environ.get("TMDB_API_KEY")
@@ -153,6 +160,7 @@ def main() -> None:
     check.add_argument("--watched", type=Path, help="a JSON list of watched IMDb ids (the addon's engine-exclude.json)")
     check.add_argument("--sweep", action="store_true", help="also try each setting change around the defaults")
     check.add_argument("--test-set", action="store_true", help="score the fixed test set (holdout answers) instead of cross-validating")
+    check.add_argument("--picks", action="store_true", help="compare the \"yes\" rate of engine picks with random exploration picks")
 
     server = commands.add_parser("serve", help="run the live recommendation service on 127.0.0.1")
     server.add_argument("--port", type=int, default=7071)
@@ -191,4 +199,4 @@ def main() -> None:
     elif args.command == "serve":
         live.serve(DB_PATH, args.ratings, args.watched, args.port, functools.partial(print, flush=True))
     elif args.command == "evaluate":
-        run_evaluation(args.ratings, args.profile, args.watched, args.sweep, args.test_set)
+        run_evaluation(args.ratings, args.profile, args.watched, args.sweep, args.test_set, args.picks)

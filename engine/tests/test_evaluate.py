@@ -60,3 +60,27 @@ def test_bootstrap_interval_brackets_the_auc():
     low, high = evaluate.bootstrap_interval(positive, negative)
     assert low <= evaluate.auc(positive, negative) <= high
     assert evaluate.bootstrap_interval(positive, negative) == (low, high)  # Seeded, so repeatable.
+
+
+def test_wilson_interval():
+    low, high = evaluate.wilson_interval(5, 10)
+    assert low < 0.5 < high
+    assert evaluate.wilson_interval(0, 0) == (0.0, 1.0)
+    low, high = evaluate.wilson_interval(0, 20)
+    assert low == pytest.approx(0.0, abs=1e-9) and 0 < high < 0.2
+
+
+def test_picks_report_compares_engine_and_exploration():
+    judgements = {
+        "a": {"verdict": "want", "source": "engine"},
+        "b": {"verdict": "loved", "source": "engine"},
+        "c": {"notInterested": True, "source": "engine"},
+        "d": {"verdict": "maybe", "source": "engine"},
+        "e": {"verdict": "want", "source": "explore"},
+        "f": {"notInterested": True, "source": "explore"},
+        "g": {"verdict": "fine", "source": "explore"},
+        "h": {"verdict": "want"},  # No source: not a Feedback pick.
+    }
+    report = evaluate.picks_report(judgements)
+    assert report["engine"]["answers"] == 4 and report["engine"]["yes"] == 2 and report["engine"]["yes_rate"] == 0.5
+    assert report["explore"]["answers"] == 3 and report["explore"]["fine"] == 1

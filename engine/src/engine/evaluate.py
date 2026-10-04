@@ -320,3 +320,36 @@ def run_holdout(
         )
         results.append(result(label, cache.score(weights, params)))
     return results, positive.size, negative.size
+
+
+# Live A/B: Feedback picks record whether the engine chose them or they were
+# random exploration cards. A good engine gets a higher "yes" rate.
+PICK_SOURCES = ("engine", "explore")
+YES_VERDICTS = {"want", "loved"}
+NO_VERDICTS = {"disliked"}
+
+
+def wilson_interval(successes: int, total: int, z: float = 1.645) -> tuple[float, float]:
+    """90% Wilson score interval for a proportion."""
+    if not total:
+        return 0.0, 1.0
+    rate = successes / total
+    center = (rate + z * z / (2 * total)) / (1 + z * z / total)
+    margin = z * np.sqrt(rate * (1 - rate) / total + z * z / (4 * total * total)) / (1 + z * z / total)
+    return float(center - margin), float(center + margin)
+
+
+def picks_report(judgements: dict[str, dict]) -> dict[str, dict]:
+    """Answer counts and the "yes" rate (want or loved, over all answers) per pick source."""
+    report = {}
+    for source in PICK_SOURCES:
+        answers = [judgement for judgement in judgements.values() if judgement.get("source") == source]
+        counts = {
+            "yes": sum(1 for j in answers if j.get("verdict") in YES_VERDICTS),
+            "not sure": sum(1 for j in answers if j.get("verdict") == "maybe"),
+            "fine": sum(1 for j in answers if j.get("verdict") == "fine"),
+            "no": sum(1 for j in answers if j.get("notInterested") or j.get("verdict") in NO_VERDICTS),
+        }
+        low, high = wilson_interval(counts["yes"], len(answers))
+        report[source] = {"answers": len(answers), **counts, "yes_rate": counts["yes"] / len(answers) if answers else 0.0, "low": low, "high": high}
+    return report

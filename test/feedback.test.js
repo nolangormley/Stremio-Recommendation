@@ -63,6 +63,7 @@ test('picks mix engine titles with one exploration title in every few', async ()
 
 	assert.deepEqual(ids(result), ['ttm0', 'tts0', 'ttm1', `tte${TEST_SET_SIZE}`, 'tts1', 'ttm2', 'tts2', `tte${TEST_SET_SIZE + 1}`])
 	assert.equal(result.cards.filter((card) => card.id.startsWith('tte')).length, 8 / EXPLORE_EVERY)
+	assert.ok(result.cards.every((card) => card.source === (card.id.startsWith('tte') ? 'explore' : 'engine')))
 	assert.equal(result.progress, null)
 })
 

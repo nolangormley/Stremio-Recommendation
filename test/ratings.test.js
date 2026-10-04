@@ -101,3 +101,9 @@ test('parseJudgement accepts verdicts and the holdout flag', () => {
 test('parseJudgement accepts the "maybe" verdict for unseen titles', () => {
 	assert.deepEqual(ratings.parseJudgement({ verdict: 'maybe', holdout: true }), { judgement: { verdict: 'maybe', holdout: true } })
 })
+
+test('parseJudgement keeps the source of a Feedback pick', () => {
+	assert.deepEqual(ratings.parseJudgement({ verdict: 'want', source: 'explore' }), { judgement: { verdict: 'want', source: 'explore' } })
+	assert.deepEqual(ratings.parseJudgement({ notInterested: true, source: 'engine' }), { judgement: { notInterested: true, source: 'engine' } })
+	assert.match(ratings.parseJudgement({ verdict: 'want', source: 'tv' }).error, /source must be one of/)
+})
