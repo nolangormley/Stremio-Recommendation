@@ -38,6 +38,8 @@ def paths(tmp_path):
         con.executemany("INSERT INTO credits VALUES (?, ?, ?, NULL)", CREDITS)
         con.execute("CREATE TABLE people (person_id VARCHAR, name VARCHAR)")
         con.executemany("INSERT INTO people VALUES (?, ?)", [("director_a", "A"), ("director_b", "B")])
+        con.execute("CREATE TABLE title_vibes (title_id VARCHAR, tokens INTEGER, tags VARCHAR[])")
+        con.executemany("INSERT INTO title_vibes VALUES (?, 50, ?)", [("a2", ["tense"]), ("a3", ["tense", "grim"]), ("b2", ["joyful"])])
         graph.build(con)
     ratings = tmp_path / "ratings.json"
     ratings.write_text(json.dumps({"profiles": {
@@ -110,7 +112,7 @@ def test_parse_request_validates_input():
     request = live.parse_request({"members": ["alex"], "kind": "series", "genres": ["Comedy"], "yearMin": 2000,
                                   "session": {"a1": "up"}, "shown": ["b1"], "count": 4})
     assert request == live.Request(members=["alex"], kind="series", genres=["Comedy"], year_min=2000,
-                                   session={"a1": "up"}, shown=["b1"], screen=[], count=4)
+                                   vibes=[], session={"a1": "up"}, shown=["b1"], screen=[], count=4)
     assert live.parse_request({"members": ["alex"], "kind": "either"}).kind is None
     for bad in ({}, {"members": []}, {"members": ["alex"], "yearMin": "2000"}, {"members": ["alex"], "session": {"a1": "love"}}):
         with pytest.raises(ValueError):
@@ -151,3 +153,13 @@ def test_picks_are_diverse_and_avoid_the_cards_on_screen(engine):
     with_screen = ids(engine.recommend(live.Request(members=["alex"], kind="movie", count=1, screen=["a2"], shown=["a2"])))
     assert with_screen == ["b2"]
     assert live.parse_request({"members": ["alex"], "screen": ["a2", 3]}).screen == ["a2"]
+
+
+def test_vibe_filter_options_and_cards(engine):
+    options = engine.options()
+    assert options["vibes"] == ["tense", "grim", "joyful"]
+    tense = engine.recommend(live.Request(members=["alex"], vibes=["tense"], count=5))
+    assert set(ids(tense)) == {"a2", "a3"}
+    assert tense["picks"][0]["vibes"] == ["tense"] or tense["picks"][0]["vibes"] == ["tense", "grim"]
+    assert ids(engine.recommend(live.Request(members=["alex"], vibes=["joyful", "grim"], count=5))) == ["b2", "a3"] or set(ids(engine.recommend(live.Request(members=["alex"], vibes=["joyful", "grim"], count=5)))) == {"b2", "a3"}
+    assert live.parse_request({"members": ["alex"], "vibes": ["tense", 4]}).vibes == ["tense"]

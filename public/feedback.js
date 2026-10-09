@@ -90,6 +90,7 @@ function renderFeedback() {
 		el('div', { className: 'title', textContent: card.name }),
 		el('div', { className: 'sub', textContent: [card.year, card.type === 'series' ? 'Show' : 'Movie'].filter(Boolean).join(' · ') }),
 		el('p', { className: 'overview', textContent: card.overview }),
+		vibeChips(card),
 		media,
 		player,
 		el('div', { className: 'verdict-label', textContent: 'Seen it' }),

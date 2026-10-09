@@ -65,6 +65,13 @@ test('metasFor maps a profile catalog to Stremio metas', () => {
 	assert.equal(show.description, undefined)
 })
 
+test('metasFor puts the vibe in the description', () => {
+	const picks = { profiles: { sam: { movie: [{ id: 'tt7', name: 'Seven', year: 1995, score: 1, because: ['Seed'], vibes: ['tense', 'grim'] }], series: [] } } }
+	assert.equal(engine.metasFor('graph-movie-profile-sam', picks)[0].description, 'Because you liked Seed. Vibe: tense, grim.')
+	const bare = { profiles: { sam: { movie: [{ id: 'tt8', name: 'Eight', year: null, score: 1, because: [], vibes: ['warm'] }], series: [] } } }
+	assert.equal(engine.metasFor('graph-movie-profile-sam', bare)[0].description, 'Vibe: warm.')
+})
+
 test('metasFor serves the household and handles missing data', () => {
 	assert.deepEqual(engine.metasFor('graph-movie-household', PICKS).map((meta) => meta.id), ['tt3'])
 	assert.deepEqual(engine.metasFor('graph-movie-household', { profiles: PICKS.profiles }), [])

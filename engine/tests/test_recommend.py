@@ -131,7 +131,7 @@ def test_catalogs_describe_each_profile_and_the_household(title_graph_and_catalo
     assert set(output) == {"profiles", "household"}
     assert set(output["profiles"]) == {"alex", "sam"}
     show = output["profiles"]["alex"]["series"][0]
-    assert show == {"id": "s1", "name": "Show", "year": 2000, "score": show["score"], "because": ["Liked"]}
+    assert show == {"id": "s1", "name": "Show", "year": 2000, "score": show["score"], "because": ["Liked"], "vibes": []}
     assert all(item["id"] != "m2" for item in output["profiles"]["alex"]["movie"])
 
 
@@ -319,3 +319,11 @@ def test_mmr_order_starts_from_a_given_penalty():
     # Without a penalty, score order. With the first candidate already "on screen", it goes last.
     assert recommend.mmr_order(scores, similarity) == [0, 1, 2]
     assert recommend.mmr_order(scores, similarity, penalty=np.array([1.0, 0.0, 0.0])) == [1, 2, 0]
+
+
+def test_catalog_cards_carry_vibes(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    assert catalog.vibes == [[] for _ in title_graph.title_ids]  # No title_vibes table in the fixture.
+    tagged = replace(catalog, vibes=[["tense"] if title_id == "s1" else [] for title_id in title_graph.title_ids])
+    output = recommend.catalogs(title_graph, tagged, {"alex": ALEX})
+    assert output["profiles"]["alex"]["series"][0]["vibes"] == ["tense"]

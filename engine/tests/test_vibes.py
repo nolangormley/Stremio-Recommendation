@@ -1,0 +1,63 @@
+import duckdb
+import numpy as np
+import pytest
+
+from engine import vibes
+
+LEXICON = {
+    "dread": frozenset({"fear"}),
+    "terror": frozenset({"fear", "anger"}),
+    "grief": frozenset({"sadness"}),
+    "delight": frozenset({"joy"}),
+    "friend": frozenset({"trust"}),
+    "horrors": frozenset({"fear"}),
+}
+
+
+def test_tokenize_and_rates_with_a_plural_fallback():
+    rates, count = vibes.emotion_rates("Dread, terror and grief. Terrors!", LEXICON)
+    assert count == 5
+    # fear: dread, terror, terror(s) -> 3/5; anger: terror, terrors -> 2/5; sadness 1/5.
+    assert rates[vibes.EMOTIONS.index("fear")] == pytest.approx(3 / 5)
+    assert rates[vibes.EMOTIONS.index("anger")] == pytest.approx(2 / 5)
+    assert rates[vibes.EMOTIONS.index("sadness")] == pytest.approx(1 / 5)
+    assert vibes.emotion_rates("", LEXICON) == (pytest.approx(np.zeros(8)), 0)
+
+
+def test_reviews_count_less_than_the_overview():
+    own, _ = vibes.emotion_rates("dread dread", LEXICON)
+    rates, count = vibes.title_rates("dread dread", "", ["delight delight"], LEXICON)
+    assert count == 4
+    assert rates[vibes.EMOTIONS.index("fear")] == pytest.approx(1 / 1.5)
+    assert rates[vibes.EMOTIONS.index("joy")] == pytest.approx(0.5 / 1.5)
+    # Without an overview the reviews stand alone.
+    alone, _ = vibes.title_rates("", "", ["delight"], LEXICON)
+    assert alone[vibes.EMOTIONS.index("joy")] == 1.0
+
+
+def test_tags_take_the_top_emotions_above_the_threshold():
+    z = np.zeros(8)
+    z[vibes.EMOTIONS.index("fear")] = 2.0
+    z[vibes.EMOTIONS.index("sadness")] = 1.0
+    z[vibes.EMOTIONS.index("joy")] = 0.5
+    assert vibes.tags_for(z) == ["tense", "melancholy"]
+    assert vibes.tags_for(np.zeros(8)) == []
+
+
+def test_build_scores_titles_against_the_corpus(monkeypatch):
+    monkeypatch.setattr(vibes, "load_lexicon", lambda: LEXICON)
+    monkeypatch.setattr(vibes, "MIN_TOKENS", 3)
+    with duckdb.connect() as con:
+        con.execute("CREATE TABLE tmdb_text (title_id VARCHAR, overview VARCHAR, tagline VARCHAR, reviews VARCHAR[])")
+        con.executemany("INSERT INTO tmdb_text VALUES (?, ?, ?, ?)", [
+            ("scary", "dread terror horrors tonight", "", []),
+            ("happy", "delight with a friend today", "", []),
+            ("plain", "a quiet day in town", "", []),
+            ("short", "dread", "", []),
+        ])
+        tagged = vibes.build(con)
+        rows = dict(con.execute("SELECT title_id, tags FROM title_vibes").fetchall())
+    assert tagged == 2
+    assert "tense" in rows["scary"]
+    assert "joyful" in rows["happy"] or "warm" in rows["happy"]
+    assert rows["plain"] == [] and rows["short"] == []

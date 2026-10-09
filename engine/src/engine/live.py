@@ -40,6 +40,7 @@ class Request:
     year_min: int | None = None
     year_max: int | None = None
     max_runtime: int | None = None
+    vibes: list[str] | None = None  # Any of these mood words.
     session: dict[str, str] | None = None  # title id -> "up" | "neutral" | "down"
     shown: list[str] | None = None
     screen: list[str] | None = None  # The cards on screen now; new picks are kept different from them.
@@ -110,6 +111,9 @@ class LiveEngine:
             mask &= (catalog.years <= request.year_max) & (catalog.years > 0)
         if request.max_runtime is not None:
             mask &= (self.runtimes > 0) & (self.runtimes <= request.max_runtime)
+        if request.vibes:
+            wanted = set(request.vibes)
+            mask &= np.array([bool(wanted & set(tags)) for tags in catalog.vibes])
         return mask
 
     def recommend(self, request: Request) -> dict:
@@ -174,10 +178,15 @@ class LiveEngine:
             "score": round(float(scores[index]), 4),
             "because": [str(names[self.index_of[seed]]) for seed in recommend.explain(self.graph, reasons, index)],
             "becauseTonight": [str(names[seed]) for seed in dict.fromkeys(liked_in_session.get(index, []))][:2],
+            "vibes": self.catalog.vibes[index],
         }
 
     def options(self) -> dict:
-        return {"genres": self.genre_names}
+        counts: dict[str, int] = {}
+        for tags in self.catalog.vibes:
+            for tag in tags:
+                counts[tag] = counts.get(tag, 0) + 1
+        return {"genres": self.genre_names, "vibes": sorted(counts, key=lambda tag: -counts[tag])}
 
 
 def parse_request(body: dict) -> Request:
@@ -203,6 +212,7 @@ def parse_request(body: dict) -> Request:
         year_min=optional_int("yearMin"),
         year_max=optional_int("yearMax"),
         max_runtime=optional_int("maxRuntime"),
+        vibes=[vibe for vibe in body.get("vibes") or [] if isinstance(vibe, str)],
         session=session,
         shown=[title_id for title_id in body.get("shown") or [] if isinstance(title_id, str)],
         screen=[title_id for title_id in body.get("screen") or [] if isinstance(title_id, str)],

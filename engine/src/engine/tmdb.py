@@ -214,3 +214,46 @@ def fetch_recommendations(
             if fetched % 1000 == 0:
                 log(f"fetched {fetched:,} / {len(todo):,}")
     return fetched
+
+
+
+def fetch_text(
+    con: duckdb.DuckDBPyConnection, fetch: Fetch, workers: int = 8, log: Callable[[str], None] = lambda message: None
+) -> int:
+    """Cache each title's overview, tagline, and user reviews in tmdb_text, for the vibe tags.
+
+    One request per title (`append_to_response=reviews`). Titles that are
+    cached already are skipped. Returns the number of titles fetched.
+    """
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS tmdb_text (
+            title_id VARCHAR PRIMARY KEY, overview VARCHAR, tagline VARCHAR, reviews VARCHAR[]
+        )
+    """)
+    todo = con.execute("""
+        SELECT titles.title_id, titles.kind, tmdb_titles.tmdb_id
+        FROM titles JOIN tmdb_titles USING (title_id)
+        WHERE tmdb_titles.tmdb_id IS NOT NULL AND titles.title_id NOT IN (SELECT title_id FROM tmdb_text)
+        ORDER BY titles.num_votes DESC
+    """).fetchall()
+    log(f"{len(todo):,} titles to fetch")
+
+    def text(row: tuple[str, str, int]) -> tuple[str, str, str, list[str]] | None:
+        title_id, kind, tmdb_id = row
+        try:
+            details = fetch(f"/{TMDB_TYPES[kind]}/{tmdb_id}", {"append_to_response": "reviews"})
+        except (OSError, KeyError, ValueError):
+            return None
+        reviews = [review.get("content") or "" for review in (details.get("reviews") or {}).get("results") or []]
+        return title_id, details.get("overview") or "", details.get("tagline") or "", [review for review in reviews if review]
+
+    fetched = 0
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for result in pool.map(text, todo):
+            if result is None:
+                continue
+            con.execute("INSERT INTO tmdb_text VALUES (?, ?, ?, ?)", list(result))
+            fetched += 1
+            if fetched % 1000 == 0:
+                log(f"fetched {fetched:,} / {len(todo):,}")
+    return fetched

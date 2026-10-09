@@ -92,6 +92,7 @@ class Catalog:
     popularity: np.ndarray  # log(IMDb votes), scaled to 0-1
     era: np.ndarray  # See ERA_PRIOR.
     spinoff_prefix: np.ndarray  # The part of the name before ": ", or "".
+    vibes: list[list[str]]  # Mood words per title (see vibes.py); empty when untagged.
     collections: np.ndarray  # TMDB collection id, or -1
 
 
@@ -111,12 +112,15 @@ def load_catalog(con: duckdb.DuckDBPyConnection, graph: Graph) -> Catalog:
     has_tmdb = con.execute("SELECT count(*) FROM duckdb_tables() WHERE table_name = 'tmdb_titles'").fetchone()[0]
     collection = "coalesce(tmdb_titles.collection_id, -1)" if has_tmdb else "-1"
     join = "LEFT JOIN tmdb_titles USING (title_id)" if has_tmdb else ""
+    has_vibes = con.execute("SELECT count(*) FROM duckdb_tables() WHERE table_name = 'title_vibes'").fetchone()[0]
+    vibe_tags = "coalesce(title_vibes.tags, [])" if has_vibes else "[]::VARCHAR[]"
+    vibe_join = "LEFT JOIN title_vibes USING (title_id)" if has_vibes else ""
     rows = con.execute(f"""
         SELECT titles.kind, titles.name, coalesce(titles.start_year, 0) AS start_year,
             coalesce(titles.avg_rating, 0) AS avg_rating, coalesce(titles.num_votes, 0) AS num_votes,
             ln(1 + coalesce(titles.num_votes, 0)) AS popularity,
-            {collection} AS collection_id
-        FROM titles {join} ORDER BY titles.title_id
+            {collection} AS collection_id, {vibe_tags} AS vibes
+        FROM titles {join} {vibe_join} ORDER BY titles.title_id
     """).fetchnumpy()
     return Catalog(
         kinds=rows["kind"],
@@ -127,6 +131,7 @@ def load_catalog(con: duckdb.DuckDBPyConnection, graph: Graph) -> Catalog:
         popularity=rows["popularity"] / max(rows["popularity"].max(), 1e-12),
         era=np.where(rows["start_year"] > 0, np.clip((rows["start_year"] - ERA_START) / ERA_SPAN, 0, 1), 0.5),
         spinoff_prefix=np.array([str(name).split(": ", 1)[0] if ": " in str(name) else "" for name in rows["name"]]),
+        vibes=[list(tags) if tags is not None else [] for tags in rows["vibes"]],
         collections=rows["collection_id"],
     )
 
@@ -425,6 +430,7 @@ def catalogs(
             "kind": str(catalog.kinds[index]),
             "name": str(catalog.names[index]),
             "year": int(catalog.years[index]) or None,
+            "vibes": catalog.vibes[index],
         }
 
     def describe(results: dict[str, list[Recommendation]]) -> dict[str, list[dict]]:
@@ -436,6 +442,7 @@ def catalogs(
                     "year": int(catalog.years[index_of[item.title_id]]) or None,
                     "score": round(item.score, 4),
                     "because": [str(catalog.names[index_of[seed]]) for seed in item.because],
+                    "vibes": catalog.vibes[index_of[item.title_id]],
                 }
                 for item in items
             ]

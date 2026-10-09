@@ -143,3 +143,19 @@ def test_fetch_recommendations_maps_to_imdb_ids_and_falls_back_to_similar(con):
     ]
     # Cached titles are not fetched again.
     assert tmdb.fetch_recommendations(con, fake_fetch(responses), ["tt01", "tt02"], workers=1) == 0
+
+
+
+def test_fetch_text_stores_overview_tagline_and_reviews(con):
+    con.execute("CREATE TABLE tmdb_titles (title_id VARCHAR, tmdb_id INTEGER, collection_id INTEGER, collection_name VARCHAR)")
+    con.executemany("INSERT INTO tmdb_titles VALUES (?, ?, NULL, NULL)", [("tt01", 11), ("tt02", 22)])
+    responses = {
+        "/movie/11": {"overview": "A heist.", "tagline": "Trust no one.", "reviews": {"results": [{"content": "Tense!"}, {"content": ""}]}},
+        "/tv/22": {"overview": "", "reviews": {"results": []}},
+    }
+    assert tmdb.fetch_text(con, fake_fetch(responses), workers=1) == 2
+    assert con.execute("SELECT * FROM tmdb_text ORDER BY title_id").fetchall() == [
+        ("tt01", "A heist.", "Trust no one.", ["Tense!"]),
+        ("tt02", "", "", []),
+    ]
+    assert tmdb.fetch_text(con, fake_fetch(responses), workers=1) == 0

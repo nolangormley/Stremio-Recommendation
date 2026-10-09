@@ -32,6 +32,7 @@ const state = {
 	members: new Set(saved.members || []),
 	kind: saved.kind ?? null,
 	genres: new Set(saved.genres || []),
+	vibes: new Set(saved.vibes || []),
 	era: saved.era ?? 0,
 	runtime: saved.runtime ?? 0,
 	session: {},
@@ -45,9 +46,9 @@ function loadSaved() {
 }
 
 function save() {
-	const { members, kind, genres, era, runtime } = state
+	const { members, kind, genres, vibes, era, runtime } = state
 	try {
-		localStorage.setItem('live-filters', JSON.stringify({ members: [...members], kind, genres: [...genres], era, runtime }))
+		localStorage.setItem('live-filters', JSON.stringify({ members: [...members], kind, genres: [...genres], vibes: [...vibes], era, runtime }))
 	} catch {}
 }
 
@@ -101,9 +102,10 @@ function chips(containerId, options, isActive, onPick) {
 	})))
 }
 
-function renderQuestions(profiles = state.profiles, genres = state.genreNames) {
+function renderQuestions(profiles = state.profiles, genres = state.genreNames, vibes = state.vibeNames) {
 	state.profiles = profiles
 	state.genreNames = genres
+	state.vibeNames = vibes
 	chips('members', profiles.map((name) => ({ label: name, value: name })), (option) => state.members.has(option.value), (option) => {
 		if (state.members.has(option.value)) state.members.delete(option.value)
 		else state.members.add(option.value)
@@ -113,6 +115,11 @@ function renderQuestions(profiles = state.profiles, genres = state.genreNames) {
 	chips('genres', ordered.map((name) => ({ label: name, value: name })), (option) => state.genres.has(option.value), (option) => {
 		if (state.genres.has(option.value)) state.genres.delete(option.value)
 		else state.genres.add(option.value)
+	})
+	document.getElementById('vibeQuestion').hidden = !vibes.length
+	chips('vibes', vibes.map((name) => ({ label: name, value: name })), (option) => state.vibes.has(option.value), (option) => {
+		if (state.vibes.has(option.value)) state.vibes.delete(option.value)
+		else state.vibes.add(option.value)
 	})
 	chips('era', ERAS, (_, index) => index === state.era, (_, index) => { state.era = index })
 	chips('runtime', RUNTIMES, (_, index) => index === state.runtime, (_, index) => { state.runtime = index })
@@ -128,6 +135,7 @@ function requestBody(count) {
 		members: [...state.members],
 		kind: state.kind,
 		genres: [...state.genres],
+		vibes: [...state.vibes],
 		yearMin: era.min ?? null,
 		yearMax: era.max ?? null,
 		maxRuntime: state.kind === 'series' ? null : RUNTIMES[state.runtime].value,
@@ -176,6 +184,7 @@ function pickCard(pick, slot) {
 			el('div', { className: 'name', textContent: pick.name }),
 			el('div', { className: 'meta', textContent: meta.filter(Boolean).join(' · ') }),
 			el('p', { className: 'overview', textContent: pick.overview }),
+			vibeChips(pick),
 			el('div', { className: 'why', textContent: describeWhy(pick) }),
 			media,
 			el('div', { className: 'row' }, [
@@ -242,10 +251,11 @@ document.getElementById('editFilters').onclick = () => {
 }
 
 withRetry(() => api('/api/live/options'))
-	.then(({ profiles, genres }) => {
+	.then(({ profiles, genres, vibes = [] }) => {
 		for (const member of state.members) if (!profiles.includes(member)) state.members.delete(member)
 		if (!state.members.size && profiles.length === 1) state.members.add(profiles[0])
-		renderQuestions(profiles, genres)
+		for (const vibe of state.vibes) if (!vibes.includes(vibe)) state.vibes.delete(vibe)
+		renderQuestions(profiles, genres, vibes)
 		setStatus('')
 	})
 	.catch((err) => setStatus(`Could not load options: ${err.message}`, { error: true }))

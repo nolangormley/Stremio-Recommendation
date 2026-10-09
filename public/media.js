@@ -12,8 +12,16 @@ document.head.append(Object.assign(document.createElement('style'), {
 		.trailer { width: 100%; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: #000; }
 		.trailer iframe { width: 100%; height: 100%; border: 0; }
 		.trailer[hidden] { display: none; }
+		.vibes { display: flex; flex-wrap: wrap; gap: 6px; }
+		.vibes:empty { display: none; }
+		.vibe { font-size: 12px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; }
 	`
 }))
+
+// Mood words for a card, as small chips; nothing when the title has none.
+function vibeChips(card) {
+	return el('div', { className: 'vibes' }, (card.vibes || []).map((vibe) => el('span', { className: 'vibe', textContent: vibe })))
+}
 
 // Returns [controls, player]. The player is empty and hidden until the first open.
 function mediaControls(card) {

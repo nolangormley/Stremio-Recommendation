@@ -7,7 +7,7 @@ from pathlib import Path
 
 import duckdb
 
-from engine import evaluate, fit, graph, imdb, live, movielens, recommend, tmdb
+from engine import evaluate, fit, graph, imdb, live, movielens, recommend, tmdb, vibes
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 RAW_DIR = DATA_DIR / "raw"
@@ -183,6 +183,11 @@ def main() -> None:
     recs = commands.add_parser("tmdb-recs", help="cache TMDB's recommendations for every title (needs TMDB_API_KEY)")
     recs.add_argument("--workers", type=int, default=8)
 
+    text = commands.add_parser("tmdb-text", help="cache overviews, taglines and reviews for every title (needs TMDB_API_KEY)")
+    text.add_argument("--workers", type=int, default=8)
+
+    commands.add_parser("vibes", help="tag every title with one or two mood words from its TMDB text")
+
     commands.add_parser("graph", help="build the weighted title-feature graph")
 
     similar = commands.add_parser("similar", help="show the titles nearest to one title")
@@ -251,6 +256,16 @@ def main() -> None:
         with duckdb.connect(DB_PATH) as con:
             count = tmdb.fetch_recommendations(con, tmdb.make_fetch(api_key), None, args.workers, functools.partial(print, flush=True))
         print(f"fetched recommendations for {count:,} titles")
+    elif args.command == "tmdb-text":
+        api_key = os.environ.get("TMDB_API_KEY")
+        if not api_key:
+            raise SystemExit("set TMDB_API_KEY, for example: uv run --env-file ../.env engine tmdb-text")
+        with duckdb.connect(DB_PATH) as con:
+            count = tmdb.fetch_text(con, tmdb.make_fetch(api_key), args.workers, functools.partial(print, flush=True))
+        print(f"fetched text for {count:,} titles")
+    elif args.command == "vibes":
+        with duckdb.connect(DB_PATH) as con:
+            print(f"tagged {vibes.build(con):,} titles")
     elif args.command == "graph":
         with duckdb.connect(DB_PATH) as con:
             print(f"graph_edges: {graph.build(con):,} rows")
