@@ -104,7 +104,8 @@ Each chunk is sized for about one evening.
 ## 9. Live page
 - [x] `/live`: who is watching, movie or show, genre, era, and runtime; then 3 picks with 👍 😐 👎 that retune at once (4-17 ms per request after the first).
 - [x] Thumbs persist for one person (👍 = want, 👎 = pass at -0.25, "not tonight"); household sessions persist nothing.
-- [ ] Vibe: summarize each title's mood in a word or two by non-LLM sentiment analysis (an emotion lexicon such as NRC, or VADER) over TMDB overviews and user reviews. Use it as a filter on /live.
+- [x] Vibe (2026-10-09): `engine tmdb-text` + `engine vibes` tag each title with one or two mood words from the NRC emotion lexicon over its overview, tagline and reviews, z-scored against the corpus. Chips on cards, "Vibe:" in Stremio descriptions, and a filter on /live.
+- [ ] Try the eight emotion rates as similarity features (fit their weight); try a vibe-aware "because" line.
 - [ ] Session reactions (+-0.6 at the nearest neighbor) and the pass weight are guesses; tune them once there is usage data.
 
 ## 10. Learning the weights (2026-10-09)
