@@ -106,7 +106,7 @@ Each chunk is sized for about one evening.
 - [x] Thumbs persist for one person (👍 = want, 👎 = pass at -0.25, "not tonight"); household sessions persist nothing.
 - [x] Vibe (2026-10-09): `engine tmdb-text` + `engine vibes` tag each title with one or two mood words from the NRC emotion lexicon over its overview, tagline and reviews, z-scored against the corpus. Chips on cards, "Vibe:" in Stremio descriptions, and a filter on /live.
 - Vibe quality (61k titles, 51% tagged): tense/dark/melancholy track plot words well (war, murder, prison, lost, accident); "twisty" is the noisiest. Reviews weigh 0.25 (their language is about the viewing, not the plot), z-scores scale with text length, and synopses under 20 tokens get no tag (one rare word would decide). Known misses: Schindler's List "feel-good" (save, lives), Hush "melancholy" (deaf). A word-count method on synopses tops out around here; TMDB's own mood keywords (2.8k titles) could override it.
-- [ ] Use TMDB mood keywords (suspenseful, intense, melancholy, amused...) as curated tags where present, lexicon elsewhere.
+- [x] TMDB mood keywords (suspenseful, intense, melancholy, amused...) override the lexicon where present (2.8k titles): Get Out is now tense, Sicario dark and tense. 53% of titles tagged.
 - [ ] Try the eight emotion rates as similarity features (fit their weight); try a vibe-aware "because" line.
 - [ ] Session reactions (+-0.6 at the nearest neighbor) and the pass weight are guesses; tune them once there is usage data.
 

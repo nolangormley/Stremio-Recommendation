@@ -85,3 +85,25 @@ def test_longer_texts_get_larger_z_scores_up_to_the_cap():
     z = vibes.z_scored(rates, tokens, np.full(8, 0.1), np.full(8, 0.1), median_tokens=100.0)
     assert z[0, 0] == pytest.approx(0.5) and z[1, 0] == pytest.approx(1.0)
     assert z[2, 0] == pytest.approx(np.sqrt(vibes.Z_TOKEN_CAP / 100))
+
+
+def test_tmdb_mood_keywords_override_the_lexicon(monkeypatch):
+    monkeypatch.setattr(vibes, "load_lexicon", lambda: LEXICON)
+    monkeypatch.setattr(vibes, "MIN_TOKENS", 3)
+    with duckdb.connect() as con:
+        con.execute("CREATE TABLE tmdb_text (title_id VARCHAR, overview VARCHAR, tagline VARCHAR, reviews VARCHAR[])")
+        con.executemany("INSERT INTO tmdb_text VALUES (?, ?, ?, ?)", [
+            ("scary", "dread terror horrors tonight", "", []),
+            ("happy", "delight with a friend today", "", []),
+            ("plain", "a quiet day in town", "", []),
+        ])
+        con.execute("CREATE TABLE tmdb_keywords (title_id VARCHAR, keyword_id INTEGER, keyword VARCHAR)")
+        con.executemany("INSERT INTO tmdb_keywords VALUES (?, 1, ?)", [
+            ("scary", "amused"), ("scary", "cheerful"), ("scary", "suspenseful"), ("plain", "heist"), ("untexted", "melancholy"),
+        ])
+        vibes.build(con)
+        rows = dict(con.execute("SELECT title_id, tags FROM title_vibes").fetchall())
+    assert rows["scary"] == ["feel-good", "tense"]  # Curated keywords win, most frequent first.
+    assert rows["happy"] == ["feel-good"]  # No mood keyword: the lexicon decides.
+    assert rows["plain"] == []  # "heist" is not a mood keyword.
+    assert rows["untexted"] == ["melancholy"]  # Keywords tag a title even without text.

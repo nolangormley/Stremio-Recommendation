@@ -29,6 +29,15 @@ TAGS = {
     "feel-good": ("joy",),
     "twisty": ("surprise",),
 }
+# TMDB's mood keywords are set by people, so where a title has any they
+# replace the lexicon's tags.
+MOOD_KEYWORDS = {
+    "tense": ("suspenseful", "intense", "tense", "frightened", "anxious", "horrified"),
+    "melancholy": ("melancholy", "depressing", "somber", "sad", "sentimental"),
+    "dark": ("dark", "harsh", "disgusted", "hostile", "cynicism", "brutality"),
+    "feel-good": ("amused", "cheerful", "joyful", "lighthearted", "playful", "comforting", "wholesome", "whimsical"),
+    "twisty": ("mysterious", "shocking"),
+}
 # Reviews are longer than overviews and speak about the viewer, so they count little.
 REVIEW_WEIGHT = 0.25
 MAX_REVIEWS = 3
@@ -115,8 +124,21 @@ def inverse_document_frequency(documents: list[str]) -> dict[str, float]:
     return {token: float(np.log(count / df)) for token, df in frequency.items()}
 
 
+def keyword_tags(con: duckdb.DuckDBPyConnection) -> dict[str, list[str]]:
+    """Tags per title from TMDB's mood keywords (see MOOD_KEYWORDS), most frequent tag first."""
+    if not con.execute("SELECT count(*) FROM duckdb_tables() WHERE table_name = 'tmdb_keywords'").fetchone()[0]:
+        return {}
+    tag_of = {keyword: tag for tag, keywords in MOOD_KEYWORDS.items() for keyword in keywords}
+    tags: dict[str, Counter[str]] = {}
+    for title_id, keyword in con.execute("SELECT title_id, keyword FROM tmdb_keywords WHERE list_contains($k, keyword)", {"k": list(tag_of)}).fetchall():
+        tags.setdefault(title_id, Counter())[tag_of[keyword]] += 1
+    return {title_id: [tag for tag, _ in counts.most_common(MAX_TAGS)] for title_id, counts in tags.items()}
+
+
 def build(con: duckdb.DuckDBPyConnection) -> int:
-    """Write title_vibes from tmdb_text. Returns the number of titles with at least one tag."""
+    """Write title_vibes from tmdb_text, with TMDB mood keywords overriding where present.
+
+    Returns the number of titles with at least one tag."""
     lexicon = load_lexicon()
     rows = con.execute("SELECT title_id, overview, tagline, reviews FROM tmdb_text").fetchall()
     idf = inverse_document_frequency([f"{overview or ''} {tagline or ''} {review_text(list(reviews or []))}" for _, overview, tagline, reviews in rows])
@@ -135,10 +157,14 @@ def build(con: duckdb.DuckDBPyConnection) -> int:
     spread[spread == 0] = 1
     z_scores = z_scored(rates, tokens, mean, spread, float(np.median(tokens[enough])) if enough.any() else 1.0)
 
+    curated = keyword_tags(con)
     records = [
-        (title_id, int(count), *rate.tolist(), tags_for(z) if count >= MIN_TOKENS else [])
+        (title_id, int(count), *rate.tolist(), curated.get(title_id) or (tags_for(z) if count >= MIN_TOKENS else []))
         for title_id, count, rate, z in zip(title_ids, tokens, rates, z_scores)
     ]
+    for title_id, tags in curated.items():
+        if title_id not in set(title_ids):
+            records.append((title_id, 0, *[0.0] * len(EMOTIONS), tags))
     columns = ", ".join(f"{emotion} DOUBLE" for emotion in EMOTIONS)
     con.execute(f"CREATE OR REPLACE TABLE title_vibes (title_id VARCHAR, tokens INTEGER, {columns}, tags VARCHAR[])")
     con.executemany(f"INSERT INTO title_vibes VALUES (?, ?, {', '.join('?' * len(EMOTIONS))}, ?)", records)
