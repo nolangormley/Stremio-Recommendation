@@ -111,7 +111,9 @@ Each chunk is sized for about one evening.
 - [x] Person features split by role (`director:nm...`), so that role weights can be learned. Same accuracy as before (0.834 vs. 0.837).
 - [x] `engine fit`: pairwise-logistic fit of per-type multipliers, co-rating weight, and popularity prior, with nested CV. Within a kind the fit is flat (the ranking there is already ~0.87); it helps across kinds and on the test set. Adopted: director 3.5x, writer 3.2x, keyword 3.0x, actor 1.8x, crew ~1x, co-ratings 0.18, popularity 2.36.
 - [x] Completion signal from the Stremio history: finished movie / engaged show = +0.5, abandoned = -0.75, misclicks ignored. AUC 0.828 -> 0.834; small because most watched titles are already rated.
-- [x] Rows interleave by top reason, two per group per round.
+- [x] Rows re-ranked for diversity (maximal marginal relevance). Interleaving by top reason was not enough: three Flanagan films each cited a different Flanagan show.
+- [x] Era prior (0 before 1985, 1 from 2000): the first change that improves ranking within a kind. Sweep alone: AUC 0.849 -> 0.860, movies 0.866 -> 0.877, series 0.874 -> 0.890, liked-vs-let-down 0.756 -> 0.770.
+- [x] Spin-offs named "<judged title>: ..." are scored at 0.5x like known franchises (Breaking Bad: Original Minisodes). A runtime floor was rejected: it would drop Over the Garden Wall and The Eric Andre Show.
 - [ ] TMDB's own recommendations as a similarity signal (`tmdb_recs`, weight 0 until fitted). Fetch running; fit the weight once merged. This is the first behavioral signal that covers TV.
 - [ ] Per-kind eval shows series at 0.87, same as movies, so the "shows are weak" belief was wrong for ranking; the weak part is coverage of spin-offs, not accuracy.
 
