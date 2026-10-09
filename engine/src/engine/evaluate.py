@@ -23,7 +23,7 @@ from engine.graph import CORATING_WEIGHT, Graph
 LIKED = 0.5  # In SDs above the profile mean.
 DISLIKED = -0.5
 RECALL_DEPTH = 100
-MAX_NEIGHBORS = 200
+MAX_NEIGHBORS = 400
 # The addon's weightForRating() for its TMDB catalog.
 TMDB_RATING_WEIGHTS = ((3, 0.0), (5, 0.5), (7, 1.0), (9, 1.75), (10, 2.5))
 

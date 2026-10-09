@@ -38,7 +38,8 @@ POPULARITY_PRIOR = 2.363
 ERA_PRIOR = 2.0
 ERA_START = 1985
 ERA_SPAN = 15
-NEIGHBORS_PER_SEED = 100
+# Swept on 2026-10-09: monotone gains to 300, flat beyond.
+NEIGHBORS_PER_SEED = 300
 MIN_AVG_RATING = 6.0
 # Score multiplier for a title in a franchise (TMDB collection) that the profile
 # already judged, or a spin-off named "<judged title>: ...". The profile knows

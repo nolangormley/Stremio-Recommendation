@@ -120,7 +120,8 @@ Each chunk is sized for about one evening.
 - [x] Per-kind eval shows series at 0.87, same as movies, so the "shows are weak" belief was wrong for ranking; the weak part was spin-offs, now penalized.
 - [x] "Want" seeds weigh 1.0 (swept: monotone gains up to 1.5, kept below "loved"). The live page's picks use MMR too, and a replacement card is kept different from the cards on screen.
 - [x] Two-hop propagation (the personalized PageRank challenger): rejected. At alpha 0.25 it trades liked-vs-let-down (0.775 -> 0.766) and series (0.900 -> 0.883) for recall (0.340 -> 0.369); at alpha 1.0 series falls to 0.79. It smooths toward hubs.
-- Production config at the end of the session, same data and folds as its start: AUC 0.834 -> 0.873, movies 0.867 -> 0.887, series 0.867 -> 0.900, liked-vs-let-down 0.765 -> 0.775, recall@100 0.298 -> 0.340. Test set 0.59 -> 0.68 (popularity 0.73, within noise).
+- [x] Neighbors per seed 100 -> 300 (swept under the new weights: AUC 0.870 -> 0.878, liked-vs-let-down 0.773 -> 0.783, series 0.895 -> 0.904; flat beyond 300). "Not interested" -0.75 and shrinkage 2.0 re-confirmed.
+- Production config at the end of the session, same data and folds as its start: AUC 0.834 -> 0.878, movies 0.867 -> 0.891, series 0.867 -> 0.904, liked-vs-let-down 0.765 -> 0.783, recall@100 0.298 -> 0.312. Test set 0.59 -> 0.68 (popularity 0.73, within noise).
 
 ## Notes
 - `recommend.js` currently reads `ratings.householdRatings()`, the mean rating across profiles.
