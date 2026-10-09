@@ -117,7 +117,10 @@ Each chunk is sized for about one evening.
 - [x] TMDB's own recommendations as a similarity signal: 1.09M links over 61k titles (12.5k series), the first behavioral signal that covers TV. Weight 0.1 (swept with neighbors recomputed): AUC 0.860 -> 0.867, series 0.890 -> 0.894, recall 0.324 -> 0.330; heavier weights cost recall.
 - [x] Adopted after an end-to-end comparison: era 2.0 and TMDB 0.1 on top of the fitted type weights (the "conservative" set). The fully fitted set (popularity 3.2, TMDB 0.22) scored the same within noise but lost recall and liked-vs-let-down.
 - Session result, same data and folds: AUC 0.834 -> 0.867, movies 0.867 -> 0.880, series 0.867 -> 0.894, recall 0.298 -> 0.330.
-- [ ] Per-kind eval shows series at 0.87, same as movies, so the "shows are weak" belief was wrong for ranking; the weak part is coverage of spin-offs, not accuracy.
+- [x] Per-kind eval shows series at 0.87, same as movies, so the "shows are weak" belief was wrong for ranking; the weak part was spin-offs, now penalized.
+- [x] "Want" seeds weigh 1.0 (swept: monotone gains up to 1.5, kept below "loved"). The live page's picks use MMR too, and a replacement card is kept different from the cards on screen.
+- [x] Two-hop propagation (the personalized PageRank challenger): rejected. At alpha 0.25 it trades liked-vs-let-down (0.775 -> 0.766) and series (0.900 -> 0.883) for recall (0.340 -> 0.369); at alpha 1.0 series falls to 0.79. It smooths toward hubs.
+- Production config at the end of the session, same data and folds as its start: AUC 0.834 -> 0.873, movies 0.867 -> 0.887, series 0.867 -> 0.900, liked-vs-let-down 0.765 -> 0.775, recall@100 0.298 -> 0.340. Test set 0.59 -> 0.68 (popularity 0.73, within noise).
 
 ## Notes
 - `recommend.js` currently reads `ratings.householdRatings()`, the mean rating across profiles.
