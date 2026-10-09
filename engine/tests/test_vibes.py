@@ -40,8 +40,22 @@ def test_tags_take_the_top_emotions_above_the_threshold():
     z[vibes.EMOTIONS.index("fear")] = 2.0
     z[vibes.EMOTIONS.index("sadness")] = 1.0
     z[vibes.EMOTIONS.index("joy")] = 0.5
+    z[vibes.EMOTIONS.index("trust")] = 5.0  # Not a tag.
     assert vibes.tags_for(z) == ["tense", "melancholy"]
     assert vibes.tags_for(np.zeros(8)) == []
+    dark = np.zeros(8)
+    dark[vibes.EMOTIONS.index("anger")] = 2.0
+    dark[vibes.EMOTIONS.index("disgust")] = 1.0
+    assert vibes.tags_for(dark) == ["dark"]  # Mean 1.5 for "dark"; anger alone is not a tag.
+
+
+def test_idf_weighting_discounts_common_words():
+    idf = vibes.inverse_document_frequency(["dread dread", "dread grief", "grief delight"])
+    assert idf["dread"] == pytest.approx(np.log(3 / 2)) and idf["delight"] == pytest.approx(np.log(3))
+    plain, _ = vibes.emotion_rates("dread delight", LEXICON)
+    weighted, _ = vibes.emotion_rates("dread delight", LEXICON, idf)
+    assert plain[vibes.EMOTIONS.index("fear")] == plain[vibes.EMOTIONS.index("joy")]
+    assert weighted[vibes.EMOTIONS.index("joy")] > weighted[vibes.EMOTIONS.index("fear")]
 
 
 def test_build_scores_titles_against_the_corpus(monkeypatch):
@@ -59,5 +73,5 @@ def test_build_scores_titles_against_the_corpus(monkeypatch):
         rows = dict(con.execute("SELECT title_id, tags FROM title_vibes").fetchall())
     assert tagged == 2
     assert "tense" in rows["scary"]
-    assert "joyful" in rows["happy"] or "warm" in rows["happy"]
+    assert rows["happy"] == ["feel-good"]
     assert rows["plain"] == [] and rows["short"] == []
