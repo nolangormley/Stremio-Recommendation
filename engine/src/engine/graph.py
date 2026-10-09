@@ -50,7 +50,8 @@ TYPE_WEIGHTS: dict[str, float] = {
 CORATING_WEIGHT = 0.177
 # Weight of a TMDB recommendation link (1 where TMDB recommends one title from
 # the other). TMDB's own collaborative signal, and the only one that covers TV.
-TMDB_RECS_WEIGHT = 0.0
+# Swept on 2026-10-09: 0.1 lifts every metric; heavier weights cost recall.
+TMDB_RECS_WEIGHT = 0.1
 # Feature similarity is multiplied by shared / (shared + this). One shared
 # person between two sparsely credited titles is weak evidence.
 SHARED_SHRINKAGE = 2.0

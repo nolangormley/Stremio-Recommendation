@@ -31,7 +31,7 @@ def test_folds_hide_each_labeled_title_once_per_repeat(title_graph_and_catalog):
 
 def test_eval_scoring_matches_production_scoring(title_graph_and_catalog):
     title_graph, catalog = title_graph_and_catalog
-    params = evaluate.Params(popularity=0.0)
+    params = evaluate.Params(popularity=0.0, era=0.0)
     cache = evaluate.NeighborCache(title_graph, sorted(ALEX), catalog)
     weights = recommend.seed_weights(ALEX)
 

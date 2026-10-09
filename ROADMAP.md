@@ -114,7 +114,9 @@ Each chunk is sized for about one evening.
 - [x] Rows re-ranked for diversity (maximal marginal relevance). Interleaving by top reason was not enough: three Flanagan films each cited a different Flanagan show.
 - [x] Era prior (0 before 1985, 1 from 2000): the first change that improves ranking within a kind. Sweep alone: AUC 0.849 -> 0.860, movies 0.866 -> 0.877, series 0.874 -> 0.890, liked-vs-let-down 0.756 -> 0.770.
 - [x] Spin-offs named "<judged title>: ..." are scored at 0.5x like known franchises (Breaking Bad: Original Minisodes). A runtime floor was rejected: it would drop Over the Garden Wall and The Eric Andre Show.
-- [ ] TMDB's own recommendations as a similarity signal (`tmdb_recs`, weight 0 until fitted). Fetch running; fit the weight once merged. This is the first behavioral signal that covers TV.
+- [x] TMDB's own recommendations as a similarity signal: 1.09M links over 61k titles (12.5k series), the first behavioral signal that covers TV. Weight 0.1 (swept with neighbors recomputed): AUC 0.860 -> 0.867, series 0.890 -> 0.894, recall 0.324 -> 0.330; heavier weights cost recall.
+- [x] Adopted after an end-to-end comparison: era 2.0 and TMDB 0.1 on top of the fitted type weights (the "conservative" set). The fully fitted set (popularity 3.2, TMDB 0.22) scored the same within noise but lost recall and liked-vs-let-down.
+- Session result, same data and folds: AUC 0.834 -> 0.867, movies 0.867 -> 0.880, series 0.867 -> 0.894, recall 0.298 -> 0.330.
 - [ ] Per-kind eval shows series at 0.87, same as movies, so the "shows are weak" belief was wrong for ranking; the weak part is coverage of spin-offs, not accuracy.
 
 ## Notes

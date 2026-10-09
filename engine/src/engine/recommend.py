@@ -33,8 +33,9 @@ from engine.graph import CORATING_WEIGHT, Graph, blended_similarity
 NOT_INTERESTED_WEIGHT = -0.75
 POPULARITY_PRIOR = 2.363
 # ERA_PRIOR is added times each title's era (0 for releases up to ERA_START,
-# rising to 1 by ERA_START + ERA_SPAN, 0.5 when the year is unknown). Fitted by `engine fit`.
-ERA_PRIOR = 0.0
+# rising to 1 by ERA_START + ERA_SPAN, 0.5 when the year is unknown). Swept and
+# fitted on 2026-10-09; the first prior that improved ranking within a kind.
+ERA_PRIOR = 2.0
 ERA_START = 1985
 ERA_SPAN = 15
 NEIGHBORS_PER_SEED = 100
