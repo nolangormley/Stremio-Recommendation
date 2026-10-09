@@ -28,9 +28,29 @@ ACTOR_BILLING_WEIGHTS = ((2, 0.8), (4, 0.6))
 GENRE_WEIGHT = 0.3
 # TMDB keywords ("neo-noir", "unreliable narrator") describe tone better than credits do.
 KEYWORD_WEIGHT = 0.5
-# Share of the similarity that comes from MovieLens co-ratings; the rest comes from shared features.
-# Tuned with `engine evaluate` on 2026-10-03.
-CORATING_MIX = 0.25
+# Multiplier per feature type on top of the build-time weights, applied when the
+# graph loads. 1.0 everywhere reproduces the build-time weights. Fitted by
+# `engine fit` on ngormley's judgements, 2026-10-09: who directed and wrote a
+# title, and what it is about, matter about three times more than its cast.
+TYPE_WEIGHTS: dict[str, float] = {
+    "actor": 1.805,
+    "cinematographer": 1.033,
+    "composer": 1.109,
+    "director": 3.463,
+    "editor": 0.959,
+    "genre": 1.231,
+    "keyword": 3.045,
+    "producer": 0.979,
+    "production_designer": 0.968,
+    "self": 1.337,
+    "writer": 3.167,
+}
+# Weight of the (scaled) MovieLens co-rating similarity, added to the feature
+# similarity where both titles have co-rating data. Fitted by `engine fit`.
+CORATING_WEIGHT = 0.177
+# Weight of a TMDB recommendation link (1 where TMDB recommends one title from
+# the other). TMDB's own collaborative signal, and the only one that covers TV.
+TMDB_RECS_WEIGHT = 0.0
 # Feature similarity is multiplied by shared / (shared + this). One shared
 # person between two sparsely credited titles is weak evidence.
 SHARED_SHRINKAGE = 2.0
@@ -49,8 +69,18 @@ class Graph:
     # Title x title, symmetric. Empty when there are no co-rating edges.
     corating: sparse.csr_matrix
     co_raters: sparse.csr_matrix
+    # Title x title, symmetric, 1 where TMDB recommends one from the other.
+    tmdb_recs: sparse.csr_matrix
     # Multiplies co-rating similarity onto the scale of feature similarity.
     corating_scale: float = 1.0
+    # The feature matrix with each column multiplied by its type weight. Used
+    # for similarity; `matrix` stays unweighted for learning the weights.
+    matrix_weighted: sparse.csr_matrix | None = None
+
+    @property
+    def feature_types(self) -> np.ndarray:
+        """The type of each feature column: a role, "genre", or "keyword"."""
+        return np.array([feature_id.split(":", 1)[0] for feature_id in self.feature_ids])
 
     @property
     def presence(self) -> sparse.csr_matrix:
@@ -88,8 +118,12 @@ def _actor_weight_sql() -> str:
     return f"CASE {cases} ELSE {ROLE_WEIGHTS['actor']} END"
 
 
-def build(con: duckdb.DuckDBPyConnection) -> int:
+def build(con: duckdb.DuckDBPyConnection, role_features: bool = True) -> int:
     """Write the weighted edges to the graph_edges table. Returns the edge count.
+
+    With `role_features` (the default), a person is one feature per role.
+    Without it, a person is one feature with their strongest role's weight
+    (the earlier scheme, kept for comparison).
 
     The weight of an edge is the role weight multiplied by the IDF of the
     feature. Thus prolific people and broad genres link titles less strongly.
@@ -102,11 +136,13 @@ def build(con: duckdb.DuckDBPyConnection) -> int:
         FROM tmdb_keywords SEMI JOIN titles USING (title_id)
     """ if _has_table(con, "tmdb_keywords") else ""
 
+    # A person is one feature per role ("director:nm..."), so that a shared
+    # director and a shared producer are different signals with different weights.
     con.execute(f"""
         CREATE OR REPLACE TABLE graph_edges AS
         WITH role_weights(role, weight) AS (VALUES {_values(ROLE_WEIGHTS)}),
         person_edges AS (
-            SELECT credits.title_id, 'person:' || credits.person_id AS feature_id,
+            SELECT credits.title_id, {"credits.role" if role_features else "'person'"} || ':' || credits.person_id AS feature_id,
                 max(CASE WHEN credits.role = 'actor' THEN {_actor_weight_sql()} ELSE role_weights.weight END) AS weight
             FROM credits JOIN role_weights USING (role)
             GROUP BY ALL
@@ -128,7 +164,9 @@ def build(con: duckdb.DuckDBPyConnection) -> int:
     return con.execute("SELECT count(*) FROM graph_edges").fetchone()[0]
 
 
-def load(con: duckdb.DuckDBPyConnection) -> Graph:
+def load(con: duckdb.DuckDBPyConnection, type_weights: dict[str, float] | None = None) -> Graph:
+    if type_weights is None:
+        type_weights = TYPE_WEIGHTS
     title_ids = np.array([row[0] for row in con.execute("SELECT title_id FROM titles ORDER BY title_id").fetchall()])
     edges = con.execute("SELECT title_id, feature_id, weight FROM graph_edges").fetchnumpy()
 
@@ -142,9 +180,13 @@ def load(con: duckdb.DuckDBPyConnection) -> Graph:
     norms[norms == 0] = 1
     matrix = sparse.diags(1 / norms) @ matrix
 
+    # The join key is computed from one side only, so that DuckDB can hash it.
     labels = dict(con.execute("""
-        SELECT 'person:' || person_id, name FROM people
-        WHERE 'person:' || person_id IN (SELECT DISTINCT feature_id FROM graph_edges)
+        WITH person_features AS (
+            SELECT DISTINCT feature_id, split_part(feature_id, ':', 2) AS person_id FROM graph_edges
+            WHERE feature_id NOT LIKE 'genre:%' AND feature_id NOT LIKE 'keyword:%'
+        )
+        SELECT person_features.feature_id, people.name FROM person_features JOIN people USING (person_id)
         UNION ALL
         SELECT DISTINCT feature_id, replace(feature_id, 'genre:', '') FROM graph_edges WHERE feature_id LIKE 'genre:%'
     """).fetchall())
@@ -160,8 +202,16 @@ def load(con: duckdb.DuckDBPyConnection) -> Graph:
         feature_labels=labels,
         corating=corating,
         co_raters=co_raters,
+        tmdb_recs=_load_tmdb_recs(con, title_ids),
     )
+    title_graph = with_type_weights(title_graph, type_weights)
     return replace(title_graph, corating_scale=_corating_scale(title_graph))
+
+
+def with_type_weights(graph: Graph, type_weights: dict[str, float]) -> Graph:
+    """Apply a multiplier per feature type. Types not named keep weight 1.0."""
+    column_weights = np.array([type_weights.get(feature_type, 1.0) for feature_type in graph.feature_types])
+    return replace(graph, matrix_weighted=(graph.matrix @ sparse.diags(column_weights)).tocsr())
 
 
 def _corating_scale(graph: Graph) -> float:
@@ -182,7 +232,7 @@ def _corating_scale(graph: Graph) -> float:
 
 def _content_similarity(graph: Graph, indices: np.ndarray) -> np.ndarray:
     """Shrunk feature cosine of every title to each title in `indices`, without self matches."""
-    cosine = (graph.matrix @ graph.matrix[indices].T).toarray()
+    cosine = (graph.matrix_weighted @ graph.matrix[indices].T).toarray()
     presence = graph.presence
     shared = (presence @ presence[indices].T).toarray()
     cosine *= shared / (shared + SHARED_SHRINKAGE)
@@ -208,25 +258,46 @@ def _load_corating(con: duckdb.DuckDBPyConnection, title_ids: np.ndarray) -> tup
     return corating.maximum(corating.T).tocsr(), co_raters.maximum(co_raters.T).tocsr()
 
 
-def blended_similarity(graph: Graph, indices: np.ndarray, mix: float = CORATING_MIX) -> np.ndarray:
+def _load_tmdb_recs(con: duckdb.DuckDBPyConnection, title_ids: np.ndarray) -> sparse.csr_matrix:
+    shape = (len(title_ids), len(title_ids))
+    if not _has_table(con, "tmdb_recommendations"):
+        return sparse.csr_matrix(shape)
+    edges = con.execute("""
+        SELECT DISTINCT title_id, rec_title_id FROM tmdb_recommendations
+        SEMI JOIN titles USING (title_id)
+        WHERE rec_title_id IN (SELECT title_id FROM titles) AND rec_title_id != title_id
+    """).fetchnumpy()
+    rows = np.searchsorted(title_ids, edges["title_id"])
+    columns = np.searchsorted(title_ids, edges["rec_title_id"])
+    recs = sparse.csr_matrix((np.ones(len(rows)), (rows, columns)), shape=shape)
+    return recs.maximum(recs.T).tocsr()
+
+
+def blended_similarity(
+    graph: Graph, indices: np.ndarray, corating_weight: float = CORATING_WEIGHT, tmdb_weight: float = TMDB_RECS_WEIGHT
+) -> np.ndarray:
     """Similarity of every title to each title in `indices`, as a (titles, len(indices)) array.
 
     Values are on one absolute scale for all columns, so they can be summed
-    across seeds. The co-ratings are blended in only where both titles have
-    co-rating data. A series, or a title newer than the MovieLens data, uses
-    features only and is not penalized for the missing signal. A title is
-    never similar to itself.
+    across seeds. The feature similarity is the weighted sum of the per-type
+    cosines. The scaled co-rating similarity, times `corating_weight`, is
+    added only where both titles have co-rating data. A series, or a title
+    newer than the MovieLens data, uses features only. A title is never
+    similar to itself.
     """
     content = _content_similarity(graph, indices)
     corating = graph.corating[indices].T.toarray() * graph.corating_scale
     corating[indices, np.arange(len(indices))] = 0
     has_corating = graph.has_corating
     both = has_corating[:, None] & has_corating[indices][None, :]
-    return np.where(both, (1 - mix) * content + mix * corating, content)
+    similarity = np.where(both, content + corating_weight * corating, content)
+    if tmdb_weight and graph.tmdb_recs.nnz:
+        similarity += tmdb_weight * graph.tmdb_recs[indices].T.toarray()
+    return similarity
 
 
 def similar(
-    graph: Graph, title_id: str, count: int = 10, explain: int = 3, mix: float = CORATING_MIX
+    graph: Graph, title_id: str, count: int = 10, explain: int = 3, corating_weight: float = CORATING_WEIGHT
 ) -> list[Neighbor]:
     """Rank titles by blended similarity to `title_id`.
 
@@ -234,13 +305,13 @@ def similar(
     """
     index = graph.title_index(title_id)
     row = graph.matrix[index]
-    scores = blended_similarity(graph, np.array([index]), mix)[:, 0]
+    scores = blended_similarity(graph, np.array([index]), corating_weight)[:, 0]
 
     neighbors = []
     for candidate in np.argsort(-scores)[:count]:
         if scores[candidate] <= 0:
             break
-        contributions = row.multiply(graph.matrix[candidate]).tocoo()
+        contributions = graph.matrix_weighted[index].multiply(graph.matrix[candidate]).tocoo()
         top = contributions.col[np.argsort(-contributions.data)[:explain]]
         shared = [graph.feature_labels.get(graph.feature_ids[column], graph.feature_ids[column]) for column in top]
         neighbors.append(Neighbor(

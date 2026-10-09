@@ -24,13 +24,14 @@ from pathlib import Path
 import duckdb
 import numpy as np
 
-from engine.graph import CORATING_MIX, Graph, blended_similarity
+from engine.graph import CORATING_WEIGHT, Graph, blended_similarity
 
-# NOT_INTERESTED_WEIGHT is in standard deviations of the profile's ratings.
-# POPULARITY_PRIOR is added times each title's popularity (0-1) before each
-# member's scores are scaled. Both were tuned with `engine evaluate` on 2026-10-03.
+# NOT_INTERESTED_WEIGHT is in standard deviations of the profile's ratings
+# (tuned with `engine evaluate`, 2026-10-03). POPULARITY_PRIOR is added times
+# each title's popularity (0-1) before each member's scores are scaled
+# (fitted by `engine fit`, 2026-10-09).
 NOT_INTERESTED_WEIGHT = -0.75
-POPULARITY_PRIOR = 0.5
+POPULARITY_PRIOR = 2.363
 NEIGHBORS_PER_SEED = 100
 MIN_AVG_RATING = 6.0
 # Score multiplier for a title in a franchise (TMDB collection) that the profile
@@ -38,12 +39,29 @@ MIN_AVG_RATING = 6.0
 KNOWN_FRANCHISE_FACTOR = 0.5
 SEED_BLOCK = 200
 EXPLAIN = 3
+# A list cycles through its "because you liked" groups, this many titles per
+# group per round, so that one cluster cannot fill the first screen.
+PER_REASON_PER_ROUND = 2
 # Feedback verdicts, in the same SD units as ratings. Not tuned yet: the test
 # set gives the data to tune them.
 VERDICT_WEIGHTS = {"loved": 1.5, "fine": 0.0, "disliked": -1.5, "want": 0.5, "maybe": 0.0, "pass": -0.25}
 # "maybe" is "not sure" for an unseen title. "pass" is a thumbs-down on the live page:
 # "not tonight". Both leave the title recommendable.
 UNSEEN_VERDICTS = {"want", "maybe", "pass"}
+# Implicit seeds from the Stremio history, for titles without a judgement, in
+# the same SD units as verdicts. A finished movie, or a show with several
+# episodes played, is a mild positive. A title abandoned early is a negative.
+# Thresholds: a movie counts as finished at FINISHED_FRACTION of its runtime,
+# and as abandoned below ABANDONED_FRACTION after ATTEMPT_MINUTES. A show is
+# engaged at ENGAGED_EPISODES or ENGAGED_MINUTES, and abandoned after one
+# episode or less with ATTEMPT_MINUTES to ABANDONED_MINUTES of viewing.
+IMPLICIT_WEIGHTS = {"finished": 0.5, "engaged": 0.5, "abandoned": -0.75}
+FINISHED_FRACTION = 0.85
+ABANDONED_FRACTION = 0.5
+ATTEMPT_MINUTES = 10
+ENGAGED_EPISODES = 3
+ENGAGED_MINUTES = 120
+ABANDONED_MINUTES = 90
 # The exploration sample: titles known well enough to judge from a poster.
 EXPLORE_MIN_VOTES = 10_000
 EXPLORE_COUNT = 300
@@ -99,20 +117,47 @@ def load_catalog(con: duckdb.DuckDBPyConnection, graph: Graph) -> Catalog:
     )
 
 
+def completion(item: dict) -> str | None:
+    """How a Stremio history item ended: "finished", "engaged", "abandoned", or None (no signal)."""
+    minutes = item.get("minutes") or 0
+    if item.get("type") == "movie":
+        fraction = item.get("fraction")
+        if fraction is None or minutes < ATTEMPT_MINUTES:
+            return None
+        if fraction >= FINISHED_FRACTION:
+            return "finished"
+        return "abandoned" if fraction < ABANDONED_FRACTION else None
+    episodes = item.get("episodes") or 0
+    if episodes >= ENGAGED_EPISODES or minutes >= ENGAGED_MINUTES:
+        return "engaged"
+    if episodes <= 1 and ATTEMPT_MINUTES <= minutes <= ABANDONED_MINUTES:
+        return "abandoned"
+    return None
+
+
+def implicit_weights(history: list[dict], scale: float = 1.0) -> dict[str, float]:
+    """Seed weights from the Stremio history (see `completion`), for titles without a judgement."""
+    weights = {}
+    for item in history:
+        outcome = completion(item)
+        if outcome is not None and item.get("id") and scale:
+            weights[item["id"]] = scale * IMPLICIT_WEIGHTS[outcome]
+    return weights
+
+
 def seed_weights(
     judgements: dict[str, dict],
     not_interested: float = NOT_INTERESTED_WEIGHT,
     unseen: float = 0.0,
-    watched: frozenset[str] = frozenset(),
-    watched_weight: float = 0.0,
+    implicit: dict[str, float] | None = None,
 ) -> dict[str, float]:
-    """Seed weight per title. `watched` titles without a judgement get `watched_weight`."""
+    """Seed weight per title. `implicit` weights apply to titles without a judgement."""
     ratings = np.array([judgement["rating"] for judgement in judgements.values() if judgement.get("rating") is not None])
     mean = ratings.mean() if ratings.size else 0.0
     spread = ratings.std() if ratings.size > 1 else 0.0
     spread = spread or 1.0
 
-    weights = {title_id: watched_weight for title_id in watched if title_id not in judgements}
+    weights = {title_id: weight for title_id, weight in (implicit or {}).items() if title_id not in judgements}
     for title_id, judgement in judgements.items():
         if judgement.get("holdout"):
             weights.pop(title_id, None)
@@ -180,7 +225,7 @@ def explore_sample(graph: Graph, catalog: Catalog, profile: str, judgements: dic
 
 
 def seed_neighbors(
-    graph: Graph, seeds: np.ndarray, keep: int = NEIGHBORS_PER_SEED, mix: float = CORATING_MIX
+    graph: Graph, seeds: np.ndarray, keep: int = NEIGHBORS_PER_SEED, corating_weight: float = CORATING_WEIGHT
 ) -> tuple[np.ndarray, np.ndarray]:
     """The `keep` nearest titles of each seed, as (seeds, keep) index and similarity arrays, nearest first."""
     keep = min(keep, len(graph.title_ids) - 1)
@@ -188,7 +233,7 @@ def seed_neighbors(
     similarities = np.empty((len(seeds), keep))
     for start in range(0, len(seeds), SEED_BLOCK):
         block = seeds[start:start + SEED_BLOCK]
-        similarity = blended_similarity(graph, block, mix)
+        similarity = blended_similarity(graph, block, corating_weight)
         nearest = np.argpartition(-similarity, keep - 1, axis=0)[:keep]
         nearest_similarity = np.take_along_axis(similarity, nearest, axis=0)
         order = np.argsort(-nearest_similarity, axis=0)
@@ -198,7 +243,7 @@ def seed_neighbors(
 
 
 def score_profile(
-    graph: Graph, weights: dict[str, float], keep: int = NEIGHBORS_PER_SEED, mix: float = CORATING_MIX
+    graph: Graph, weights: dict[str, float], keep: int = NEIGHBORS_PER_SEED, corating_weight: float = CORATING_WEIGHT
 ) -> tuple[np.ndarray, dict[int, list[tuple[float, int]]]]:
     """Return a score per title, plus the positive (contribution, seed index) pairs per candidate."""
     index_of = {title_id: index for index, title_id in enumerate(graph.title_ids)}
@@ -210,7 +255,7 @@ def score_profile(
 
     seeds = np.array([index for index, _ in pairs])
     seed_weight = np.array([weight for _, weight in pairs])
-    neighbors, similarities = seed_neighbors(graph, seeds, keep, mix)
+    neighbors, similarities = seed_neighbors(graph, seeds, keep, corating_weight)
     contributions = seed_weight[:, None] * similarities
     np.add.at(scores, neighbors, contributions)
     for row in np.flatnonzero(seed_weight > 0):
@@ -236,6 +281,7 @@ def blend_profiles(
     profiles: dict[str, dict[str, dict]],
     members: list[str],
     exclude: frozenset[str] = frozenset(),
+    implicit: dict[str, float] | None = None,
 ) -> Blend:
     """Score each member, add the popularity prior, scale each to its own maximum, and average.
 
@@ -249,7 +295,7 @@ def blend_profiles(
     for member in members:
         judgements = profiles[member]
         judged.update(title_id for title_id, judgement in judgements.items() if settled(judgement))
-        scores, member_reasons = score_profile(graph, seed_weights(judgements))
+        scores, member_reasons = score_profile(graph, seed_weights(judgements, implicit=implicit))
         evidence |= scores > 0
         scores = scores + POPULARITY_PRIOR * catalog.popularity
         top = scores.max()
@@ -270,6 +316,22 @@ def explain(graph: Graph, reasons: dict[int, list[tuple[float, int]]], candidate
     return list(seeds)[:EXPLAIN]
 
 
+def interleave_by_reason(picks: list[Recommendation], per_round: int = PER_REASON_PER_ROUND) -> list[Recommendation]:
+    """Reorder score-sorted picks so that each round takes `per_round` from each top-reason group.
+
+    Groups are ordered by their best pick, so the first pick stays first.
+    """
+    groups: dict[str | None, list[Recommendation]] = {}
+    for pick in picks:
+        groups.setdefault(pick.because[0] if pick.because else None, []).append(pick)
+    result: list[Recommendation] = []
+    while len(result) < len(picks):
+        for group in groups.values():
+            result.extend(group[:per_round])
+            del group[:per_round]
+    return result
+
+
 def recommend(
     graph: Graph,
     catalog: Catalog,
@@ -277,14 +339,16 @@ def recommend(
     members: list[str],
     count: int = 50,
     exclude: frozenset[str] = frozenset(),
+    implicit: dict[str, float] | None = None,
 ) -> dict[str, list[Recommendation]]:
     """Top titles per kind ("movie", "series") for one profile, or a blend of several.
 
     A title that any member judged is left out. The popularity prior only
     reorders titles with positive taste evidence from at least one member,
-    so that every pick has a reason.
+    so that every pick has a reason. The top `count` by score are then
+    interleaved by their top reason (see `interleave_by_reason`).
     """
-    blend = blend_profiles(graph, catalog, profiles, members, exclude)
+    blend = blend_profiles(graph, catalog, profiles, members, exclude, implicit)
     blended = blend.scores
     allowed = blend.evidence & (blended > 0) & (catalog.avg_ratings >= MIN_AVG_RATING) & ~blend.judged
 
@@ -307,7 +371,7 @@ def recommend(
             ))
             if len(picked) == count:
                 break
-        results[kind] = picked
+        results[kind] = interleave_by_reason(picked)
     return results
 
 
@@ -317,6 +381,7 @@ def catalogs(
     profiles: dict[str, dict[str, dict]],
     count: int = 50,
     exclude: frozenset[str] = frozenset(),
+    implicit: dict[str, float] | None = None,
 ) -> dict:
     """JSON-ready picks for each profile and, with two or more profiles, for the household."""
     index_of = {title_id: index for index, title_id in enumerate(graph.title_ids)}
@@ -347,12 +412,12 @@ def catalogs(
     output: dict = {
         "profiles": {
             name: {
-                **describe(recommend(graph, catalog, profiles, [name], count, exclude)),
+                **describe(recommend(graph, catalog, profiles, [name], count, exclude, implicit)),
                 "explore": [card(index) for index in explore_sample(graph, catalog, name, profiles[name])],
             }
             for name in profiles
         }
     }
     if len(profiles) > 1:
-        output["household"] = describe(recommend(graph, catalog, profiles, list(profiles), count, exclude))
+        output["household"] = describe(recommend(graph, catalog, profiles, list(profiles), count, exclude, implicit))
     return output

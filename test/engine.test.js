@@ -27,6 +27,19 @@ test('watchedIds keeps every played IMDb title, however old, in the library or n
 	assert.deepEqual(engine.watchedIds(items), ['tt1', 'tt4'])
 })
 
+test('watchedHistory reports completion per watched title', () => {
+	const items = [
+		{ _id: 'tt1', type: 'movie', state: { lastWatched: '2026-01-01T00:00:00Z', flaggedWatched: 1, overallTimeWatched: 5_400_000, duration: 6_000_000 } },
+		{ _id: 'tt2', type: 'movie', state: { lastWatched: '2026-01-01T00:00:00Z', timeWatched: 900_000, overallTimeWatched: 900_000 } },
+		{ _id: 'tt3', type: 'series', state: { lastWatched: '2026-01-01T00:00:00Z', timesWatched: 4, overallTimeWatched: 12_000_000 } }
+	]
+	assert.deepEqual(engine.watchedHistory(items), [
+		{ id: 'tt1', type: 'movie', minutes: 90, fraction: 0.9 },
+		{ id: 'tt2', type: 'movie', minutes: 15, fraction: null },
+		{ id: 'tt3', type: 'series', minutes: 200, episodes: 4 }
+	])
+})
+
 test('catalogsFor adds a household catalog only for two or more profiles', () => {
 	assert.deepEqual(engine.catalogsFor(['Alex Q']).map((catalog) => catalog.id), [
 		'graph-movie-profile-alex-q',
@@ -70,7 +83,9 @@ test('refreshPicks writes the watched list and runs the engine catalog command',
 
 	assert.deepEqual(picks, PICKS)
 	assert.deepEqual(JSON.parse(fs.readFileSync(path.join(cacheDir, 'engine-exclude.json'), 'utf8')), ['tt9'])
+	assert.equal(JSON.parse(fs.readFileSync(path.join(cacheDir, engine.HISTORY_FILE), 'utf8'))[0].id, 'tt9')
 	const [{ command, args, options }] = calls
+	assert.ok(args.includes('--history'))
 	assert.equal(command, 'uv')
 	assert.deepEqual(args.slice(2, 5), ['run', 'engine', 'catalog'])
 	assert.equal(args[args.indexOf('--ratings') + 1], path.join(cacheDir, 'ratings.json'))

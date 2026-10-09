@@ -7,13 +7,19 @@ from pathlib import Path
 
 import duckdb
 
-from engine import evaluate, graph, imdb, live, movielens, recommend, tmdb
+from engine import evaluate, fit, graph, imdb, live, movielens, recommend, tmdb
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 RAW_DIR = DATA_DIR / "raw"
-DB_PATH = DATA_DIR / "engine.duckdb"
+# ENGINE_DB_PATH lets a long fetch run against a copy of the database.
+DB_PATH = Path(os.environ.get("ENGINE_DB_PATH") or DATA_DIR / "engine.duckdb")
 RATINGS_PATH = DATA_DIR.parents[1] / ".cache" / "ratings.json"
 WATCHED_PATH = DATA_DIR.parents[1] / ".cache" / "engine-exclude.json"
+HISTORY_PATH = DATA_DIR.parents[1] / ".cache" / "engine-history.json"
+
+
+def load_history(path: Path | None) -> list[dict]:
+    return json.loads(path.read_text()) if path and path.exists() else []
 TITLE_LABEL = "name || ' (' || coalesce(start_year::VARCHAR, '?') || ')'"
 
 
@@ -72,21 +78,25 @@ def print_recommendations(ratings_path: Path, members: list[str], count: int, ou
             print(f"  {item.score:6.3f}  {name_of[item.title_id]}  ·  because: {because}")
 
 
-def write_catalog(ratings_path: Path, output: Path, exclude_path: Path | None, count: int) -> None:
+def write_catalog(ratings_path: Path, output: Path, exclude_path: Path | None, count: int, history_path: Path | None) -> None:
     profiles = recommend.load_profiles(ratings_path)
     exclude = frozenset(json.loads(exclude_path.read_text())) if exclude_path else frozenset()
+    implicit = recommend.implicit_weights(load_history(history_path))
     with duckdb.connect(DB_PATH, read_only=True) as con:
         title_graph = graph.load(con)
         catalog = recommend.load_catalog(con, title_graph)
-    picks = recommend.catalogs(title_graph, catalog, profiles, count, exclude)
+    picks = recommend.catalogs(title_graph, catalog, profiles, count, exclude, implicit)
     partial = output.with_suffix(".part")
     partial.write_text(json.dumps(picks, indent=2))
     partial.replace(output)
     print(f"wrote picks for {len(profiles)} profile(s) to {output}")
 
 
-def run_evaluation(ratings_path: Path, profile: str, watched_path: Path | None, sweep: bool, test_set: bool, picks: bool) -> None:
+def run_evaluation(
+    ratings_path: Path, profile: str, watched_path: Path | None, sweep: bool, test_set: bool, picks: bool, history_path: Path | None
+) -> None:
     judgements = recommend.load_profiles(ratings_path)[profile]
+    history = load_history(history_path)
     if picks:
         for source, row in evaluate.picks_report(judgements).items():
             print(
@@ -106,16 +116,47 @@ def run_evaluation(ratings_path: Path, profile: str, watched_path: Path | None, 
         title_graph = graph.load(con)
         configs = evaluate.sweep(evaluate.Params()) if sweep else [evaluate.Params()]
         if test_set:
-            holdout, positives, negatives = evaluate.run_holdout(con, title_graph, judgements, watched, configs)
+            holdout, positives, negatives = evaluate.run_holdout(con, title_graph, judgements, watched, configs, history)
             print(f"test set: {positives} positive, {negatives} negative answers; AUC of positive over negative")
             for result in holdout:
                 print(result.row())
             return
-        results = evaluate.run(con, title_graph, judgements, watched, configs)
+        results = evaluate.run(con, title_graph, judgements, watched, configs, history=history)
 
     print(evaluate.HEADER)
     for result in results:
         print(result.row())
+
+
+def run_fit(ratings_path: Path, profile: str, watched_path: Path | None, repeats: int, history_path: Path | None) -> None:
+    judgements = recommend.load_profiles(ratings_path)[profile]
+    watched = frozenset(json.loads(watched_path.read_text())) if watched_path else frozenset()
+    implicit = recommend.implicit_weights(load_history(history_path))
+    training = {title_id: judgement for title_id, judgement in judgements.items() if not judgement.get("holdout")}
+
+    with duckdb.connect(DB_PATH, read_only=True) as con:
+        title_graph = graph.load(con)
+        catalog = recommend.load_catalog(con, title_graph)
+    print("building component cache...", flush=True)
+    cache = fit.build_cache(title_graph, sorted(set(training) | set(watched)), catalog)
+    start = fit.starting_weights(cache, graph.TYPE_WEIGHTS, graph.CORATING_WEIGHT, graph.TMDB_RECS_WEIGHT, recommend.POPULARITY_PRIOR)
+
+    print("nested cross-validation (fit on inner folds, score the outer fold)...", flush=True)
+    baseline, fitted = fit.nested_cv(cache, title_graph, training, implicit, catalog.kinds, start, repeats=repeats)
+    print(f"  current weights: {fit.summarize(baseline)}")
+    print(f"  fitted weights:  {fit.summarize(fitted)}")
+
+    weights = fit.fit_all(cache, title_graph, training, implicit, catalog.kinds, start, repeats=repeats)
+    print("weights fitted on all folds (type multipliers, co-rating weight, popularity prior):")
+    for name, value in fit.as_settings(cache, weights).items():
+        print(f"  {name:<20} {value:>8.3f}   (was {dict(zip([*cache.names, fit.POPULARITY], start))[name]:.3f})")
+
+    positive, negative = evaluate.holdout_labels(title_graph, judgements)
+    if positive.size and negative.size:
+        matrix = fit.fold_matrix(cache, recommend.seed_weights(training, implicit=implicit))
+        for label, candidate in (("current", start), ("fitted", weights)):
+            scores = matrix @ candidate
+            print(f"test set ({positive.size} yes, {negative.size} no) with {label} weights: auc {evaluate.auc(scores[positive], scores[negative]):.3f}")
 
 
 def main() -> None:
@@ -136,6 +177,9 @@ def main() -> None:
     corating.add_argument("--max-per-user", type=int, default=500)
     corating.add_argument("--shrinkage", type=float, default=100.0)
 
+    recs = commands.add_parser("tmdb-recs", help="cache TMDB's recommendations for every title (needs TMDB_API_KEY)")
+    recs.add_argument("--workers", type=int, default=8)
+
     commands.add_parser("graph", help="build the weighted title-feature graph")
 
     similar = commands.add_parser("similar", help="show the titles nearest to one title")
@@ -153,6 +197,7 @@ def main() -> None:
     export.add_argument("--exclude", type=Path, help="a JSON list of IMDb ids to leave out (for example, watched titles)")
     export.add_argument("-n", "--count", type=int, default=50, help="titles per kind")
     export.add_argument("--ratings", type=Path, default=RATINGS_PATH)
+    export.add_argument("--history", type=Path, default=HISTORY_PATH, help="the addon's engine-history.json (completion signals)")
 
     check = commands.add_parser("evaluate", help="cross-validate the engine against baselines on one profile")
     check.add_argument("--profile", required=True)
@@ -161,11 +206,20 @@ def main() -> None:
     check.add_argument("--sweep", action="store_true", help="also try each setting change around the defaults")
     check.add_argument("--test-set", action="store_true", help="score the fixed test set (holdout answers) instead of cross-validating")
     check.add_argument("--picks", action="store_true", help="compare the \"yes\" rate of engine picks with random exploration picks")
+    check.add_argument("--history", type=Path, default=HISTORY_PATH)
+
+    learn = commands.add_parser("fit", help="learn the similarity weights from one profile's judgements")
+    learn.add_argument("--profile", required=True)
+    learn.add_argument("--ratings", type=Path, default=RATINGS_PATH)
+    learn.add_argument("--watched", type=Path, default=WATCHED_PATH)
+    learn.add_argument("--repeats", type=int, default=2)
+    learn.add_argument("--history", type=Path, default=HISTORY_PATH)
 
     server = commands.add_parser("serve", help="run the live recommendation service on 127.0.0.1")
     server.add_argument("--port", type=int, default=7071)
     server.add_argument("--ratings", type=Path, default=RATINGS_PATH)
     server.add_argument("--watched", type=Path, default=WATCHED_PATH)
+    server.add_argument("--history", type=Path, default=HISTORY_PATH)
 
     args = parser.parse_args()
     if args.command == "download":
@@ -187,6 +241,13 @@ def main() -> None:
         with duckdb.connect(DB_PATH) as con:
             print(f"ml_ratings: {movielens.ingest(con, movielens_dir, max_per_user=args.max_per_user):,} rows")
             print(f"corating_edges: {movielens.similarity(con, shrinkage=args.shrinkage):,} rows")
+    elif args.command == "tmdb-recs":
+        api_key = os.environ.get("TMDB_API_KEY")
+        if not api_key:
+            raise SystemExit("set TMDB_API_KEY, for example: uv run --env-file ../.env engine tmdb-recs")
+        with duckdb.connect(DB_PATH) as con:
+            count = tmdb.fetch_recommendations(con, tmdb.make_fetch(api_key), None, args.workers, functools.partial(print, flush=True))
+        print(f"fetched recommendations for {count:,} titles")
     elif args.command == "graph":
         with duckdb.connect(DB_PATH) as con:
             print(f"graph_edges: {graph.build(con):,} rows")
@@ -195,8 +256,10 @@ def main() -> None:
     elif args.command == "recommend":
         print_recommendations(args.ratings, args.profile, args.count, args.output)
     elif args.command == "catalog":
-        write_catalog(args.ratings, args.output, args.exclude, args.count)
+        write_catalog(args.ratings, args.output, args.exclude, args.count, args.history)
+    elif args.command == "fit":
+        run_fit(args.ratings, args.profile, args.watched, args.repeats, args.history)
     elif args.command == "serve":
-        live.serve(DB_PATH, args.ratings, args.watched, args.port, functools.partial(print, flush=True))
+        live.serve(DB_PATH, args.ratings, args.watched, args.port, functools.partial(print, flush=True), args.history)
     elif args.command == "evaluate":
-        run_evaluation(args.ratings, args.profile, args.watched, args.sweep, args.test_set, args.picks)
+        run_evaluation(args.ratings, args.profile, args.watched, args.sweep, args.test_set, args.picks, args.history)

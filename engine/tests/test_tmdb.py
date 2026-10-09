@@ -136,6 +136,7 @@ def test_fetch_recommendations_maps_to_imdb_ids_and_falls_back_to_similar(con):
     fetch = fake_fetch(responses)
 
     assert tmdb.fetch_recommendations(con, fetch, ["tt01", "tt02"], workers=1) == 2
+    assert tmdb.fetch_recommendations(con, fake_fetch(responses), None, workers=1) == 0  # tt03 has no tmdb_id row
     assert con.execute("SELECT * FROM tmdb_recommendations ORDER BY title_id").fetchall() == [
         ("tt01", 0, "tt03"),
         ("tt02", 0, "tt02"),

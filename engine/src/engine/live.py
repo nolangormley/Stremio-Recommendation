@@ -43,9 +43,10 @@ class Request:
 
 
 class LiveEngine:
-    def __init__(self, db_path: Path, ratings_path: Path, watched_path: Path | None):
+    def __init__(self, db_path: Path, ratings_path: Path, watched_path: Path | None, history_path: Path | None = None):
         self.ratings_path = ratings_path
         self.watched_path = watched_path
+        self.history_path = history_path
         with duckdb.connect(db_path, read_only=True) as con:
             self.graph = graph_module.load(con)
             self.catalog = recommend.load_catalog(con, self.graph)
@@ -61,9 +62,11 @@ class LiveEngine:
         self._neighbors: dict[int, tuple[np.ndarray, np.ndarray]] = {}
         self._lock = Lock()
 
-    def _stamp(self) -> tuple[int, int]:
-        watched = self.watched_path.stat().st_mtime_ns if self.watched_path and self.watched_path.exists() else 0
-        return self.ratings_path.stat().st_mtime_ns, watched
+    def _stamp(self) -> tuple[int, int, int]:
+        def mtime(path: Path | None) -> int:
+            return path.stat().st_mtime_ns if path and path.exists() else 0
+
+        return mtime(self.ratings_path), mtime(self.watched_path), mtime(self.history_path)
 
     def _blend(self, members: list[str]) -> recommend.Blend:
         stamp = self._stamp()
@@ -77,7 +80,9 @@ class LiveEngine:
                 if unknown:
                     raise ValueError(f"unknown profile(s): {', '.join(unknown)}")
                 watched = frozenset(json.loads(self.watched_path.read_text())) if self.watched_path and self.watched_path.exists() else frozenset()
-                self._blends[key] = recommend.blend_profiles(self.graph, self.catalog, profiles, members, watched)
+                history = json.loads(self.history_path.read_text()) if self.history_path and self.history_path.exists() else []
+                implicit = recommend.implicit_weights(history)
+                self._blends[key] = recommend.blend_profiles(self.graph, self.catalog, profiles, members, watched, implicit)
             return self._blends[key]
 
     def _title_neighbors(self, index: int) -> tuple[np.ndarray, np.ndarray]:
@@ -221,8 +226,10 @@ def make_handler(engine: LiveEngine, log: Callable[[str], None]) -> type[BaseHTT
     return Handler
 
 
-def serve(db_path: Path, ratings_path: Path, watched_path: Path | None, port: int, log: Callable[[str], None] = print) -> None:
-    engine = LiveEngine(db_path, ratings_path, watched_path)
+def serve(
+    db_path: Path, ratings_path: Path, watched_path: Path | None, port: int, log: Callable[[str], None] = print, history_path: Path | None = None
+) -> None:
+    engine = LiveEngine(db_path, ratings_path, watched_path, history_path)
     server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(engine, log))
     log(f"live engine ready on 127.0.0.1:{port} (pid {os.getpid()})")
     server.serve_forever()

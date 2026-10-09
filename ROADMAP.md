@@ -107,6 +107,14 @@ Each chunk is sized for about one evening.
 - [ ] Vibe: summarize each title's mood in a word or two by non-LLM sentiment analysis (an emotion lexicon such as NRC, or VADER) over TMDB overviews and user reviews. Use it as a filter on /live.
 - [ ] Session reactions (+-0.6 at the nearest neighbor) and the pass weight are guesses; tune them once there is usage data.
 
+## 10. Learning the weights (2026-10-09)
+- [x] Person features split by role (`director:nm...`), so that role weights can be learned. Same accuracy as before (0.834 vs. 0.837).
+- [x] `engine fit`: pairwise-logistic fit of per-type multipliers, co-rating weight, and popularity prior, with nested CV. Within a kind the fit is flat (the ranking there is already ~0.87); it helps across kinds and on the test set. Adopted: director 3.5x, writer 3.2x, keyword 3.0x, actor 1.8x, crew ~1x, co-ratings 0.18, popularity 2.36.
+- [x] Completion signal from the Stremio history: finished movie / engaged show = +0.5, abandoned = -0.75, misclicks ignored. AUC 0.828 -> 0.834; small because most watched titles are already rated.
+- [x] Rows interleave by top reason, two per group per round.
+- [ ] TMDB's own recommendations as a similarity signal (`tmdb_recs`, weight 0 until fitted). Fetch running; fit the weight once merged. This is the first behavioral signal that covers TV.
+- [ ] Per-kind eval shows series at 0.87, same as movies, so the "shows are weak" belief was wrong for ranking; the weak part is coverage of spin-offs, not accuracy.
+
 ## Notes
 - `recommend.js` currently reads `ratings.householdRatings()`, the mean rating across profiles.
   This is temporary until chunk 5.

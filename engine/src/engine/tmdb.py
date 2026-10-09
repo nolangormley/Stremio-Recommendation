@@ -154,25 +154,37 @@ def enrich(
 
 
 def fetch_recommendations(
-    con: duckdb.DuckDBPyConnection, fetch: Fetch, title_ids: list[str], workers: int = 8
+    con: duckdb.DuckDBPyConnection,
+    fetch: Fetch,
+    title_ids: list[str] | None,
+    workers: int = 8,
+    log: Callable[[str], None] = lambda message: None,
 ) -> int:
-    """Cache TMDB's own recommendations for `title_ids` in tmdb_recommendations, as the addon fetches them.
+    """Cache TMDB's own recommendations in tmdb_recommendations, as the addon fetches them.
 
-    Like the addon, this uses /recommendations and falls back to /similar when
-    that is empty. Titles that are cached already are skipped. Returns the number
+    `title_ids` limits the fetch; None means every title with a TMDB id. Like
+    the addon, this uses /recommendations and falls back to /similar when that
+    is empty. Titles that are cached already are skipped. Returns the number
     of titles fetched.
     """
     con.execute("CREATE TABLE IF NOT EXISTS tmdb_recommendations (title_id VARCHAR, rank INTEGER, rec_title_id VARCHAR)")
     con.execute("CREATE TABLE IF NOT EXISTS tmdb_recommendations_done (title_id VARCHAR PRIMARY KEY)")
+    con.execute("CREATE TEMP TABLE wanted (title_id VARCHAR)")
+    if title_ids is not None:
+        con.executemany("INSERT INTO wanted VALUES (?)", [(title_id,) for title_id in title_ids])
+    else:
+        con.execute("INSERT INTO wanted SELECT title_id FROM titles")
     todo = con.execute(
         """
         SELECT titles.title_id, titles.kind, tmdb_titles.tmdb_id
-        FROM titles JOIN tmdb_titles USING (title_id)
-        WHERE tmdb_titles.tmdb_id IS NOT NULL AND list_contains($ids, titles.title_id)
+        FROM titles JOIN tmdb_titles USING (title_id) SEMI JOIN wanted USING (title_id)
+        WHERE tmdb_titles.tmdb_id IS NOT NULL
         AND titles.title_id NOT IN (SELECT title_id FROM tmdb_recommendations_done)
-        """,
-        {"ids": title_ids},
+        ORDER BY titles.num_votes DESC
+        """
     ).fetchall()
+    con.execute("DROP TABLE wanted")
+    log(f"{len(todo):,} titles to fetch")
     imdb_of = {
         (kind, tmdb_id): title_id
         for title_id, kind, tmdb_id in con.execute(
@@ -199,4 +211,6 @@ def fetch_recommendations(
                 con.executemany("INSERT INTO tmdb_recommendations VALUES (?, ?, ?)", [(title_id, rank, rec) for rank, rec in enumerate(recs)])
             con.execute("INSERT INTO tmdb_recommendations_done VALUES (?)", [title_id])
             fetched += 1
+            if fetched % 1000 == 0:
+                log(f"fetched {fetched:,} / {len(todo):,}")
     return fetched

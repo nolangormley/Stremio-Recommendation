@@ -18,7 +18,7 @@ import duckdb
 import numpy as np
 
 from engine import recommend
-from engine.graph import CORATING_MIX, Graph
+from engine.graph import CORATING_WEIGHT, Graph
 
 LIKED = 0.5  # In SDs above the profile mean.
 DISLIKED = -0.5
@@ -30,11 +30,12 @@ TMDB_RATING_WEIGHTS = ((3, 0.0), (5, 0.5), (7, 1.0), (9, 1.75), (10, 2.5))
 
 @dataclass(frozen=True)
 class Params:
-    mix: float = CORATING_MIX
+    corating: float = CORATING_WEIGHT
     keep: int = recommend.NEIGHBORS_PER_SEED
     not_interested: float = recommend.NOT_INTERESTED_WEIGHT
     unseen: float = 0.0
-    watched_weight: float = 0.0
+    # Scale on the implicit seeds from the Stremio history (0 turns them off).
+    implicit: float = 1.0
     # Added to the score, times each title's popularity or IMDb quality, both scaled to 0-1.
     popularity: float = recommend.POPULARITY_PRIOR
     quality: float = 0.0
@@ -53,12 +54,21 @@ class Result:
     name: str
     auc: list[float] = field(default_factory=list)
     auc_rated: list[float] = field(default_factory=list)
+    auc_movie: list[float] = field(default_factory=list)
+    auc_series: list[float] = field(default_factory=list)
     recall: list[float] = field(default_factory=list)
 
     def row(self) -> str:
         def summary(values: list[float]) -> str:
             return f"{np.mean(values):.3f} ±{np.std(values):.3f}" if values else "   -"
-        return f"{self.name:<62} {summary(self.auc):>13} {summary(self.auc_rated):>13} {summary(self.recall):>13}"
+
+        def mean(values: list[float]) -> str:
+            return f"{np.mean(values):.3f}" if values else "  -  "
+
+        return (
+            f"{self.name:<62} {summary(self.auc):>13} {summary(self.auc_rated):>13} "
+            f"{mean(self.auc_movie) + '/' + mean(self.auc_series):>13} {summary(self.recall):>13}"
+        )
 
 
 def auc(positive: np.ndarray, negative: np.ndarray) -> float:
@@ -120,7 +130,7 @@ def recall_at_depth(scores: np.ndarray, fold: Fold, train_mask: np.ndarray, kind
 
 
 class NeighborCache:
-    """Nearest titles for every possible seed, computed once per mix, so that a sweep only re-weights."""
+    """Nearest titles for every possible seed, computed once per co-rating weight, so that a sweep only re-weights."""
 
     def __init__(self, graph: Graph, seeds: list[str], catalog: recommend.Catalog):
         index_of = {title_id: index for index, title_id in enumerate(graph.title_ids)}
@@ -128,17 +138,17 @@ class NeighborCache:
         self.seed_ids = [title_id for title_id in seeds if title_id in index_of]
         self.position = {title_id: position for position, title_id in enumerate(self.seed_ids)}
         self.indices = np.array([index_of[title_id] for title_id in self.seed_ids])
-        self._by_mix: dict[float, tuple[np.ndarray, np.ndarray]] = {}
+        self._by_weight: dict[float, tuple[np.ndarray, np.ndarray]] = {}
         self.popularity = catalog.popularity
         self.quality = catalog.avg_ratings / 10
 
-    def neighbors(self, mix: float) -> tuple[np.ndarray, np.ndarray]:
-        if mix not in self._by_mix:
-            self._by_mix[mix] = recommend.seed_neighbors(self.graph, self.indices, MAX_NEIGHBORS, mix)
-        return self._by_mix[mix]
+    def neighbors(self, corating_weight: float) -> tuple[np.ndarray, np.ndarray]:
+        if corating_weight not in self._by_weight:
+            self._by_weight[corating_weight] = recommend.seed_neighbors(self.graph, self.indices, MAX_NEIGHBORS, corating_weight)
+        return self._by_weight[corating_weight]
 
     def score(self, weights: dict[str, float], params: Params) -> np.ndarray:
-        neighbors, similarities = self.neighbors(params.mix)
+        neighbors, similarities = self.neighbors(params.corating)
         rows = np.array([self.position[t] for t in weights if t in self.position], dtype=np.int64)
         seed_weight = np.array([weights[t] for t in weights if t in self.position])
         scores = np.zeros(len(self.graph.title_ids))
@@ -172,20 +182,29 @@ def evaluate(
         train_mask[[index_of[t] for t in fold.train if t in index_of]] = True
         result.auc.append(auc(scores[fold.liked], scores[fold.negative]))
         result.auc_rated.append(auc(scores[fold.liked], scores[fold.negative_rated]))
+        for kind, values in (("movie", result.auc_movie), ("series", result.auc_series)):
+            values.append(auc(scores[fold.liked[kinds[fold.liked] == kind]], scores[fold.negative[kinds[fold.negative] == kind]]))
         result.recall.append(recall_at_depth(scores, fold, train_mask, kinds))
-    for values in (result.auc, result.auc_rated, result.recall):
+    for values in (result.auc, result.auc_rated, result.auc_movie, result.auc_series, result.recall):
         values[:] = [value for value in values if not np.isnan(value)]
     return result
+
+
+def params_label(params: Params) -> str:
+    return (
+        f"engine co={params.corating} k={params.keep} ni={params.not_interested} un={params.unseen} "
+        f"im={params.implicit} pop={params.popularity} q={params.quality}"
+    )
 
 
 def sweep(base: Params) -> list[Params]:
     """Change one setting at a time around `base`."""
     options = {
-        "mix": [0.0, 0.25, 0.5, 0.75, 1.0],
+        "corating": [0.0, 0.15, 0.33, 0.6, 1.0],
         "keep": [25, 50, 100, 200],
         "not_interested": [0.0, -0.75, -1.5, -3.0],
         "unseen": [0.0, -0.25],
-        "watched_weight": [0.0, 0.25, 0.5],
+        "implicit": [0.0, 0.5, 1.0, 2.0],
         "popularity": [0.0, 0.25, 0.5, 1.0, 2.0],
         "quality": [0.0, 0.25, 0.5, 1.0, 2.0],
     }
@@ -203,6 +222,7 @@ def run(
     configs: list[Params],
     folds: int = 5,
     repeats: int = 2,
+    history: list[dict] = (),
 ) -> list[Result]:
     catalog = recommend.load_catalog(con, graph)
     popularity = catalog.popularity
@@ -215,9 +235,8 @@ def run(
 
     def engine_score(params: Params) -> Callable[[Fold], np.ndarray]:
         def score(fold: Fold) -> np.ndarray:
-            weights = recommend.seed_weights(
-                fold.train, params.not_interested, params.unseen, watched, params.watched_weight
-            )
+            implicit = recommend.implicit_weights(history, params.implicit)
+            weights = recommend.seed_weights(fold.train, params.not_interested, params.unseen, implicit)
             return cache.score(weights, params)
         return score
 
@@ -229,15 +248,11 @@ def run(
                  lambda fold: tmdb_scores(graph, fold.train, related, popularity), graph, catalog.kinds),
     ]
     for params in configs:
-        label = (
-            f"engine mix={params.mix} k={params.keep} ni={params.not_interested} un={params.unseen} "
-            f"w={params.watched_weight} pop={params.popularity} q={params.quality}"
-        )
-        results.append(evaluate(label, fold_list, engine_score(params), graph, catalog.kinds))
+        results.append(evaluate(params_label(params), fold_list, engine_score(params), graph, catalog.kinds))
     return results
 
 
-HEADER = f"{'method':<62} {'auc':>13} {'auc_rated':>13} {'recall@' + str(RECALL_DEPTH):>13}"
+HEADER = f"{'method':<62} {'auc':>13} {'auc_rated':>13} {'movie/series':>13} {'recall@' + str(RECALL_DEPTH):>13}"
 
 
 # The test set: holdout judgements, scored with everything else as training.
@@ -290,6 +305,7 @@ def run_holdout(
     judgements: dict[str, dict],
     watched: frozenset[str],
     configs: list[Params],
+    history: list[dict] = (),
 ) -> tuple[list[HoldoutResult], int, int]:
     """Score the test set with each method. Returns the results and the positive and negative counts."""
     positive, negative = holdout_labels(graph, judgements)
@@ -313,12 +329,9 @@ def run_holdout(
         result("baseline: TMDB recs (addon's old rows)", tmdb_scores(graph, train, related, catalog.popularity)),
     ]
     for params in configs:
-        weights = recommend.seed_weights(train, params.not_interested, params.unseen, watched, params.watched_weight)
-        label = (
-            f"engine mix={params.mix} k={params.keep} ni={params.not_interested} un={params.unseen} "
-            f"w={params.watched_weight} pop={params.popularity} q={params.quality}"
-        )
-        results.append(result(label, cache.score(weights, params)))
+        implicit = recommend.implicit_weights(history, params.implicit)
+        weights = recommend.seed_weights(train, params.not_interested, params.unseen, implicit)
+        results.append(result(params_label(params), cache.score(weights, params)))
     return results, positive.size, negative.size
 
 

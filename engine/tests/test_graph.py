@@ -56,22 +56,24 @@ def edge_weight(con, title_id, feature_id):
 
 def test_edge_weight_is_role_weight_times_idf(con):
     expected = graph.ROLE_WEIGHTS["director"] * math.log(TITLE_COUNT / 2)
-    assert edge_weight(con, "tt01", "person:nm_director") == pytest.approx(expected)
+    assert edge_weight(con, "tt01", "director:nm_director") == pytest.approx(expected)
 
 
 def test_actor_weight_follows_billing(con):
-    lead = edge_weight(con, "tt01", "person:nm_lead")
-    extra = edge_weight(con, "tt01", "person:nm_extra")
+    lead = edge_weight(con, "tt01", "actor:nm_lead")
+    extra = edge_weight(con, "tt01", "actor:nm_extra")
     assert lead / extra == pytest.approx(0.8 / graph.ROLE_WEIGHTS["actor"])
 
 
-def test_person_with_two_roles_keeps_the_stronger_one(con):
+def test_person_with_two_roles_is_one_feature_per_role(con):
+    # nm_both writes tt02 and tt05, and produces only tt02: the producer feature links nothing.
     expected = graph.ROLE_WEIGHTS["writer"] * math.log(TITLE_COUNT / 2)
-    assert edge_weight(con, "tt02", "person:nm_both") == pytest.approx(expected)
+    assert edge_weight(con, "tt02", "writer:nm_both") == pytest.approx(expected)
+    assert edge_weight(con, "tt02", "producer:nm_both") is None
 
 
 def test_features_that_link_nothing_are_dropped(con):
-    assert edge_weight(con, "tt01", "person:nm_once") is None
+    assert edge_weight(con, "tt01", "composer:nm_once") is None
     # Every title is a drama, so the genre carries no information.
     assert edge_weight(con, "tt01", "genre:Drama") is None
     assert edge_weight(con, "tt01", "genre:Thriller") is not None
@@ -144,8 +146,8 @@ def test_co_ratings_can_reorder_feature_neighbors(con):
     add_corating(con, [("tt01", "tt04", 0.5, 400), ("tt01", "tt02", 0.01, 20)])
     title_graph = graph.load(con)
 
-    content_only = graph.similar(title_graph, "tt01", mix=0)
-    blended = graph.similar(title_graph, "tt01", mix=0.8)
+    content_only = graph.similar(title_graph, "tt01", corating_weight=0)
+    blended = graph.similar(title_graph, "tt01", corating_weight=3.0)
 
     assert content_only[0].title_id == "tt02"
     assert blended[0].title_id == "tt04"
@@ -164,8 +166,8 @@ def test_titles_without_co_ratings_are_not_penalized(con):
     title_graph = graph.load(con)
     first, second = title_graph.title_index("tt01"), title_graph.title_index("tt02")
 
-    blended = graph.blended_similarity(title_graph, np.array([first]), mix=0.8)[:, 0]
-    content = graph.blended_similarity(title_graph, np.array([first]), mix=0)[:, 0]
+    blended = graph.blended_similarity(title_graph, np.array([first]), corating_weight=3.0)[:, 0]
+    content = graph.blended_similarity(title_graph, np.array([first]), corating_weight=0)[:, 0]
     # tt02 has no co-rating data, so it keeps its full feature similarity.
     assert blended[second] == pytest.approx(content[second])
     assert blended[second] > 0
@@ -174,8 +176,8 @@ def test_titles_without_co_ratings_are_not_penalized(con):
 def test_few_shared_features_are_shrunk(con):
     title_graph = graph.load(con)
     first = title_graph.title_index("tt01")
-    similarity = graph.blended_similarity(title_graph, np.array([first]), mix=0)[:, 0]
-    raw = (title_graph.matrix @ title_graph.matrix[first].T).toarray().ravel()
+    similarity = graph.blended_similarity(title_graph, np.array([first]), corating_weight=0)[:, 0]
+    raw = (title_graph.matrix_weighted @ title_graph.matrix[first].T).toarray().ravel()
 
     # tt01 and tt03 share one feature (the lead actor).
     third = title_graph.title_index("tt03")
@@ -187,10 +189,25 @@ def test_corating_scale_matches_the_median_best_matches(con):
     add_corating(con, [("tt01", "tt02", 0.1, 50), ("tt03", "tt04", 0.1, 50)])
     title_graph = graph.load(con)
     rated = np.flatnonzero(title_graph.has_corating)
-    content_best = np.median(graph.blended_similarity(title_graph, rated, mix=0).max(axis=0))
+    content_best = np.median(graph.blended_similarity(title_graph, rated, corating_weight=0).max(axis=0))
 
     assert title_graph.corating_scale == pytest.approx(content_best / 0.1)
 
 
 def test_corating_scale_is_one_without_co_ratings(con):
     assert graph.load(con).corating_scale == 1.0
+
+
+
+def test_tmdb_recommendations_become_a_symmetric_similarity_signal(con):
+    con.execute("CREATE TABLE tmdb_recommendations (title_id VARCHAR, rank INTEGER, rec_title_id VARCHAR)")
+    con.executemany("INSERT INTO tmdb_recommendations VALUES (?, ?, ?)", [("tt01", 0, "tt04"), ("tt01", 1, "tt99"), ("tt01", 2, "tt01")])
+    title_graph = graph.load(con)
+    first, fourth = title_graph.title_index("tt01"), title_graph.title_index("tt04")
+
+    assert title_graph.tmdb_recs[first, fourth] == 1 and title_graph.tmdb_recs[fourth, first] == 1
+    assert title_graph.tmdb_recs.nnz == 2  # tt99 is unknown and the self link is dropped.
+    without = graph.blended_similarity(title_graph, np.array([first]), tmdb_weight=0.0)[:, 0]
+    with_recs = graph.blended_similarity(title_graph, np.array([first]), tmdb_weight=0.5)[:, 0]
+    assert with_recs[fourth] == pytest.approx(without[fourth] + 0.5)
+    assert graph.similar(title_graph, "tt01")[0].title_id == "tt02"  # The default weight is 0 until fitted.

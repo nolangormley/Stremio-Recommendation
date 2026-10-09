@@ -152,15 +152,41 @@ def test_dismissed_titles_carry_no_taste_signal():
 
 def test_seed_weights_experiment_options():
     judgements = {**ALEX, "x1": {"unseen": True}, "x2": {"notInterested": True}}
-    weights = recommend.seed_weights(
-        judgements, not_interested=-3.0, unseen=-0.25, watched=frozenset({"m1", "w1"}), watched_weight=0.5
-    )
+    weights = recommend.seed_weights(judgements, not_interested=-3.0, unseen=-0.25, implicit={"m1": 0.5, "w1": 0.5})
 
     assert weights["x1"] == -0.25
     assert weights["x2"] == -3.0
     assert weights["w1"] == 0.5
     # A watched title that has a rating keeps its rating weight.
     assert weights["m1"] == recommend.seed_weights(ALEX)["m1"]
+
+
+def test_completion_from_the_stremio_history():
+    movie = lambda fraction, minutes: {"type": "movie", "fraction": fraction, "minutes": minutes}  # noqa: E731
+    show = lambda episodes, minutes: {"type": "series", "episodes": episodes, "minutes": minutes}  # noqa: E731
+    assert recommend.completion(movie(0.93, 100)) == "finished"
+    assert recommend.completion(movie(0.3, 35)) == "abandoned"
+    assert recommend.completion(movie(0.05, 12)) == "abandoned"
+    assert recommend.completion(movie(0.05, 4)) is None  # A misclick.
+    assert recommend.completion(movie(0.7, 80)) is None  # Stopped near the end: no signal.
+    assert recommend.completion(movie(None, 80)) is None  # No runtime known.
+    assert recommend.completion(show(5, 200)) == "engaged"
+    assert recommend.completion(show(2, 317)) == "engaged"  # Many minutes count, even with few episodes.
+    assert recommend.completion(show(1, 45)) == "abandoned"
+    assert recommend.completion(show(0, 25)) == "abandoned"
+    assert recommend.completion(show(0, 5)) is None
+    assert recommend.completion(show(2, 100)) is None
+
+
+def test_implicit_weights_scale_and_skip_titles_without_signal():
+    history = [
+        {"id": "f1", "type": "movie", "fraction": 0.95, "minutes": 90},
+        {"id": "a1", "type": "series", "episodes": 1, "minutes": 40},
+        {"id": "n1", "type": "movie", "fraction": 0.02, "minutes": 1},
+    ]
+    assert recommend.implicit_weights(history) == {"f1": 0.5, "a1": -0.75}
+    assert recommend.implicit_weights(history, scale=2.0) == {"f1": 1.0, "a1": -1.5}
+    assert recommend.implicit_weights(history, scale=0.0) == {}
 
 
 def test_popularity_never_recommends_a_title_without_taste_evidence(title_graph_and_catalog):
@@ -246,3 +272,11 @@ def test_explore_sample_undersamples_disliked_decades():
     sample = recommend.explore_sample(fake_graph, fake_catalog, "alex", judgements)
     old_share = np.mean(years[sample] < 2000)
     assert old_share < 0.2
+
+
+
+def test_interleave_by_reason_spreads_clusters_and_keeps_the_leader():
+    pick = lambda title, reason, score: recommend.Recommendation(title, "movie", score, [reason] if reason else [])  # noqa: E731
+    picks = [pick("a1", "A", 9), pick("a2", "A", 8), pick("a3", "A", 7), pick("a4", "A", 6), pick("b1", "B", 5), pick("b2", "B", 4), pick("c1", None, 3)]
+    assert [p.title_id for p in recommend.interleave_by_reason(picks)] == ["a1", "a2", "b1", "b2", "c1", "a3", "a4"]
+    assert recommend.interleave_by_reason([]) == []
