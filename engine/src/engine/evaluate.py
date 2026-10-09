@@ -38,6 +38,7 @@ class Params:
     implicit: float = 1.0
     # Added to the score, times each title's popularity or IMDb quality, both scaled to 0-1.
     popularity: float = recommend.POPULARITY_PRIOR
+    era: float = recommend.ERA_PRIOR
     quality: float = 0.0
 
 
@@ -140,6 +141,7 @@ class NeighborCache:
         self.indices = np.array([index_of[title_id] for title_id in self.seed_ids])
         self._by_weight: dict[float, tuple[np.ndarray, np.ndarray]] = {}
         self.popularity = catalog.popularity
+        self.era = catalog.era
         self.quality = catalog.avg_ratings / 10
 
     def neighbors(self, corating_weight: float) -> tuple[np.ndarray, np.ndarray]:
@@ -153,7 +155,7 @@ class NeighborCache:
         seed_weight = np.array([weights[t] for t in weights if t in self.position])
         scores = np.zeros(len(self.graph.title_ids))
         np.add.at(scores, neighbors[rows, :params.keep], seed_weight[:, None] * similarities[rows, :params.keep])
-        return scores + params.popularity * self.popularity + params.quality * self.quality
+        return scores + params.popularity * self.popularity + params.era * self.era + params.quality * self.quality
 
 
 def tmdb_scores(graph: Graph, train: dict[str, dict], related: dict[str, list[str]], popularity: np.ndarray) -> np.ndarray:
@@ -193,7 +195,7 @@ def evaluate(
 def params_label(params: Params) -> str:
     return (
         f"engine co={params.corating} k={params.keep} ni={params.not_interested} un={params.unseen} "
-        f"im={params.implicit} pop={params.popularity} q={params.quality}"
+        f"im={params.implicit} pop={params.popularity} era={params.era} q={params.quality}"
     )
 
 
@@ -206,6 +208,7 @@ def sweep(base: Params) -> list[Params]:
         "unseen": [0.0, -0.25],
         "implicit": [0.0, 0.5, 1.0, 2.0],
         "popularity": [0.0, 0.25, 0.5, 1.0, 2.0],
+        "era": [0.0, 0.5, 1.0, 2.0],
         "quality": [0.0, 0.25, 0.5, 1.0, 2.0],
     }
     configs = [base]

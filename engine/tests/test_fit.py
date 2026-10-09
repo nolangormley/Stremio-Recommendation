@@ -8,12 +8,12 @@ from tests.test_recommend import ALEX, title_graph_and_catalog  # noqa: F401 (fi
 def test_components_sum_to_the_blended_similarity(title_graph_and_catalog):
     title_graph, catalog = title_graph_and_catalog
     cache = fit.build_cache(title_graph, sorted(ALEX), catalog, keep=5)
-    start = fit.starting_weights(cache, graph.TYPE_WEIGHTS, graph.CORATING_WEIGHT, graph.TMDB_RECS_WEIGHT, 0.0)
+    start = fit.starting_weights(cache, graph.TYPE_WEIGHTS, graph.CORATING_WEIGHT, graph.TMDB_RECS_WEIGHT, {})
 
     for row, seed_id in enumerate(cache.seed_ids):
         index = title_graph.title_index(seed_id)
         blended = graph.blended_similarity(title_graph, np.array([index]))[:, 0]
-        summed = cache.components[row] @ start[:-1]
+        summed = cache.components[row] @ start[:len(cache.names)]
         assert summed == pytest.approx(blended[cache.neighbors[row]], abs=1e-9)
 
 
@@ -21,7 +21,7 @@ def test_fold_matrix_matches_production_scoring(title_graph_and_catalog):
     title_graph, catalog = title_graph_and_catalog
     cache = fit.build_cache(title_graph, sorted(ALEX), catalog, keep=5)
     weights = recommend.seed_weights(ALEX)
-    start = fit.starting_weights(cache, graph.TYPE_WEIGHTS, graph.CORATING_WEIGHT, graph.TMDB_RECS_WEIGHT, 0.0)
+    start = fit.starting_weights(cache, graph.TYPE_WEIGHTS, graph.CORATING_WEIGHT, graph.TMDB_RECS_WEIGHT, {})
 
     matrix = fit.fold_matrix(cache, weights)
     production, _ = recommend.score_profile(title_graph, weights, keep=5)
@@ -57,11 +57,11 @@ def test_nested_cv_runs_on_the_fixture(title_graph_and_catalog):
     title_graph, catalog = title_graph_and_catalog
     judgements = {**ALEX, "m2": {"rating": 9}, "m3": {"rating": 4}, "m5": {"notInterested": True}, "s1": {"rating": 9}}
     cache = fit.build_cache(title_graph, sorted(judgements), catalog, keep=5)
-    start = fit.starting_weights(cache, {}, graph.CORATING_WEIGHT, graph.TMDB_RECS_WEIGHT, 0.0)
+    start = fit.starting_weights(cache, {}, graph.CORATING_WEIGHT, graph.TMDB_RECS_WEIGHT, {})
     baseline, fitted = fit.nested_cv(cache, title_graph, judgements, {}, catalog.kinds, start, folds=2, repeats=1)
     assert len(baseline) == len(fitted) == 2
     weights = fit.fit_all(cache, title_graph, judgements, {}, catalog.kinds, start, folds=2, repeats=1)
-    assert set(fit.as_settings(cache, weights)) == {*cache.names, fit.POPULARITY}
+    assert set(fit.as_settings(cache, weights)) == {*cache.names, *cache.prior_names}
 
 
 
@@ -72,3 +72,13 @@ def test_kind_pairs_keep_only_same_kind_pairs():
     pairs = fit.kind_pairs(matrix, fold, kinds)
     assert [(p.shape[0], n.shape[0]) for p, n in pairs] == [(1, 2), (1, 2)]
     assert fit.kind_pairs(matrix, fold, None)[0][1].shape[0] == 4
+
+
+def test_fold_matrix_carries_the_priors(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    cache = fit.build_cache(title_graph, sorted(ALEX), catalog, keep=5)
+    matrix = fit.fold_matrix(cache, recommend.seed_weights(ALEX))
+    assert matrix[:, -2] == pytest.approx(catalog.popularity)
+    assert matrix[:, -1] == pytest.approx(catalog.era)
+    start = fit.starting_weights(cache, {}, 0.0, 0.0, {"era": 2.0})
+    assert start[-1] == 2.0 and start[-2] == 0.0

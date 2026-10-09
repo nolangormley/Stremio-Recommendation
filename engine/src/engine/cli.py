@@ -139,7 +139,10 @@ def run_fit(ratings_path: Path, profile: str, watched_path: Path | None, repeats
         catalog = recommend.load_catalog(con, title_graph)
     print("building component cache...", flush=True)
     cache = fit.build_cache(title_graph, sorted(set(training) | set(watched)), catalog)
-    start = fit.starting_weights(cache, graph.TYPE_WEIGHTS, graph.CORATING_WEIGHT, graph.TMDB_RECS_WEIGHT, recommend.POPULARITY_PRIOR)
+    start = fit.starting_weights(
+        cache, graph.TYPE_WEIGHTS, graph.CORATING_WEIGHT, graph.TMDB_RECS_WEIGHT,
+        {"popularity": recommend.POPULARITY_PRIOR, "era": recommend.ERA_PRIOR},
+    )
 
     print("nested cross-validation (fit on inner folds, score the outer fold)...", flush=True)
     baseline, fitted = fit.nested_cv(cache, title_graph, training, implicit, catalog.kinds, start, repeats=repeats)
@@ -147,9 +150,9 @@ def run_fit(ratings_path: Path, profile: str, watched_path: Path | None, repeats
     print(f"  fitted weights:  {fit.summarize(fitted)}")
 
     weights = fit.fit_all(cache, title_graph, training, implicit, catalog.kinds, start, repeats=repeats)
-    print("weights fitted on all folds (type multipliers, co-rating weight, popularity prior):")
+    print("weights fitted on all folds (type multipliers, co-rating and TMDB weights, priors):")
     for name, value in fit.as_settings(cache, weights).items():
-        print(f"  {name:<20} {value:>8.3f}   (was {dict(zip([*cache.names, fit.POPULARITY], start))[name]:.3f})")
+        print(f"  {name:<20} {value:>8.3f}   (was {dict(zip([*cache.names, *cache.prior_names], start))[name]:.3f})")
 
     positive, negative = evaluate.holdout_labels(title_graph, judgements)
     if positive.size and negative.size:

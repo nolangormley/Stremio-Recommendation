@@ -32,11 +32,18 @@ from engine.graph import CORATING_WEIGHT, Graph, blended_similarity
 # (fitted by `engine fit`, 2026-10-09).
 NOT_INTERESTED_WEIGHT = -0.75
 POPULARITY_PRIOR = 2.363
+# ERA_PRIOR is added times each title's era (0 for releases up to ERA_START,
+# rising to 1 by ERA_START + ERA_SPAN, 0.5 when the year is unknown). Fitted by `engine fit`.
+ERA_PRIOR = 0.0
+ERA_START = 1985
+ERA_SPAN = 15
 NEIGHBORS_PER_SEED = 100
 MIN_AVG_RATING = 6.0
 # Score multiplier for a title in a franchise (TMDB collection) that the profile
-# already judged. The profile knows that the next sequel exists.
+# already judged, or a spin-off named "<judged title>: ...". The profile knows
+# that the next sequel exists.
 KNOWN_FRANCHISE_FACTOR = 0.5
+SPINOFF_MIN_NAME = 3
 SEED_BLOCK = 200
 EXPLAIN = 3
 # Diversity re-ranking (maximal marginal relevance): a pick's normalized score
@@ -81,6 +88,8 @@ class Catalog:
     avg_ratings: np.ndarray
     votes: np.ndarray
     popularity: np.ndarray  # log(IMDb votes), scaled to 0-1
+    era: np.ndarray  # See ERA_PRIOR.
+    spinoff_prefix: np.ndarray  # The part of the name before ": ", or "".
     collections: np.ndarray  # TMDB collection id, or -1
 
 
@@ -114,6 +123,8 @@ def load_catalog(con: duckdb.DuckDBPyConnection, graph: Graph) -> Catalog:
         avg_ratings=rows["avg_rating"],
         votes=rows["num_votes"],
         popularity=rows["popularity"] / max(rows["popularity"].max(), 1e-12),
+        era=np.where(rows["start_year"] > 0, np.clip((rows["start_year"] - ERA_START) / ERA_SPAN, 0, 1), 0.5),
+        spinoff_prefix=np.array([str(name).split(": ", 1)[0] if ": " in str(name) else "" for name in rows["name"]]),
         collections=rows["collection_id"],
     )
 
@@ -298,7 +309,7 @@ def blend_profiles(
         judged.update(title_id for title_id, judgement in judgements.items() if settled(judgement))
         scores, member_reasons = score_profile(graph, seed_weights(judgements, implicit=implicit))
         evidence |= scores > 0
-        scores = scores + POPULARITY_PRIOR * catalog.popularity
+        scores = scores + POPULARITY_PRIOR * catalog.popularity + ERA_PRIOR * catalog.era
         top = scores.max()
         blended += scores / top if top > 0 else scores
         for candidate, pairs in member_reasons.items():
@@ -307,7 +318,9 @@ def blend_profiles(
 
     judged_mask = np.isin(graph.title_ids, list(judged))
     known_collections = np.unique(catalog.collections[judged_mask & (catalog.collections >= 0)])
-    blended[np.isin(catalog.collections, known_collections)] *= KNOWN_FRANCHISE_FACTOR
+    judged_names = [str(name) for name in catalog.names[judged_mask] if len(str(name)) >= SPINOFF_MIN_NAME]
+    spinoff = (catalog.spinoff_prefix != "") & np.isin(catalog.spinoff_prefix, judged_names)
+    blended[np.isin(catalog.collections, known_collections) | spinoff] *= KNOWN_FRANCHISE_FACTOR
     return Blend(scores=blended, evidence=evidence, judged=judged_mask, reasons=reasons)
 
 

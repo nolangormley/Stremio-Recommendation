@@ -18,7 +18,6 @@ from engine.graph import SHARED_SHRINKAGE, Graph
 
 CORATING = "corating"
 TMDB = "tmdb"
-POPULARITY = "popularity"
 # Pulls the fitted weights toward the starting weights. Small: the data decides.
 L2 = 1e-3
 INNER_FOLDS = 4
@@ -32,7 +31,8 @@ class ComponentCache:
     seed_ids: list[str]
     neighbors: np.ndarray  # (seeds, keep) title indices
     components: np.ndarray  # (seeds, keep, len(names))
-    popularity: np.ndarray  # Per title.
+    prior_names: list[str]
+    priors: np.ndarray  # (titles, len(prior_names))
     title_count: int
 
     @property
@@ -75,20 +75,22 @@ def build_cache(
         seed_ids=seed_ids,
         neighbors=neighbors,
         components=components,
-        popularity=catalog.popularity,
+        prior_names=["popularity", "era"],
+        priors=np.column_stack([catalog.popularity, catalog.era]),
         title_count=len(graph.title_ids),
     )
 
 
 def fold_matrix(cache: ComponentCache, seed_weights: dict[str, float]) -> np.ndarray:
-    """(titles, components + 1): each component summed over the seeds, weighted, plus popularity."""
+    """(titles, components + priors): each component summed over the seeds, weighted, then the priors."""
     position = cache.position
     rows = np.array([position[t] for t in seed_weights if t in position], dtype=np.int64)
     weights = np.array([seed_weights[t] for t in seed_weights if t in position])
-    matrix = np.zeros((cache.title_count, len(cache.names) + 1))
+    count = len(cache.names)
+    matrix = np.zeros((cache.title_count, count + len(cache.prior_names)))
     if rows.size:
-        np.add.at(matrix[:, :-1], cache.neighbors[rows].ravel(), (weights[:, None, None] * cache.components[rows]).reshape(-1, len(cache.names)))
-    matrix[:, -1] = cache.popularity
+        np.add.at(matrix[:, :count], cache.neighbors[rows].ravel(), (weights[:, None, None] * cache.components[rows]).reshape(-1, count))
+    matrix[:, count:] = cache.priors
     return matrix
 
 
@@ -127,13 +129,18 @@ def fit_weights(
 
 
 def starting_weights(
-    cache: ComponentCache, type_weights: dict[str, float], corating_weight: float, tmdb_weight: float, popularity: float
+    cache: ComponentCache, type_weights: dict[str, float], corating_weight: float, tmdb_weight: float, priors: dict[str, float]
 ) -> np.ndarray:
-    return np.array([*(type_weights.get(name, 1.0) for name in cache.names[:-2]), corating_weight, tmdb_weight, popularity])
+    return np.array([
+        *(type_weights.get(name, 1.0) for name in cache.names[:-2]),
+        corating_weight,
+        tmdb_weight,
+        *(priors.get(name, 0.0) for name in cache.prior_names),
+    ])
 
 
 def as_settings(cache: ComponentCache, weights: np.ndarray) -> dict[str, float]:
-    return {name: round(float(value), 4) for name, value in zip([*cache.names, POPULARITY], weights)}
+    return {name: round(float(value), 4) for name, value in zip([*cache.names, *cache.prior_names], weights)}
 
 
 @dataclass(frozen=True)

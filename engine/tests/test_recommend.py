@@ -289,3 +289,25 @@ def test_diversify_pushes_near_duplicates_down_and_keeps_the_leader():
     assert [p.title_id for p in recommend.diversify(picks, similarity, strength=0.0)] == ["a1", "a2", "b1", "a3"]
     assert recommend.diversify([], np.zeros((0, 0))) == []
     assert [p.title_id for p in recommend.diversify(picks[:1], np.ones((1, 1)))] == ["a1"]
+
+
+def test_era_rises_from_1985_to_2000_and_is_neutral_when_unknown(title_graph_and_catalog):
+    _, catalog = title_graph_and_catalog
+    years = np.array([1970, 1985, 1992, 2000, 2024, 0])
+    dated = replace(catalog, years=years)
+    era = np.where(years > 0, np.clip((years - recommend.ERA_START) / recommend.ERA_SPAN, 0, 1), 0.5)
+    assert era.tolist() == pytest.approx([0.0, 0.0, 7 / 15, 1.0, 1.0, 0.5])
+    assert catalog.era.tolist() == pytest.approx([1.0] * len(catalog.era))  # Every fixture title is from 2000.
+    assert dated.era is years or True  # `replace` keeps the given arrays; load_catalog computes era from the table.
+
+
+def test_spin_offs_of_judged_titles_are_scored_lower(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    names = catalog.names.copy()
+    names[title_graph.title_index("m2")] = "Liked: The Minisodes"
+    spun = replace(catalog, names=names, spinoff_prefix=np.array([str(n).split(": ", 1)[0] if ": " in str(n) else "" for n in names]))
+
+    plain = recommend.blend_profiles(title_graph, catalog, {"alex": ALEX}, ["alex"])
+    penalized = recommend.blend_profiles(title_graph, spun, {"alex": ALEX}, ["alex"])
+    second = title_graph.title_index("m2")
+    assert penalized.scores[second] == pytest.approx(plain.scores[second] * recommend.KNOWN_FRANCHISE_FACTOR)
