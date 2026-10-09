@@ -275,8 +275,17 @@ def test_explore_sample_undersamples_disliked_decades():
 
 
 
-def test_interleave_by_reason_spreads_clusters_and_keeps_the_leader():
-    pick = lambda title, reason, score: recommend.Recommendation(title, "movie", score, [reason] if reason else [])  # noqa: E731
-    picks = [pick("a1", "A", 9), pick("a2", "A", 8), pick("a3", "A", 7), pick("a4", "A", 6), pick("b1", "B", 5), pick("b2", "B", 4), pick("c1", None, 3)]
-    assert [p.title_id for p in recommend.interleave_by_reason(picks)] == ["a1", "a2", "b1", "b2", "c1", "a3", "a4"]
-    assert recommend.interleave_by_reason([]) == []
+def test_diversify_pushes_near_duplicates_down_and_keeps_the_leader():
+    pick = lambda title, score: recommend.Recommendation(title, "movie", score, [])  # noqa: E731
+    picks = [pick("a1", 10), pick("a2", 9), pick("b1", 8), pick("a3", 7)]
+    # a1, a2, a3 are near-duplicates of each other; b1 is unrelated.
+    similarity = np.array([
+        [1.0, 0.8, 0.0, 0.8],
+        [0.8, 1.0, 0.0, 0.8],
+        [0.0, 0.0, 1.0, 0.0],
+        [0.8, 0.8, 0.0, 1.0],
+    ])
+    assert [p.title_id for p in recommend.diversify(picks, similarity)] == ["a1", "b1", "a2", "a3"]
+    assert [p.title_id for p in recommend.diversify(picks, similarity, strength=0.0)] == ["a1", "a2", "b1", "a3"]
+    assert recommend.diversify([], np.zeros((0, 0))) == []
+    assert [p.title_id for p in recommend.diversify(picks[:1], np.ones((1, 1)))] == ["a1"]

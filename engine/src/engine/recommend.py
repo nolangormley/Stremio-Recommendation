@@ -39,9 +39,10 @@ MIN_AVG_RATING = 6.0
 KNOWN_FRANCHISE_FACTOR = 0.5
 SEED_BLOCK = 200
 EXPLAIN = 3
-# A list cycles through its "because you liked" groups, this many titles per
-# group per round, so that one cluster cannot fill the first screen.
-PER_REASON_PER_ROUND = 2
+# Diversity re-ranking (maximal marginal relevance): a pick's normalized score
+# is reduced by DIVERSITY times its similarity to the picks already placed, so
+# that one cluster (one director, one vibe) cannot fill the first screen.
+DIVERSITY = 0.5
 # Feedback verdicts, in the same SD units as ratings. Not tuned yet: the test
 # set gives the data to tune them.
 VERDICT_WEIGHTS = {"loved": 1.5, "fine": 0.0, "disliked": -1.5, "want": 0.5, "maybe": 0.0, "pass": -0.25}
@@ -316,20 +317,26 @@ def explain(graph: Graph, reasons: dict[int, list[tuple[float, int]]], candidate
     return list(seeds)[:EXPLAIN]
 
 
-def interleave_by_reason(picks: list[Recommendation], per_round: int = PER_REASON_PER_ROUND) -> list[Recommendation]:
-    """Reorder score-sorted picks so that each round takes `per_round` from each top-reason group.
+def diversify(picks: list[Recommendation], similarity: np.ndarray, strength: float = DIVERSITY) -> list[Recommendation]:
+    """Reorder score-sorted picks by maximal marginal relevance.
 
-    Groups are ordered by their best pick, so the first pick stays first.
+    `similarity` is the (picks x picks) similarity between them. Each step
+    places the pick with the highest normalized score minus `strength` times
+    its highest similarity to a pick already placed. The first pick stays first.
     """
-    groups: dict[str | None, list[Recommendation]] = {}
-    for pick in picks:
-        groups.setdefault(pick.because[0] if pick.because else None, []).append(pick)
-    result: list[Recommendation] = []
-    while len(result) < len(picks):
-        for group in groups.values():
-            result.extend(group[:per_round])
-            del group[:per_round]
-    return result
+    if len(picks) < 2:
+        return list(picks)
+    scores = np.array([pick.score for pick in picks])
+    scores = scores / scores.max() if scores.max() > 0 else scores
+    remaining = list(range(len(picks)))
+    placed: list[int] = []
+    penalty = np.zeros(len(picks))
+    while remaining:
+        best = max(remaining, key=lambda index: scores[index] - strength * penalty[index])
+        placed.append(best)
+        remaining.remove(best)
+        penalty = np.maximum(penalty, similarity[best])
+    return [picks[index] for index in placed]
 
 
 def recommend(
@@ -346,7 +353,7 @@ def recommend(
     A title that any member judged is left out. The popularity prior only
     reorders titles with positive taste evidence from at least one member,
     so that every pick has a reason. The top `count` by score are then
-    interleaved by their top reason (see `interleave_by_reason`).
+    re-ranked for diversity (see `diversify`).
     """
     blend = blend_profiles(graph, catalog, profiles, members, exclude, implicit)
     blended = blend.scores
@@ -371,7 +378,9 @@ def recommend(
             ))
             if len(picked) == count:
                 break
-        results[kind] = interleave_by_reason(picked)
+        indices = np.array([graph.title_index(pick.title_id) for pick in picked], dtype=np.int64)
+        among = blended_similarity(graph, indices)[indices] if len(picked) > 1 else np.zeros((len(picked), len(picked)))
+        results[kind] = diversify(picked, among)
     return results
 
 
