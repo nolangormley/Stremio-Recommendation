@@ -311,3 +311,11 @@ def test_spin_offs_of_judged_titles_are_scored_lower(title_graph_and_catalog):
     penalized = recommend.blend_profiles(title_graph, spun, {"alex": ALEX}, ["alex"])
     second = title_graph.title_index("m2")
     assert penalized.scores[second] == pytest.approx(plain.scores[second] * recommend.KNOWN_FRANCHISE_FACTOR)
+
+
+def test_mmr_order_starts_from_a_given_penalty():
+    scores = np.array([10.0, 9.0, 8.0])
+    similarity = np.eye(3)
+    # Without a penalty, score order. With the first candidate already "on screen", it goes last.
+    assert recommend.mmr_order(scores, similarity) == [0, 1, 2]
+    assert recommend.mmr_order(scores, similarity, penalty=np.array([1.0, 0.0, 0.0])) == [1, 2, 0]

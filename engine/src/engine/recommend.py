@@ -51,9 +51,9 @@ EXPLAIN = 3
 # is reduced by DIVERSITY times its similarity to the picks already placed, so
 # that one cluster (one director, one vibe) cannot fill the first screen.
 DIVERSITY = 0.5
-# Feedback verdicts, in the same SD units as ratings. Not tuned yet: the test
-# set gives the data to tune them.
-VERDICT_WEIGHTS = {"loved": 1.5, "fine": 0.0, "disliked": -1.5, "want": 0.5, "maybe": 0.0, "pass": -0.25}
+# Feedback verdicts, in the same SD units as ratings. "want" was swept on
+# 2026-10-09 (monotone gains up to 1.5); it is kept below "loved".
+VERDICT_WEIGHTS = {"loved": 1.5, "fine": 0.0, "disliked": -1.5, "want": 1.0, "maybe": 0.0, "pass": -0.25}
 # "maybe" is "not sure" for an unseen title. "pass" is a thumbs-down on the live page:
 # "not tonight". Both leave the title recommendable.
 UNSEEN_VERDICTS = {"want", "maybe", "pass"}
@@ -331,26 +331,35 @@ def explain(graph: Graph, reasons: dict[int, list[tuple[float, int]]], candidate
     return list(seeds)[:EXPLAIN]
 
 
-def diversify(picks: list[Recommendation], similarity: np.ndarray, strength: float = DIVERSITY) -> list[Recommendation]:
-    """Reorder score-sorted picks by maximal marginal relevance.
+def mmr_order(
+    scores: np.ndarray, similarity: np.ndarray, strength: float = DIVERSITY, penalty: np.ndarray | None = None
+) -> list[int]:
+    """Order candidates by maximal marginal relevance.
 
-    `similarity` is the (picks x picks) similarity between them. Each step
-    places the pick with the highest normalized score minus `strength` times
-    its highest similarity to a pick already placed. The first pick stays first.
+    `similarity` is the (candidates x candidates) similarity between them.
+    Each step takes the candidate with the highest normalized score minus
+    `strength` times its highest similarity to a candidate already placed.
+    `penalty` is an optional starting similarity to titles placed elsewhere
+    (for example, the cards already on screen).
     """
-    if len(picks) < 2:
-        return list(picks)
-    scores = np.array([pick.score for pick in picks])
-    scores = scores / scores.max() if scores.max() > 0 else scores
-    remaining = list(range(len(picks)))
+    scores = scores / scores.max() if scores.size and scores.max() > 0 else scores
+    remaining = list(range(len(scores)))
     placed: list[int] = []
-    penalty = np.zeros(len(picks))
+    penalty = np.zeros(len(scores)) if penalty is None else penalty.copy()
     while remaining:
         best = max(remaining, key=lambda index: scores[index] - strength * penalty[index])
         placed.append(best)
         remaining.remove(best)
         penalty = np.maximum(penalty, similarity[best])
-    return [picks[index] for index in placed]
+    return placed
+
+
+def diversify(picks: list[Recommendation], similarity: np.ndarray, strength: float = DIVERSITY) -> list[Recommendation]:
+    """Reorder score-sorted picks by maximal marginal relevance (see `mmr_order`). The first pick stays first."""
+    if len(picks) < 2:
+        return list(picks)
+    order = mmr_order(np.array([pick.score for pick in picks]), similarity, strength)
+    return [picks[index] for index in order]
 
 
 def recommend(

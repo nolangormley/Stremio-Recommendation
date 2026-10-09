@@ -27,6 +27,9 @@ from engine import recommend
 SESSION_REACTIONS = {"up": 0.6, "down": -0.6}
 SESSION_NEIGHBORS = 100
 COUNT_LIMIT = 20
+# The picks are chosen by maximal marginal relevance from this many top candidates,
+# also penalizing similarity to the cards on screen.
+DIVERSITY_POOL = 30
 
 
 @dataclass(frozen=True)
@@ -39,6 +42,7 @@ class Request:
     max_runtime: int | None = None
     session: dict[str, str] | None = None  # title id -> "up" | "neutral" | "down"
     shown: list[str] | None = None
+    screen: list[str] | None = None  # The cards on screen now; new picks are kept different from them.
     count: int = 3
 
 
@@ -130,7 +134,7 @@ class LiveEngine:
         allowed = self._filter_mask(request) & ~blend.judged
         allowed &= ~np.isin(self.graph.title_ids, list(hidden))
 
-        picks = []
+        pool: list[int] = []
         seen_collections: set[int] = set()
         candidates = np.flatnonzero(allowed)
         for candidate in candidates[np.argsort(-scores[candidates])]:
@@ -139,10 +143,23 @@ class LiveEngine:
                 if collection in seen_collections:
                     continue
                 seen_collections.add(collection)
-            picks.append(self._describe(int(candidate), scores, reasons, liked_in_session))
-            if len(picks) == min(request.count, COUNT_LIMIT):
+            pool.append(int(candidate))
+            if len(pool) == DIVERSITY_POOL:
                 break
-        return {"picks": picks}
+
+        count = min(request.count, COUNT_LIMIT)
+        chosen = self._diverse(pool, scores, [self.index_of[t] for t in request.screen or [] if t in self.index_of])[:count]
+        return {"picks": [self._describe(candidate, scores, reasons, liked_in_session) for candidate in chosen]}
+
+    def _diverse(self, pool: list[int], scores: np.ndarray, screen: list[int]) -> list[int]:
+        """Order the pool by maximal marginal relevance, starting from its similarity to the cards on screen."""
+        if len(pool) < 2:
+            return pool
+        indices = np.array(pool)
+        similarity = graph_module.blended_similarity(self.graph, indices)
+        penalty = similarity[screen].max(axis=0) if screen else None
+        order = recommend.mmr_order(scores[indices], similarity[indices], penalty=penalty)
+        return [pool[position] for position in order]
 
     def _describe(self, index: int, scores: np.ndarray, reasons: dict, liked_in_session: dict[int, list[int]]) -> dict:
         names = self.catalog.names
@@ -188,6 +205,7 @@ def parse_request(body: dict) -> Request:
         max_runtime=optional_int("maxRuntime"),
         session=session,
         shown=[title_id for title_id in body.get("shown") or [] if isinstance(title_id, str)],
+        screen=[title_id for title_id in body.get("screen") or [] if isinstance(title_id, str)],
         count=optional_int("count") or 3,
     )
 

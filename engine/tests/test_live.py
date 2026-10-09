@@ -110,7 +110,7 @@ def test_parse_request_validates_input():
     request = live.parse_request({"members": ["alex"], "kind": "series", "genres": ["Comedy"], "yearMin": 2000,
                                   "session": {"a1": "up"}, "shown": ["b1"], "count": 4})
     assert request == live.Request(members=["alex"], kind="series", genres=["Comedy"], year_min=2000,
-                                   session={"a1": "up"}, shown=["b1"], count=4)
+                                   session={"a1": "up"}, shown=["b1"], screen=[], count=4)
     assert live.parse_request({"members": ["alex"], "kind": "either"}).kind is None
     for bad in ({}, {"members": []}, {"members": ["alex"], "yearMin": "2000"}, {"members": ["alex"], "session": {"a1": "love"}}):
         with pytest.raises(ValueError):
@@ -141,3 +141,13 @@ def test_titles_without_runtime_are_served_and_filtered_out_by_length(engine):
     show = next(pick for pick in engine.recommend(live.Request(members=["alex"], kind="series", count=5))["picks"] if pick["id"] == "s3")
     assert show["runtime"] is None
     assert "s3" not in ids(engine.recommend(live.Request(members=["alex"], max_runtime=200, count=10)))
+
+
+def test_picks_are_diverse_and_avoid_the_cards_on_screen(engine):
+    # a2 and a3 share a director with each other; without diversity a2 then a3 would lead.
+    plain = ids(engine.recommend(live.Request(members=["alex"], kind="movie", count=3)))
+    assert plain[0] == "a2"
+    assert "b2" in plain  # The comedy gets in ahead of a second thriller.
+    with_screen = ids(engine.recommend(live.Request(members=["alex"], kind="movie", count=1, screen=["a2"], shown=["a2"])))
+    assert with_screen == ["b2"]
+    assert live.parse_request({"members": ["alex"], "screen": ["a2", 3]}).screen == ["a2"]

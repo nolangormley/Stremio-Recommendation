@@ -133,6 +133,7 @@ function requestBody(count) {
 		maxRuntime: state.kind === 'series' ? null : RUNTIMES[state.runtime].value,
 		session: state.session,
 		shown: state.shown,
+		screen: state.slots.filter(Boolean).map((pick) => pick.id),
 		count
 	}
 }
