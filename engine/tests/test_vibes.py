@@ -28,8 +28,9 @@ def test_reviews_count_less_than_the_overview():
     own, _ = vibes.emotion_rates("dread dread", LEXICON)
     rates, count = vibes.title_rates("dread dread", "", ["delight delight"], LEXICON)
     assert count == 4
-    assert rates[vibes.EMOTIONS.index("fear")] == pytest.approx(1 / 1.5)
-    assert rates[vibes.EMOTIONS.index("joy")] == pytest.approx(0.5 / 1.5)
+    weight = vibes.REVIEW_WEIGHT
+    assert rates[vibes.EMOTIONS.index("fear")] == pytest.approx(1 / (1 + weight))
+    assert rates[vibes.EMOTIONS.index("joy")] == pytest.approx(weight / (1 + weight))
     # Without an overview the reviews stand alone.
     alone, _ = vibes.title_rates("", "", ["delight"], LEXICON)
     assert alone[vibes.EMOTIONS.index("joy")] == 1.0
@@ -61,6 +62,7 @@ def test_idf_weighting_discounts_common_words():
 def test_build_scores_titles_against_the_corpus(monkeypatch):
     monkeypatch.setattr(vibes, "load_lexicon", lambda: LEXICON)
     monkeypatch.setattr(vibes, "MIN_TOKENS", 3)
+    monkeypatch.setattr(vibes, "Z_TOKEN_CAP", 3)
     with duckdb.connect() as con:
         con.execute("CREATE TABLE tmdb_text (title_id VARCHAR, overview VARCHAR, tagline VARCHAR, reviews VARCHAR[])")
         con.executemany("INSERT INTO tmdb_text VALUES (?, ?, ?, ?)", [
@@ -75,3 +77,11 @@ def test_build_scores_titles_against_the_corpus(monkeypatch):
     assert "tense" in rows["scary"]
     assert rows["happy"] == ["feel-good"]
     assert rows["plain"] == [] and rows["short"] == []
+
+
+def test_longer_texts_get_larger_z_scores_up_to_the_cap():
+    rates = np.full((3, 8), 0.2)
+    tokens = np.array([25, 100, 10_000])
+    z = vibes.z_scored(rates, tokens, np.full(8, 0.1), np.full(8, 0.1), median_tokens=100.0)
+    assert z[0, 0] == pytest.approx(0.5) and z[1, 0] == pytest.approx(1.0)
+    assert z[2, 0] == pytest.approx(np.sqrt(vibes.Z_TOKEN_CAP / 100))

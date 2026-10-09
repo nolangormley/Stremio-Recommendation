@@ -29,11 +29,15 @@ TAGS = {
     "feel-good": ("joy",),
     "twisty": ("surprise",),
 }
-# Reviews are longer than overviews and speak about the viewer, so they count less.
-REVIEW_WEIGHT = 0.5
+# Reviews are longer than overviews and speak about the viewer, so they count little.
+REVIEW_WEIGHT = 0.25
 MAX_REVIEWS = 3
 MAX_REVIEW_CHARS = 2000
-MIN_TOKENS = 12  # Fewer tokens than this gives no tags.
+# Fewer tokens than this gives no tags: in a 12-word synopsis one rare word decides.
+MIN_TOKENS = 20
+# A share measured over more tokens is better evidence, so its z-score is scaled
+# by sqrt(tokens / median), with tokens capped at Z_TOKEN_CAP.
+Z_TOKEN_CAP = 400
 Z_MIN = 0.75
 MAX_TAGS = 2
 TOKEN = re.compile(r"[a-z][a-z']+")
@@ -96,6 +100,12 @@ def tags_for(z_scores: np.ndarray) -> list[str]:
     return [tag for tag in ranked[:MAX_TAGS] if scored[tag] >= Z_MIN]
 
 
+def z_scored(rates: np.ndarray, tokens: np.ndarray, mean: np.ndarray, spread: np.ndarray, median_tokens: float) -> np.ndarray:
+    """Standardize each emotion share, scaled up for longer texts (see Z_TOKEN_CAP)."""
+    evidence = np.sqrt(np.minimum(tokens, Z_TOKEN_CAP) / max(median_tokens, 1.0))
+    return (rates - mean) / spread * evidence[:, None]
+
+
 def inverse_document_frequency(documents: list[str]) -> dict[str, float]:
     """log(N / df) per token over `documents`, for the tokens that appear in more than one."""
     frequency: Counter[str] = Counter()
@@ -123,7 +133,7 @@ def build(con: duckdb.DuckDBPyConnection) -> int:
     mean = rates[enough].mean(axis=0) if enough.any() else np.zeros(len(EMOTIONS))
     spread = rates[enough].std(axis=0) if enough.any() else np.ones(len(EMOTIONS))
     spread[spread == 0] = 1
-    z_scores = (rates - mean) / spread
+    z_scores = z_scored(rates, tokens, mean, spread, float(np.median(tokens[enough])) if enough.any() else 1.0)
 
     records = [
         (title_id, int(count), *rate.tolist(), tags_for(z) if count >= MIN_TOKENS else [])
