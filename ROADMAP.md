@@ -128,7 +128,8 @@ Each chunk is sized for about one evening.
 
 ## 11. Worker loop (from 2026-10-28)
 A scheduled Claude run picks up one chunk at a time, deploys it to winnie, and logs it on the Picks Lab page (https://claude.ai/artifact/5NHDVwrEAgvG42V32QKB15).
-- [ ] Questions card on `/rate`: open questions from `.cache/questions.json` on winnie, answered with one tap or a short text, stored back in the same file. The worker reads answers from here and from Picks Lab.
+- [x] Questions card on `/rate`: open questions from `.cache/questions.json` on winnie, answered with one tap or a short text, stored back in the same file. The worker reads answers from here and from Picks Lab.
+  Done 2026-10-28: `lib/questions.js`, `GET /api/questions`, `POST /api/questions/:id/answer`, `public/questions.js`. An answer is an option, a text, or both; it is tagged with the selected profile.
 - [ ] Screenshot step: the worker captures `/rate` and `/live` after each deploy for the run log.
 
 ## Notes
