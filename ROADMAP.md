@@ -126,6 +126,11 @@ Each chunk is sized for about one evening.
 - [x] Neighbors per seed 100 -> 300 (swept under the new weights: AUC 0.870 -> 0.878, liked-vs-let-down 0.773 -> 0.783, series 0.895 -> 0.904; flat beyond 300). "Not interested" -0.75 and shrinkage 2.0 re-confirmed.
 - Production config at the end of the session, same data and folds as its start: AUC 0.834 -> 0.878, movies 0.867 -> 0.891, series 0.867 -> 0.904, liked-vs-let-down 0.765 -> 0.783, recall@100 0.298 -> 0.312. Test set 0.59 -> 0.68 (popularity 0.73, within noise).
 
+## 11. Worker loop (from 2026-10-28)
+A scheduled Claude run picks up one chunk at a time, deploys it to winnie, and logs it on the Picks Lab page (https://claude.ai/artifact/5NHDVwrEAgvG42V32QKB15).
+- [ ] Questions card on `/rate`: open questions from `.cache/questions.json` on winnie, answered with one tap or a short text, stored back in the same file. The worker reads answers from here and from Picks Lab.
+- [ ] Screenshot step: the worker captures `/rate` and `/live` after each deploy for the run log.
+
 ## Notes
 - `recommend.js` currently reads `ratings.householdRatings()`, the mean rating across profiles.
   This is temporary until chunk 5.
