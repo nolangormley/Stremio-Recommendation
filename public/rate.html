@@ -130,6 +130,18 @@
 	.progress { height: 4px; background: var(--raised); border-radius: 2px; overflow: hidden; margin-bottom: 12px; }
 	.progress div { height: 100%; background: var(--accent); }
 	.toolbar { margin-top: 20px; }
+
+	#questions:empty { display: none; }
+	#questions { display: grid; gap: 10px; margin-bottom: 14px; }
+	.question { background: var(--surface); border: 1px solid var(--accent); border-radius: 12px; padding: 12px 14px; }
+	.question-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--faint); }
+	.question-text { font-size: 15px; font-weight: 600; margin: 4px 0; }
+	.question-context { font-size: 13px; color: var(--muted); line-height: 1.4; margin: 0 0 10px; }
+	.question-options { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+	.question-options button { font-size: 14px; padding: 8px 12px; }
+	.question-free { display: flex; gap: 6px; }
+	.question-free input { flex: 1; min-width: 0; font: inherit; font-size: 14px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+	.question-done { font-size: 14px; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -144,6 +156,7 @@
 	<div id="setup" hidden>Add a person to start rating.</div>
 
 	<div id="app" hidden>
+		<div id="questions"></div>
 		<div class="tabs">
 			<button data-tab="deck">Quick-fire</button>
 			<button data-tab="history">Watch history</button>
@@ -525,8 +538,13 @@ document.getElementById('refreshBtn').onclick = async () => {
 </script>
 <script src="media.js"></script>
 <script src="feedback.js"></script>
+<script src="questions.js"></script>
 <script>
-renderProfiles().then(() => { if (state.profile) renderTab() })
+renderProfiles().then(() => {
+	if (!state.profile) return
+	renderTab()
+	loadQuestions()
+})
 </script>
 </body>
 </html>
