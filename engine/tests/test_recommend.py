@@ -327,3 +327,29 @@ def test_catalog_cards_carry_vibes(title_graph_and_catalog):
     tagged = replace(catalog, vibes=[["tense"] if title_id == "s1" else [] for title_id in title_graph.title_ids])
     output = recommend.catalogs(title_graph, tagged, {"alex": ALEX})
     assert output["profiles"]["alex"]["series"][0]["vibes"] == ["tense"]
+
+
+def test_hub_factors_damp_only_seeds_above_the_median_mass():
+    similarities = np.array([
+        [1.0, 1.0, 1.0, 1.0],  # mass 4: the hub.
+        [1.0, 1.0, 0.0, 0.0],  # mass 2: the median.
+        [0.5, 0.5, -1.0, 0.0],  # mass 1: negatives do not count; sparse seeds are not boosted.
+    ])
+    assert recommend.hub_factors(similarities, damping=1.0).tolist() == pytest.approx([0.5, 1.0, 1.0])
+    assert recommend.hub_factors(similarities, damping=0.5).tolist() == pytest.approx([0.5 ** 0.5, 1.0, 1.0])
+    assert recommend.hub_factors(similarities, damping=0.0).tolist() == [1.0, 1.0, 1.0]
+    assert recommend.hub_factors(np.zeros((2, 3)), damping=1.0).tolist() == [1.0, 1.0]
+
+
+def test_score_profile_applies_hub_factors_to_each_seed(title_graph_and_catalog):
+    title_graph, _ = title_graph_and_catalog
+    weights = recommend.seed_weights(ALEX)
+    seeds = np.array([title_graph.title_index(title_id) for title_id in weights])
+    neighbors, similarities = recommend.seed_neighbors(title_graph, seeds)
+    expected = np.zeros(len(title_graph.title_ids))
+    factors = recommend.hub_factors(similarities, damping=1.0)
+    np.add.at(expected, neighbors, (np.array(list(weights.values())) * factors)[:, None] * similarities)
+
+    damped, _ = recommend.score_profile(title_graph, weights, hub_damping=1.0)
+    assert damped == pytest.approx(expected)
+    assert factors.min() < 1.0  # The fixture has a hub, so the check is not trivial.

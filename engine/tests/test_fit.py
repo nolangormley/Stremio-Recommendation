@@ -24,7 +24,7 @@ def test_fold_matrix_matches_production_scoring(title_graph_and_catalog):
     start = fit.starting_weights(cache, graph.TYPE_WEIGHTS, graph.CORATING_WEIGHT, graph.TMDB_RECS_WEIGHT, {})
 
     matrix = fit.fold_matrix(cache, weights)
-    production, _ = recommend.score_profile(title_graph, weights, keep=5)
+    production, _ = recommend.score_profile(title_graph, weights, keep=5, hub_damping=0.0)
     assert matrix @ start == pytest.approx(production)
 
 

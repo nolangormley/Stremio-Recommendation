@@ -29,9 +29,10 @@ from engine.graph import CORATING_WEIGHT, Graph, blended_similarity
 # NOT_INTERESTED_WEIGHT is in standard deviations of the profile's ratings
 # (tuned with `engine evaluate`, 2026-10-03). POPULARITY_PRIOR is added times
 # each title's popularity (0-1) before each member's scores are scaled
-# (fitted by `engine fit`, 2026-10-09).
+# (fitted by `engine fit`, 2026-10-09; raised to 3.0 with HUB_DAMPING on
+# 2026-10-28, which keeps recall at the level it had before the damping).
 NOT_INTERESTED_WEIGHT = -0.75
-POPULARITY_PRIOR = 2.363
+POPULARITY_PRIOR = 3.0
 # ERA_PRIOR is added times each title's era (0 for releases up to ERA_START,
 # rising to 1 by ERA_START + ERA_SPAN, 0.5 when the year is unknown). Swept and
 # fitted on 2026-10-09; the first prior that improved ranking within a kind.
@@ -40,6 +41,12 @@ ERA_START = 1985
 ERA_SPAN = 15
 # Swept on 2026-10-09: monotone gains to 300, flat beyond.
 NEIGHBORS_PER_SEED = 300
+# A seed with a large neighborhood mass (a long network series shares crew with
+# hundreds of titles) adds to many titles strongly and fills a row with one
+# cluster. Each seed above the median mass has its contributions multiplied by
+# (median mass / own mass) ** HUB_DAMPING, so the seed weight decides the pull,
+# not the mass. Swept on 2026-10-28 with POPULARITY_PRIOR 3.0: AUC 0.868 -> 0.882.
+HUB_DAMPING = 1.0
 MIN_AVG_RATING = 6.0
 # Score multiplier for a title in a franchise (TMDB collection) that the profile
 # already judged, or a spin-off named "<judged title>: ...". The profile knows
@@ -261,8 +268,25 @@ def seed_neighbors(
     return neighbors, similarities
 
 
+def hub_factors(similarities: np.ndarray, damping: float = HUB_DAMPING) -> np.ndarray:
+    """A multiplier per seed row: (median mass / row mass) ** damping, at most 1.
+
+    Mass is the sum of a row's positive similarities. Only seeds above the
+    median mass are damped; a seed with a sparse neighborhood is not boosted.
+    """
+    mass = similarities.clip(min=0).sum(axis=1)
+    if damping == 0 or not (mass > 0).any():
+        return np.ones(len(mass))
+    reference = np.median(mass[mass > 0])
+    return np.minimum(1.0, (reference / np.maximum(mass, reference)) ** damping)
+
+
 def score_profile(
-    graph: Graph, weights: dict[str, float], keep: int = NEIGHBORS_PER_SEED, corating_weight: float = CORATING_WEIGHT
+    graph: Graph,
+    weights: dict[str, float],
+    keep: int = NEIGHBORS_PER_SEED,
+    corating_weight: float = CORATING_WEIGHT,
+    hub_damping: float = HUB_DAMPING,
 ) -> tuple[np.ndarray, dict[int, list[tuple[float, int]]]]:
     """Return a score per title, plus the positive (contribution, seed index) pairs per candidate."""
     index_of = {title_id: index for index, title_id in enumerate(graph.title_ids)}
@@ -275,7 +299,7 @@ def score_profile(
     seeds = np.array([index for index, _ in pairs])
     seed_weight = np.array([weight for _, weight in pairs])
     neighbors, similarities = seed_neighbors(graph, seeds, keep, corating_weight)
-    contributions = seed_weight[:, None] * similarities
+    contributions = (seed_weight * hub_factors(similarities, hub_damping))[:, None] * similarities
     np.add.at(scores, neighbors, contributions)
     for row in np.flatnonzero(seed_weight > 0):
         for candidate, contribution in zip(neighbors[row], contributions[row]):

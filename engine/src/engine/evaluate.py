@@ -40,6 +40,7 @@ class Params:
     popularity: float = recommend.POPULARITY_PRIOR
     era: float = recommend.ERA_PRIOR
     quality: float = 0.0
+    hub_damping: float = recommend.HUB_DAMPING
 
 
 @dataclass(frozen=True)
@@ -154,7 +155,9 @@ class NeighborCache:
         rows = np.array([self.position[t] for t in weights if t in self.position], dtype=np.int64)
         seed_weight = np.array([weights[t] for t in weights if t in self.position])
         scores = np.zeros(len(self.graph.title_ids))
-        np.add.at(scores, neighbors[rows, :params.keep], seed_weight[:, None] * similarities[rows, :params.keep])
+        kept = similarities[rows, :params.keep]
+        seed_weight = seed_weight * recommend.hub_factors(kept, params.hub_damping)
+        np.add.at(scores, neighbors[rows, :params.keep], seed_weight[:, None] * kept)
         return scores + params.popularity * self.popularity + params.era * self.era + params.quality * self.quality
 
 
@@ -195,7 +198,7 @@ def evaluate(
 def params_label(params: Params) -> str:
     return (
         f"engine co={params.corating} k={params.keep} ni={params.not_interested} un={params.unseen} "
-        f"im={params.implicit} pop={params.popularity} era={params.era} q={params.quality}"
+        f"im={params.implicit} pop={params.popularity} era={params.era} q={params.quality} hub={params.hub_damping}"
     )
 
 
@@ -210,6 +213,7 @@ def sweep(base: Params) -> list[Params]:
         "popularity": [0.0, 0.25, 0.5, 1.0, 2.0],
         "era": [0.0, 0.5, 1.0, 2.0],
         "quality": [0.0, 0.25, 0.5, 1.0, 2.0],
+        "hub_damping": [0.0, 0.25, 0.5, 0.75, 1.0],
     }
     configs = [base]
     for name, values in options.items():
