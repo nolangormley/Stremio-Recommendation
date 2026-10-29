@@ -384,7 +384,8 @@ async function showCard() {
 		el('div', { className: 'title', textContent: card.name }),
 		el('div', { className: 'sub' }, [
 			[card.year, card.type === 'series' ? 'Show' : 'Movie'].filter(Boolean).join(' · '),
-			...(card.watched ? [' · ', el('span', { className: 'watched', textContent: watchedLabel(card) })] : [])
+			...(card.watched ? [' · ', el('span', { className: 'watched', textContent: watchedLabel(card) })] : []),
+			...(card.seenBy ? [' · ', el('span', { className: 'watched', textContent: `Rated by ${card.seenBy}` })] : [])
 		]),
 		el('p', { className: 'overview', textContent: card.overview }),
 		scale,

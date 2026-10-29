@@ -142,3 +142,28 @@ test('nextCards does not fetch the pool when watched titles fill the batch', asy
 	assert.equal(cards[0].watched, true)
 	assert.deepEqual(tmdbClient.calls.discover, [])
 })
+
+test('pickCards serves titles seen by another profile first, in pool order', () => {
+	const card = (id) => ({ id })
+	const pool = { movie: { items: [card('m1'), card('m2'), card('m3'), card('m4')] } }
+	const seenBy = new Map([['m3', 'sam'], ['m4', 'sam']])
+	const cards = deck.pickCards(pool, new Set(), ['movie'], 10, seenBy)
+
+	assert.deepEqual(cards.map((entry) => entry.id), ['m3', 'm4', 'm1', 'm2'])
+	assert.equal(cards[0].seenBy, 'sam')
+	assert.equal(cards[2].seenBy, undefined)
+})
+
+test('nextCards puts pool titles that another profile rated first', async () => {
+	await deck.nextCards({ tmdbClient: fakeTmdb(), profile: 'alex', types: ['movie'], count: 6 })
+	ratings.createProfile('sam')
+	ratings.judge('sam', 'tt-movie-4', { rating: 7 })
+	ratings.judge('sam', 'tt-movie-2', { verdict: 'loved' })
+	ratings.judge('sam', 'tt-movie-1', { unseen: true })
+	ratings.judge('sam', 'tt-movie-3', { verdict: 'want' })
+
+	const cards = await deck.nextCards({ tmdbClient: fakeTmdb(), profile: 'alex', types: ['movie'], count: 4 })
+
+	assert.deepEqual(cards.map((card) => card.id), ['tt-movie-2', 'tt-movie-4', 'tt-movie-0', 'tt-movie-1'])
+	assert.equal(cards[0].seenBy, 'sam')
+})
