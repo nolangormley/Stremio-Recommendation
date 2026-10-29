@@ -142,7 +142,10 @@ The first worker question ("what bugs you most?") got two answers: "picks feel r
   The share of ratings falls with depth: 43% in the top 200 movies, 12% at 800-1000; for series 26% -> 5%. Pre-1990 is only 6% of the pool (118 cards), so it is not the problem.
   Meanwhile 146 watched titles (ngormley) and 388 (Tiff, shared history) waited in the Watch history tab, which has no overview and a small 1-10 row.
   Now the deck serves those first as full cards ("In your Stremio history", newest first, with "Barely watched" = dismiss), then the TMDB pool. No ranking code changed, so no eval.
-- [ ] Deck order after the history: rank the TMDB pool by the chance the profile has seen a title (for Tiff mainly; ngormley's pool is used up), measured as ratings per 100 taps.
+- [x] Deck order after the history (2026-10-29): in the TMDB pool, titles that another profile has rated (a rating, or a loved/fine/disliked verdict) come first, in vote-count order, with a "Rated by <profile>" label.
+  Tiff answered "we watch most things together", so a title ngormley has seen is the best sign that she has seen it too. That puts 257 movies and 127 series ahead of the rest of her pool.
+  ngormley's own pool order: seen share falls with vote rank (movies 44% in the top 200 to 12% at 800-1000), so vote-count order stays as the fallback. Year adds little once rank is known.
+  Not measured yet: Tiff has no judgements. Check her ratings per 100 taps after her first sessions. No ranking code changed, so no eval.
 - [ ] Day-to-day rotation of the Stremio rows, if "repetitive" means "the same list every day" (asked on 2026-10-28).
 
 ## Notes
