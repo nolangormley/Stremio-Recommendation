@@ -64,6 +64,7 @@
 	}
 	.card .title { font-size: 18px; font-weight: 600; }
 	.card .sub { font-size: 13px; color: var(--muted); margin: 2px 0 8px; }
+	.card .watched { color: var(--accent); }
 	.card .overview {
 		font-size: 13px;
 		color: var(--muted);
@@ -172,7 +173,7 @@
 			<div id="card"></div>
 			<div class="footer">
 				<span id="counter"></span>
-				<span class="keys">1–9, 0 = 10 · N haven't seen · X not interested · S skip · Z undo</span>
+				<span class="keys">1–9, 0 = 10 · N haven't seen · X not interested · D barely watched · S skip · Z undo</span>
 			</div>
 		</section>
 
@@ -381,16 +382,24 @@ async function showCard() {
 	container.replaceChildren(el('div', { className: 'card' }, [
 		el('img', { className: 'poster', src: card.poster || '', alt: '' }),
 		el('div', { className: 'title', textContent: card.name }),
-		el('div', { className: 'sub', textContent: [card.year, card.type === 'series' ? 'Show' : 'Movie'].filter(Boolean).join(' · ') }),
+		el('div', { className: 'sub' }, [
+			[card.year, card.type === 'series' ? 'Show' : 'Movie'].filter(Boolean).join(' · '),
+			...(card.watched ? [' · ', el('span', { className: 'watched', textContent: watchedLabel(card) })] : [])
+		]),
 		el('p', { className: 'overview', textContent: card.overview }),
 		scale,
 		el('div', { className: 'actions' }, [
 			el('button', { textContent: "Haven't seen", onclick: () => decide('unseen') }),
 			el('button', { textContent: 'Not interested', className: 'low', onclick: () => decide('notInterested') }),
+			...(card.watched ? [el('button', { textContent: 'Barely watched', title: 'Played briefly, no rating', onclick: () => decide('dismissed') })] : []),
 			el('button', { textContent: 'Skip', onclick: () => decide('skip') }),
 			el('button', { textContent: 'Undo', disabled: !state.undoStack.length, onclick: undo })
 		])
 	]))
+}
+
+function watchedLabel(card) {
+	return `In your Stremio history, ${new Date(card.lastWatched).toLocaleDateString()}`
 }
 
 function updateCounter() {
@@ -411,6 +420,8 @@ function decide(action, rating) {
 		saveJudgement(card.id, { unseen: true })
 	} else if (action === 'notInterested') {
 		saveJudgement(card.id, { notInterested: true })
+	} else if (action === 'dismissed') {
+		saveJudgement(card.id, { dismissed: true })
 	} else {
 		state.skipped.add(card.id)
 	}
@@ -433,6 +444,7 @@ document.addEventListener('keydown', (event) => {
 	if (/^[0-9]$/.test(key)) decide('rate', key === '0' ? 10 : Number(key))
 	else if (key === 'n') decide('unseen')
 	else if (key === 'x') decide('notInterested')
+	else if (key === 'd' && state.queue[0]?.watched) decide('dismissed')
 	else if (key === 's' || key === 'arrowright') decide('skip')
 	else if (key === 'z' || key === 'backspace') undo()
 	else return

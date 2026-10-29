@@ -2,7 +2,7 @@
 
 - `server.js`: Express routes for the addon, the `/rate` and `/live` pages, and the JSON API (including `/api/live` and `/api/live/options`) (`/api/profiles`, `/api/watched`, `/api/deck`, `/api/ratings`, `/api/refresh`).
 - `ratings.js`: per-profile judgements (a 1-10 rating, or one of unseen, notInterested, dismissed) in `.cache/ratings.json`. `parseJudgement()` validates API input; `householdRatings()` feeds the recommender.
-- `deck.js`: the quick-fire queue. It pages TMDB discover by vote count, caches the pool in `.cache/deck-pool.json`, and returns titles that the profile has not judged. Calls are serialized.
+- `deck.js`: the quick-fire queue. It serves the profile's unjudged Stremio history first (`watched: true` cards, newest first; `/api/deck` passes them in and adds TMDB overviews with `details.js`), then pages TMDB discover by vote count, caches the pool in `.cache/deck-pool.json`, and returns titles that the profile has not judged. Calls are serialized. Without the Stremio history, the deck serves the pool only.
 - `recommend.js`: the TMDB-based recommender, with genre coverage. `isRecentlyWatched()` counts any played title, including titles that Stremio stores as `removed`/`temp` because they were never added to the library.
 - `history.js`: `pendingHistory()` gives the watched titles that a profile has not rated or dismissed yet. The Stremio history is shared, so only that profile's judgements hide a title.
 - `details.js`: `withDetails()` adds a TMDB overview, the best YouTube trailer key (`pickTrailer()`: official English trailer, then any trailer, then a teaser), and IMDb and Rotten Tomatoes links (RT has no API, so the link opens its search) to each card. Cached per title in `.cache/card-details.json`.

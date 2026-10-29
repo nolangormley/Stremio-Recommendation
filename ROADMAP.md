@@ -137,7 +137,12 @@ The first worker question ("what bugs you most?") got two answers: "picks feel r
 - [x] Hub damping (`HUB_DAMPING` 1.0): a seed whose neighborhood mass is above the profile median has its pull scaled by median / mass. Long network series are hubs (House, Law & Order, ER: mass about 50 vs. a series median of 24), and House was a reason for 26 of 50 series picks. Now 16; the movie row changes 11 of 50 titles.
   An uncapped version (it also boosted sparse seeds) cut House to 8 but pushed The Dudesons Movie and Jackass up the movie row, so the factor is capped at 1.
   Damping alone costs recall (popular hubs lose pull), so POPULARITY_PRIOR goes 2.363 -> 3.0. Same data and folds: AUC 0.870 -> 0.884, movies 0.882 -> 0.888, series 0.890 -> 0.895, recall@100 0.293 -> 0.294, rated-only 0.797 -> 0.792 (noise ±0.06). Test set 0.673 -> 0.687 (interval 0.56-0.80). A quality prior (q=1-2) adds about +0.03 recall on top; not adopted, since production has no quality prior yet.
-- [ ] Rating flow: find what is tedious in `/rate` (deck order, too many unknown titles, taps per title) and fix the worst part.
+- [x] Rating flow (2026-10-29): watched titles first in Quick-fire.
+  Measured: ngormley had judged the whole deck (1,993 of 1,993 cards), so Quick-fire was empty, and 53% of all deck taps were "haven't seen" (1,062 vs. 381 ratings).
+  The share of ratings falls with depth: 43% in the top 200 movies, 12% at 800-1000; for series 26% -> 5%. Pre-1990 is only 6% of the pool (118 cards), so it is not the problem.
+  Meanwhile 146 watched titles (ngormley) and 388 (Tiff, shared history) waited in the Watch history tab, which has no overview and a small 1-10 row.
+  Now the deck serves those first as full cards ("In your Stremio history", newest first, with "Barely watched" = dismiss), then the TMDB pool. No ranking code changed, so no eval.
+- [ ] Deck order after the history: rank the TMDB pool by the chance the profile has seen a title (for Tiff mainly; ngormley's pool is used up), measured as ratings per 100 taps.
 - [ ] Day-to-day rotation of the Stremio rows, if "repetitive" means "the same list every day" (asked on 2026-10-28).
 
 ## Notes

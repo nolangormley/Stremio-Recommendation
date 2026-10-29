@@ -100,3 +100,45 @@ test('pickCards alternates types and skips judged titles', () => {
 
 	assert.deepEqual(cards.map((entry) => entry.id), ['m1', 's1', 'm3'])
 })
+
+test('nextCards serves watched titles first, then the pool', async () => {
+	const watched = [
+		{ id: 'tt-w1', type: 'series', name: 'Watched show', lastWatched: '2026-10-28T00:00:00Z' },
+		{ id: 'tt-w2', type: 'movie', name: 'Watched film', lastWatched: '2026-10-27T00:00:00Z' }
+	]
+	const cards = await deck.nextCards({ tmdbClient: fakeTmdb(), profile: 'alex', types: ['movie', 'series'], count: 4, watched })
+
+	assert.deepEqual(cards.map((card) => card.id), ['tt-w1', 'tt-w2', 'tt-movie-0', 'tt-tv-0'])
+	assert.deepEqual(cards[0], {
+		id: 'tt-w1',
+		type: 'series',
+		name: 'Watched show',
+		year: null,
+		poster: 'https://images.metahub.space/poster/medium/tt-w1/img',
+		overview: '',
+		watched: true,
+		lastWatched: '2026-10-28T00:00:00Z'
+	})
+})
+
+test('nextCards leaves out watched titles of other types or already judged', async () => {
+	ratings.judge('alex', 'tt-w1', { unseen: true })
+	const watched = [
+		{ id: 'tt-w1', type: 'movie', name: 'Judged', lastWatched: '2026-10-28T00:00:00Z' },
+		{ id: 'tt-w2', type: 'series', name: 'Other type', lastWatched: '2026-10-28T00:00:00Z' },
+		{ id: 'tt-w3', type: 'movie', name: 'Kept', lastWatched: '2026-10-28T00:00:00Z' }
+	]
+	const cards = await deck.nextCards({ tmdbClient: fakeTmdb(), profile: 'alex', types: ['movie'], count: 2, watched })
+
+	assert.deepEqual(cards.map((card) => card.id), ['tt-w3', 'tt-movie-0'])
+})
+
+test('nextCards does not fetch the pool when watched titles fill the batch', async () => {
+	const tmdbClient = fakeTmdb()
+	const watched = [{ id: 'tt-movie-0', type: 'movie', name: 'Movie 0', lastWatched: '2026-10-28T00:00:00Z' }]
+	const cards = await deck.nextCards({ tmdbClient, profile: 'alex', types: ['movie'], count: 1, watched })
+
+	assert.deepEqual(cards.map((card) => card.id), ['tt-movie-0'])
+	assert.equal(cards[0].watched, true)
+	assert.deepEqual(tmdbClient.calls.discover, [])
+})
