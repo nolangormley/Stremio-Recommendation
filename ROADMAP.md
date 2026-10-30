@@ -133,7 +133,7 @@ A scheduled Claude run picks up one chunk at a time, deploys it to winnie, and l
 - [x] Questions card on `/rate`: open questions from `.cache/questions.json` on winnie, answered with one tap or a short text, stored back in the same file. The worker reads answers from here and from Picks Lab.
   Done 2026-10-28: `lib/questions.js`, `GET /api/questions`, `POST /api/questions/:id/answer`, `public/questions.js`. An answer is an option, a text, or both; it is tagged with the selected profile.
 - [ ] Screenshot step: the worker captures `/rate` and `/live` after each deploy for the run log.
-- [ ] Priority from 2026-10-30: do section 13 (user requests) before any other unchecked item, the screenshot step included.
+- [ ] Priority from 2026-10-30: do section 13 (user requests; 13c reality TV is the most wanted) before any other unchecked item, the screenshot step included.
 
 ## 12. Repetition and the rating flow (answers of 2026-10-28)
 The first worker question ("what bugs you most?") got two answers: "picks feel repetitive" (Picks Lab) and "rating flow is tedious" (/rate).
@@ -173,10 +173,23 @@ Tiff usually does not want movies that depict rape. The user wants to see this a
 ### 13b. Drop-in vs. in-order series
 The user's distinction: a drop-in show can be watched from any episode (Rick and Morty, It's Always Sunny, The Midnight Gospel); an in-order series makes little sense out of order (Breaking Bad, From). American Horror Story is in-order within a season (anthology).
 - Signals already in the database: TMDB keywords (`sitcom` 723 series, `adult animation` 122, `sketch comedy` 96, `medical drama` 89, `police procedural` 78, `legal drama` 45 lean drop-in; `miniseries` 1,047 is in-order; `anthology` 153 is in-order per season). Episode runtime splits the six examples cleanly (22-23 min vs. 48-60 min). Genres help (Comedy and Animation vs. Drama, Thriller, Horror).
+- Reality TV, talk shows, game shows, and most docuseries are drop-in too (Hoarders, My 600-lb Life, Cake Boss, MythBusters, Bar Rescue). Exception: competition and dating formats with a season arc (Survivor, Alone, Love Is Blind, Top Chef) are in-order per season, like an anthology. Use IMDb genres `Reality-TV`, `Talk-Show`, `Game-Show`, `Documentary` and TMDB keywords (`competition`, `reality competition`, `dating show`, `elimination`) to split them.
 - [ ] `series_format` per series: drop-in, in-order, or anthology (in-order per season), with a 0-1 score. Start with a transparent rule from the signals above; the six examples are the first test cases.
 - [ ] Labels: a quick deck on `/rate` that asks "can you drop into any episode?" for series the household has watched (three taps: drop-in, in order, not sure). Fit a small logistic model on the signals once there are about 60 labels, and keep it only if it beats the rule on held-out labels.
 - [ ] Use it: a format filter on `/live` (drop-in "put something on" vs. "start something new"), a format chip on cards, and the format word in Stremio descriptions. Possible later: separate "Drop-in shows" and "Series to start" rows.
-- Naming: use the user's words in the interface once they pick them (asked on Picks Lab). Stremio already calls every show a "series", so the internal names stay `drop_in` and `in_order`.
+- Naming (decided 2026-10-30): the interface says "Drop-in" and "In order". Internal names: `drop_in`, `in_order`, `anthology`.
+
+### 13c. Reality TV recommendations
+The user watches a lot of junk reality TV ("old TLC shows") and never gets good picks for it.
+Measured 2026-10-30: ngormley has judged 36 reality titles and liked many (Nightwatch 9, Viva la Bam 9, Hoarders 8, My 600-lb Life 8, MythBusters 8; "want" on Kitchen Nightmares, Hell's Kitchen, Pawn Stars, Rob & Big). The engine blocks this kind of show in two places:
+- The IMDb rating floor (`MIN_AVG_RATING` 6.0) removes 164 of the 587 reality series in the pool, and exactly the TLC core: Toddlers & Tiaras 1.8, Here Comes Honey Boo Boo 2.6, Jersey Shore 4.0, Jon & Kate Plus 8 4.5, Sister Wives 4.6, Say Yes to the Dress 5.7, My Strange Addiction 5.7. IMDb voters hate-rate reality TV, so the absolute rating says little about whether this household enjoys it.
+- The 1,000-vote ingest floor leaves out 19 Kids and Counting, Extreme Couponing, Trading Spaces, and others. Reality TV gets few IMDb votes.
+- Other suspects to measure: the popularity prior (3.0) pushes low-vote shows down; `EXPLORE_MIN_VOTES` 10,000 keeps almost all reality TV out of exploration; reality shows have thin credits (no real directors or writers), so the graph has few person edges for them.
+- [ ] Genre-relative rating floor: compare a title's rating with its genre (a percentile or z-score within `Reality-TV`, `Talk-Show`, `Game-Show`), or drop the floor where the profile has liked titles in that genre. Eval before and after, and also report how many reality titles reach ngormley's series row.
+- [ ] Lower the ingest vote floor for `Reality-TV` series (for example 200), re-run ingest, graph, TMDB keywords and recommendations for the new titles, then eval.
+- [ ] TV networks as graph features: TMDB TV details list each show's networks (TLC, Bravo, A&E, Discovery, MTV). "An old TLC show" is mostly a network-and-era taste, which the graph cannot see now. Fetch networks for all series (cached, resumable like `engine tmdb`), add `network:<id>` features with a fitted weight, and eval.
+- [ ] A "because" line that can name the network ("TLC, like Hoarders").
+- Check after each step: reality titles in the series row, and the "yes" rate of reality picks in the Feedback A/B.
 
 ## Notes
 - `recommend.js` currently reads `ratings.householdRatings()`, the mean rating across profiles.
