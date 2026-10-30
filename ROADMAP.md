@@ -133,6 +133,7 @@ A scheduled Claude run picks up one chunk at a time, deploys it to winnie, and l
 - [x] Questions card on `/rate`: open questions from `.cache/questions.json` on winnie, answered with one tap or a short text, stored back in the same file. The worker reads answers from here and from Picks Lab.
   Done 2026-10-28: `lib/questions.js`, `GET /api/questions`, `POST /api/questions/:id/answer`, `public/questions.js`. An answer is an option, a text, or both; it is tagged with the selected profile.
 - [ ] Screenshot step: the worker captures `/rate` and `/live` after each deploy for the run log.
+- [ ] Priority from 2026-10-30: do section 13 (user requests) before any other unchecked item, the screenshot step included.
 
 ## 12. Repetition and the rating flow (answers of 2026-10-28)
 The first worker question ("what bugs you most?") got two answers: "picks feel repetitive" (Picks Lab) and "rating flow is tedious" (/rate).
@@ -154,6 +155,28 @@ The first worker question ("what bugs you most?") got two answers: "picks feel r
   Same data and folds (no history): AUC 0.882 -> 0.883, movies 0.885 -> 0.883, series 0.897 -> 0.903, rated-only 0.793 -> 0.794, recall@100 0.276 -> 0.296. Test set 0.694 -> 0.684 (interval 0.56-0.80). 0.3 and 0.15 give the same AUC and no more recall.
   The series row changes 22 of 50 titles (in: Chernobyl via Craig Mazin, Succession, Adolescence, Narcos, Dopesick; out: Third Watch, Suits, The Blacklist, Mythic Quest). The movie row changes 2.
   Watch: a few network procedurals came in through House writers (Grey's Anatomy, Chicago Med, New Amsterdam). The "because" line now often names a staff writer (Better Call Saul -> Pluribus "writer Gordon Smith"), not the creator; naming the creator is a next chunk.
+
+## 13. Household requests (2026-10-30)
+Both come from the user directly. No LLM or AI API in either; classic data and rules only.
+
+### 13a. Content warnings (sexual assault first)
+Tiff usually does not want movies that depict rape. The user wants to see this at a glance for any title, also outside the picks.
+- Existing data: TMDB keywords flag 761 movies and 91 series (`rape`, `sexual assault`, `sexual abuse`, `sexual violence`, `attempted rape`, `gang rape`, `rape and revenge`, `child sexual abuse`, ...; exclude `grape`, `drape`, `scrape`). High precision, low recall: Irreversible, The Accused and Deliverance are flagged; A Clockwork Orange is not.
+- Better source: Does The Dog Die (doesthedogdie.com), crowd yes/no votes per topic, including sexual assault on screen. It has a JSON API that needs a free account API key (`DDD_API_KEY` in `.env`; the user must create it). Cache every response; fetch lazily (titles that are shown) and in a slow background backfill, most-voted first, with backoff. Store per title: topic, yes votes, no votes, fetched_at.
+- [ ] `content_warnings` table: one row per title and topic, source (`tmdb_keyword` or `ddd`), and evidence (keyword, or vote counts). The keyword pass needs no key, so it ships first.
+- [ ] Show it: a warning chip on `/live` cards and in the deck, and a "Warning: sexual assault" line in the Stremio description, with the source ("12 of 13 DDD voters"; "TMDB keyword: rape and revenge").
+- [ ] Per-profile setting: warn (default) or hide. Hide applies to that profile's catalogs and to any household blend that includes the profile. Ask the user which default Tiff wants before turning hide on.
+- [ ] Lookup page `/check`: search any title by name and show its warnings, also titles outside the engine's pool (DDD search by name). This is the "easily see it for any movie" part.
+- [ ] DDD client once the key exists. Until then, ask for the key on Picks Lab and keep the keyword pass live.
+- Later, only if asked: more DDD topics (the API has many).
+
+### 13b. Drop-in vs. in-order series
+The user's distinction: a drop-in show can be watched from any episode (Rick and Morty, It's Always Sunny, The Midnight Gospel); an in-order series makes little sense out of order (Breaking Bad, From). American Horror Story is in-order within a season (anthology).
+- Signals already in the database: TMDB keywords (`sitcom` 723 series, `adult animation` 122, `sketch comedy` 96, `medical drama` 89, `police procedural` 78, `legal drama` 45 lean drop-in; `miniseries` 1,047 is in-order; `anthology` 153 is in-order per season). Episode runtime splits the six examples cleanly (22-23 min vs. 48-60 min). Genres help (Comedy and Animation vs. Drama, Thriller, Horror).
+- [ ] `series_format` per series: drop-in, in-order, or anthology (in-order per season), with a 0-1 score. Start with a transparent rule from the signals above; the six examples are the first test cases.
+- [ ] Labels: a quick deck on `/rate` that asks "can you drop into any episode?" for series the household has watched (three taps: drop-in, in order, not sure). Fit a small logistic model on the signals once there are about 60 labels, and keep it only if it beats the rule on held-out labels.
+- [ ] Use it: a format filter on `/live` (drop-in "put something on" vs. "start something new"), a format chip on cards, and the format word in Stremio descriptions. Possible later: separate "Drop-in shows" and "Series to start" rows.
+- Naming: use the user's words in the interface once they pick them (asked on Picks Lab). Stremio already calls every show a "series", so the internal names stay `drop_in` and `in_order`.
 
 ## Notes
 - `recommend.js` currently reads `ratings.householdRatings()`, the mean rating across profiles.
