@@ -24,7 +24,7 @@ from pathlib import Path
 import duckdb
 import numpy as np
 
-from engine.graph import CORATING_WEIGHT, Graph, blended_similarity
+from engine.graph import CORATING_WEIGHT, Graph, blended_similarity, link_phrase
 
 # NOT_INTERESTED_WEIGHT is in standard deviations of the profile's ratings
 # (tuned with `engine evaluate`, 2026-10-03). POPULARITY_PRIOR is added times
@@ -109,6 +109,7 @@ class Recommendation:
     kind: str
     score: float
     because: list[str]  # The liked seeds that contribute most, as title ids.
+    link: str | None = None  # How the first `because` seed links to the title (see `graph.link_phrase`).
 
 
 def load_profiles(ratings_path: Path) -> dict[str, dict[str, dict]]:
@@ -423,11 +424,13 @@ def recommend(
                 if collection in seen_collections:
                     continue
                 seen_collections.add(collection)
+            because = explain(graph, blend.reasons, int(candidate))
             picked.append(Recommendation(
                 title_id=str(graph.title_ids[candidate]),
                 kind=kind,
                 score=float(blended[candidate]),
-                because=explain(graph, blend.reasons, int(candidate)),
+                because=because,
+                link=link_phrase(graph, graph.title_index(because[0]), int(candidate)) if because else None,
             ))
             if len(picked) == count:
                 break
@@ -466,6 +469,7 @@ def catalogs(
                     "year": int(catalog.years[index_of[item.title_id]]) or None,
                     "score": round(item.score, 4),
                     "because": [str(catalog.names[index_of[seed]]) for seed in item.because],
+                    "link": item.link,
                     "vibes": catalog.vibes[index_of[item.title_id]],
                 }
                 for item in items

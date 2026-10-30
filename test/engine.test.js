@@ -72,6 +72,11 @@ test('metasFor puts the vibe in the description', () => {
 	assert.equal(engine.metasFor('graph-movie-profile-sam', bare)[0].description, 'Vibe: warm.')
 })
 
+test('metasFor names how the first seed links to the pick', () => {
+	const picks = { profiles: { sam: { movie: [{ id: 'tt9', name: 'Nine', year: 2019, score: 1, because: ['The Witch', 'Hereditary'], link: 'director Robert Eggers' }], series: [] } } }
+	assert.equal(engine.metasFor('graph-movie-profile-sam', picks)[0].description, 'Because you liked The Witch (director Robert Eggers), Hereditary.')
+})
+
 test('metasFor serves the household and handles missing data', () => {
 	assert.deepEqual(engine.metasFor('graph-movie-household', PICKS).map((meta) => meta.id), ['tt3'])
 	assert.deepEqual(engine.metasFor('graph-movie-household', { profiles: PICKS.profiles }), [])

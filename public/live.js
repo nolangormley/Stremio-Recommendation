@@ -170,7 +170,10 @@ async function showPicks() {
 function describeWhy(pick) {
 	const parts = []
 	if (pick.becauseTonight.length) parts.push(`Because you liked ${pick.becauseTonight.join(', ')} tonight`)
-	if (pick.because.length) parts.push(`Because you liked ${pick.because.join(', ')}`)
+	if (pick.because.length) {
+		const [first, ...rest] = pick.because
+		parts.push(`Because you liked ${[pick.link ? `${first} (${pick.link})` : first, ...rest].join(', ')}`)
+	}
 	return parts.join(' · ') || 'Popular and well rated, with your filters'
 }
 

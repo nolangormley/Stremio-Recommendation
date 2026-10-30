@@ -1,8 +1,10 @@
 import math
+from dataclasses import replace
 
 import duckdb
 import numpy as np
 import pytest
+from scipy import sparse
 
 from engine import graph
 
@@ -211,3 +213,21 @@ def test_tmdb_recommendations_become_a_symmetric_similarity_signal(con):
     with_recs = graph.blended_similarity(title_graph, np.array([first]), tmdb_weight=0.5)[:, 0]
     assert with_recs[fourth] == pytest.approx(without[fourth] + 0.5)
     assert graph.similar(title_graph, "tt01")[0].title_id == "tt02"  # The default weight is 0 until fitted.
+
+
+def test_link_phrase_names_the_strongest_shared_feature(con):
+    title_graph = graph.load(con)
+    first, second, third, fifth = (title_graph.title_index(title_id) for title_id in ("tt01", "tt02", "tt03", "tt05"))
+    assert graph.link_phrase(title_graph, first, second) == "director NM_DIRECTOR"
+    assert graph.link_phrase(title_graph, first, third) == "also stars NM_LEAD"
+    assert graph.link_phrase(title_graph, first, fifth) is None
+
+
+def test_link_phrase_names_a_behavioral_link_when_it_is_stronger(con):
+    add_corating(con, [("tt01", "tt04", 0.5, 400), ("tt02", "tt03", 0.5, 400)])
+    title_graph = replace(graph.load(con), corating_scale=100.0)
+    first, fourth, fifth = (title_graph.title_index(title_id) for title_id in ("tt01", "tt04", "tt05"))
+    assert graph.link_phrase(title_graph, first, fourth) == graph.CORATING_PHRASE
+
+    recs = sparse.csr_matrix(([1.0, 1.0], ([first, fifth], [fifth, first])), shape=title_graph.corating.shape)
+    assert graph.link_phrase(replace(title_graph, tmdb_recs=recs), first, fifth) == graph.TMDB_RECS_PHRASE

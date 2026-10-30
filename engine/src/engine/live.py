@@ -167,6 +167,7 @@ class LiveEngine:
 
     def _describe(self, index: int, scores: np.ndarray, reasons: dict, liked_in_session: dict[int, list[int]]) -> dict:
         names = self.catalog.names
+        because = recommend.explain(self.graph, reasons, index)
         return {
             "id": str(self.graph.title_ids[index]),
             "kind": str(self.catalog.kinds[index]),
@@ -176,7 +177,8 @@ class LiveEngine:
             "runtime": int(self.runtimes[index]) or None,
             "rating": round(float(self.catalog.avg_ratings[index]), 1),
             "score": round(float(scores[index]), 4),
-            "because": [str(names[self.index_of[seed]]) for seed in recommend.explain(self.graph, reasons, index)],
+            "because": [str(names[self.index_of[seed]]) for seed in because],
+            "link": graph_module.link_phrase(self.graph, self.index_of[because[0]], index) if because else None,
             "becauseTonight": [str(names[seed]) for seed in dict.fromkeys(liked_in_session.get(index, []))][:2],
             "vibes": self.catalog.vibes[index],
         }

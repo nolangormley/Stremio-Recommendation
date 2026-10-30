@@ -322,3 +322,46 @@ def similar(
             co_raters=int(graph.co_raters[index, candidate]),
         ))
     return neighbors
+
+
+# How `link_phrase()` names a shared feature, by feature type. Genres are too broad to name.
+# The role comes first ("director X"), as a series credits many episode directors.
+LINK_PHRASES = {
+    "director": "director {}",
+    "writer": "writer {}",
+    "actor": "also stars {}",
+    "self": "also with {}",
+    "composer": "composer {}",
+    "cinematographer": "cinematographer {}",
+    "editor": "editor {}",
+    "production_designer": "production designer {}",
+    "producer": "producer {}",
+    "keyword": "also about {}",
+}
+CORATING_PHRASE = "liked by its fans"
+TMDB_RECS_PHRASE = "often recommended together"
+
+
+def link_phrase(graph: Graph, seed: int, candidate: int) -> str | None:
+    """A short phrase for the strongest single link between two titles, or None.
+
+    The parts compared are each nameable shared feature (shrunk as in
+    `blended_similarity`), the weighted co-rating similarity, and the
+    weighted TMDB recommendation link. The largest part gives the phrase.
+    """
+    contributions = graph.matrix_weighted[seed].multiply(graph.matrix[candidate]).tocoo()
+    shrink = contributions.nnz / (contributions.nnz + SHARED_SHRINKAGE)
+    best_value, best_phrase = 0.0, None
+    for column, value in zip(contributions.col, contributions.data):
+        feature_id = str(graph.feature_ids[column])
+        phrase = LINK_PHRASES.get(feature_id.split(":", 1)[0])
+        if phrase and value * shrink > best_value:
+            label = graph.feature_labels.get(feature_id, feature_id).removeprefix("#")
+            best_value, best_phrase = value * shrink, phrase.format(label)
+    if graph.has_corating[seed] and graph.has_corating[candidate]:
+        corating = CORATING_WEIGHT * graph.corating_scale * graph.corating[seed, candidate]
+        if corating > best_value:
+            best_value, best_phrase = corating, CORATING_PHRASE
+    if TMDB_RECS_WEIGHT * graph.tmdb_recs[seed, candidate] > best_value:
+        best_phrase = TMDB_RECS_PHRASE
+    return best_phrase

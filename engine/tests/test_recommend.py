@@ -75,6 +75,7 @@ def test_recommends_neighbors_of_liked_titles_and_explains_them(title_graph_and_
 
     assert ids(results["series"]) == ["s1"]
     assert results["series"][0].because == ["m1"]
+    assert results["series"][0].link == "director A"
     movies = ids(results["movie"])
     # The neighbor of the disliked title, the badly reviewed title, and judged titles are left out.
     assert not {"m5", "m6", "m1", "m4", "m7"} & set(movies)
@@ -131,7 +132,7 @@ def test_catalogs_describe_each_profile_and_the_household(title_graph_and_catalo
     assert set(output) == {"profiles", "household"}
     assert set(output["profiles"]) == {"alex", "sam"}
     show = output["profiles"]["alex"]["series"][0]
-    assert show == {"id": "s1", "name": "Show", "year": 2000, "score": show["score"], "because": ["Liked"], "vibes": []}
+    assert show == {"id": "s1", "name": "Show", "year": 2000, "score": show["score"], "because": ["Liked"], "link": "director A", "vibes": []}
     assert all(item["id"] != "m2" for item in output["profiles"]["alex"]["movie"])
 
 
