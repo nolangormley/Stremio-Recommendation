@@ -108,6 +108,8 @@ Each chunk is sized for about one evening.
 - Vibe quality (61k titles, 51% tagged): tense/dark/melancholy track plot words well (war, murder, prison, lost, accident); "twisty" is the noisiest. Reviews weigh 0.25 (their language is about the viewing, not the plot), z-scores scale with text length, and synopses under 20 tokens get no tag (one rare word would decide). Known misses: Schindler's List "feel-good" (save, lives), Hush "melancholy" (deaf). A word-count method on synopses tops out around here; TMDB's own mood keywords (2.8k titles) could override it.
 - [x] TMDB mood keywords (suspenseful, intense, melancholy, amused...) override the lexicon where present (2.8k titles): Get Out is now tense, Sicario dark and tense. 53% of titles tagged.
 - [ ] Try the eight emotion rates as similarity features (fit their weight); try a vibe-aware "because" line.
+- [x] The "because" line names the link (2026-10-29): "Because you liked Ouija: Origin of Evil (director Mike Flanagan), ...". `graph.link_phrase()` takes the largest single part of the seed-to-pick similarity: one shared person or keyword, the co-ratings ("liked by its fans"), or the TMDB link ("often recommended together"). Genres are never named. It shows in Stremio descriptions and on /live cards.
+  ngormley, top 50 per kind: movies 14 director, 32 co-ratings, 4 TMDB; series 41 director, 1 writer, 7 TMDB, 1 co-ratings. Keywords never win alone. Text only, so no eval.
 - [ ] Session reactions (+-0.6 at the nearest neighbor) and the pass weight are guesses; tune them once there is usage data.
 
 ## 10. Learning the weights (2026-10-09)
