@@ -149,6 +149,11 @@ The first worker question ("what bugs you most?") got two answers: "picks feel r
   ngormley's own pool order: seen share falls with vote rank (movies 44% in the top 200 to 12% at 800-1000), so vote-count order stays as the fallback. Year adds little once rank is known.
   Not measured yet: Tiff has no judgements. Check her ratings per 100 taps after her first sessions. No ranking code changed, so no eval.
 - [ ] Day-to-day rotation of the Stremio rows, if "repetitive" means "the same list every day" (asked on 2026-10-28).
+- [x] Episode directors damped on series (2026-10-30): `SERIES_DIRECTOR_WEIGHT` 0.5 scales the director edges of series rows before row normalization.
+  Before, 41 of ngormley's top 50 series cited a director, mostly journeyman episode directors (Game of Thrones <- Breaking Bad via Michelle MacLaren and Michael Slovis; Lie to Me and Third Watch <- House). Now 6.
+  Same data and folds (no history): AUC 0.882 -> 0.883, movies 0.885 -> 0.883, series 0.897 -> 0.903, rated-only 0.793 -> 0.794, recall@100 0.276 -> 0.296. Test set 0.694 -> 0.684 (interval 0.56-0.80). 0.3 and 0.15 give the same AUC and no more recall.
+  The series row changes 22 of 50 titles (in: Chernobyl via Craig Mazin, Succession, Adolescence, Narcos, Dopesick; out: Third Watch, Suits, The Blacklist, Mythic Quest). The movie row changes 2.
+  Watch: a few network procedurals came in through House writers (Grey's Anatomy, Chicago Med, New Amsterdam). The "because" line now often names a staff writer (Better Call Saul -> Pluribus "writer Gordon Smith"), not the creator; naming the creator is a next chunk.
 
 ## Notes
 - `recommend.js` currently reads `ratings.householdRatings()`, the mean rating across profiles.
