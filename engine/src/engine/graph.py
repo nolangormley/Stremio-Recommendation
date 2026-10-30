@@ -45,6 +45,11 @@ TYPE_WEIGHTS: dict[str, float] = {
     "self": 1.337,
     "writer": 3.167,
 }
+# Multiplier on director edges of series rows, applied before row normalization.
+# A series lists many episode directors, who often work on unrelated shows.
+# Swept on 2026-10-30 (1.0, 0.5, 0.3, 0.15): 0.5 lifts series AUC and recall;
+# lower values add nothing.
+SERIES_DIRECTOR_WEIGHT = 0.5
 # Weight of the (scaled) MovieLens co-rating similarity, added to the feature
 # similarity where both titles have co-rating data. Fitted by `engine fit`.
 CORATING_WEIGHT = 0.177
@@ -165,16 +170,24 @@ def build(con: duckdb.DuckDBPyConnection, role_features: bool = True) -> int:
     return con.execute("SELECT count(*) FROM graph_edges").fetchone()[0]
 
 
-def load(con: duckdb.DuckDBPyConnection, type_weights: dict[str, float] | None = None) -> Graph:
+def load(
+    con: duckdb.DuckDBPyConnection,
+    type_weights: dict[str, float] | None = None,
+    series_director_weight: float = SERIES_DIRECTOR_WEIGHT,
+) -> Graph:
     if type_weights is None:
         type_weights = TYPE_WEIGHTS
-    title_ids = np.array([row[0] for row in con.execute("SELECT title_id FROM titles ORDER BY title_id").fetchall()])
+    title_rows = con.execute("SELECT title_id, kind FROM titles ORDER BY title_id").fetchall()
+    title_ids = np.array([row[0] for row in title_rows])
+    is_series = np.array([row[1] == "series" for row in title_rows])
     edges = con.execute("SELECT title_id, feature_id, weight FROM graph_edges").fetchnumpy()
 
     feature_ids, columns = np.unique(edges["feature_id"], return_inverse=True)
     rows = np.searchsorted(title_ids, edges["title_id"])
+    is_director = np.array([str(feature_id).startswith("director:") for feature_id in feature_ids])
+    weights = np.where(is_series[rows] & is_director[columns], edges["weight"] * series_director_weight, edges["weight"])
     matrix = sparse.csr_matrix(
-        (edges["weight"], (rows, columns)), shape=(len(title_ids), len(feature_ids)), dtype=np.float64
+        (weights, (rows, columns)), shape=(len(title_ids), len(feature_ids)), dtype=np.float64
     )
 
     norms = np.sqrt(np.asarray(matrix.multiply(matrix).sum(axis=1)).ravel())

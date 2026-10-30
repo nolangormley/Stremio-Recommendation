@@ -105,6 +105,21 @@ def test_large_credit_lists_do_not_dominate(con):
     assert from_tt05["tt06"] > 0.9
 
 
+def test_series_director_weight_scales_only_series_director_edges(con):
+    con.execute("INSERT INTO graph_edges VALUES ('tt05', 'director:nm_director', 1.0)")
+    full = graph.load(con, series_director_weight=1.0)
+    damped = graph.load(con, series_director_weight=0.5)
+    series, movie = full.title_index("tt05"), full.title_index("tt01")
+    director = int(np.flatnonzero(full.feature_ids == "director:nm_director")[0])
+    writer = int(np.flatnonzero(full.feature_ids == "writer:nm_both")[0])
+
+    def director_share(title_graph, row):
+        return title_graph.matrix[row, director] / title_graph.matrix[row, writer]
+
+    assert director_share(damped, series) == pytest.approx(0.5 * director_share(full, series))
+    assert (damped.matrix[movie] != full.matrix[movie]).nnz == 0
+
+
 def test_unknown_title_raises(con):
     with pytest.raises(KeyError):
         graph.similar(graph.load(con), "tt99")
