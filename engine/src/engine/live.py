@@ -99,7 +99,7 @@ class LiveEngine:
 
     def _filter_mask(self, request: Request) -> np.ndarray:
         catalog = self.catalog
-        mask = catalog.avg_ratings >= recommend.MIN_AVG_RATING
+        mask = np.ones(len(catalog.kinds), dtype=bool)
         if request.kind in ("movie", "series"):
             mask &= catalog.kinds == request.kind
         if request.genres:

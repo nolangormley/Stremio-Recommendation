@@ -64,15 +64,16 @@ def test_taste_ranks_and_explains(engine):
     response = engine.recommend(live.Request(members=["alex"], kind="movie", count=5))
     assert ids(response)[0] == "a2"
     assert response["picks"][0]["because"] == ["Seed Thriller"]
-    # Judged titles and titles rated below the IMDb floor are left out.
-    assert not {"a1", "b1", "b3"} & set(ids(response))
+    # Judged titles are left out. A badly reviewed title is not (no IMDb floor).
+    assert not {"a1", "b1"} & set(ids(response))
+    assert "b3" in ids(response)
 
 
 def test_filters(engine):
     assert set(ids(engine.recommend(live.Request(members=["alex"], kind="series", count=5)))) == {"s1", "s2", "s3"}
     assert ids(engine.recommend(live.Request(members=["alex"], genres=["Crime"], count=5))) == ["a3"]
     assert ids(engine.recommend(live.Request(members=["alex"], year_max=1990, count=5))) == ["a3"]
-    assert set(ids(engine.recommend(live.Request(members=["alex"], year_min=2019, count=5)))) == {"b2", "s2", "s3"}
+    assert set(ids(engine.recommend(live.Request(members=["alex"], year_min=2019, count=5)))) == {"b2", "b3", "s2", "s3"}
     assert "a3" not in ids(engine.recommend(live.Request(members=["alex"], kind="movie", max_runtime=120, count=5)))
 
 

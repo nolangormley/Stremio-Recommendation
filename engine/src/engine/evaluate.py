@@ -40,7 +40,10 @@ class Params:
     popularity: float = recommend.POPULARITY_PRIOR
     era: float = recommend.ERA_PRIOR
     quality: float = 0.0
+    genre_quality: float = recommend.GENRE_QUALITY_PRIOR
     hub_damping: float = recommend.HUB_DAMPING
+    # Titles with an IMDb rating below this are never shown, so they rank last (0 turns it off).
+    floor: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -143,7 +146,9 @@ class NeighborCache:
         self._by_weight: dict[float, tuple[np.ndarray, np.ndarray]] = {}
         self.popularity = catalog.popularity
         self.era = catalog.era
+        self.avg_ratings = catalog.avg_ratings
         self.quality = catalog.avg_ratings / 10
+        self.genre_quality = catalog.genre_quality
 
     def neighbors(self, corating_weight: float) -> tuple[np.ndarray, np.ndarray]:
         if corating_weight not in self._by_weight:
@@ -158,7 +163,10 @@ class NeighborCache:
         kept = similarities[rows, :params.keep]
         seed_weight = seed_weight * recommend.hub_factors(kept, params.hub_damping)
         np.add.at(scores, neighbors[rows, :params.keep], seed_weight[:, None] * kept)
-        return scores + params.popularity * self.popularity + params.era * self.era + params.quality * self.quality
+        scores += params.popularity * self.popularity + params.era * self.era
+        scores += params.quality * self.quality + params.genre_quality * self.genre_quality
+        scores[self.avg_ratings < params.floor] = -np.inf
+        return scores
 
 
 def tmdb_scores(graph: Graph, train: dict[str, dict], related: dict[str, list[str]], popularity: np.ndarray) -> np.ndarray:
@@ -198,7 +206,8 @@ def evaluate(
 def params_label(params: Params) -> str:
     return (
         f"engine co={params.corating} k={params.keep} ni={params.not_interested} un={params.unseen} "
-        f"im={params.implicit} pop={params.popularity} era={params.era} q={params.quality} hub={params.hub_damping}"
+        f"im={params.implicit} pop={params.popularity} era={params.era} q={params.quality} gq={params.genre_quality} "
+        f"hub={params.hub_damping} floor={params.floor}"
     )
 
 
@@ -213,6 +222,8 @@ def sweep(base: Params) -> list[Params]:
         "popularity": [0.0, 0.25, 0.5, 1.0, 2.0],
         "era": [0.0, 0.5, 1.0, 2.0],
         "quality": [0.0, 0.25, 0.5, 1.0, 2.0],
+        "genre_quality": [0.0, 0.5, 1.0, 2.0],
+        "floor": [0.0, 3.0, 5.0, 6.0],
         "hub_damping": [0.0, 0.25, 0.5, 0.75, 1.0],
     }
     configs = [base]

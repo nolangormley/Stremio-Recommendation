@@ -47,7 +47,19 @@ NEIGHBORS_PER_SEED = 300
 # (median mass / own mass) ** HUB_DAMPING, so the seed weight decides the pull,
 # not the mass. Swept on 2026-10-28 with POPULARITY_PRIOR 3.0: AUC 0.868 -> 0.882.
 HUB_DAMPING = 1.0
-MIN_AVG_RATING = 6.0
+# GENRE_QUALITY_PRIOR is added times genre_quality (see GENRE_QUALITY_SQL). It replaced
+# a hard IMDb floor of 6.0 on 2026-10-30: the floor hid 7% of the liked titles, and
+# AUC was 0.892 with this prior and no floor, 0.855 with the floor.
+GENRE_QUALITY_PRIOR = 1.0
+# A title's IMDb rating as a percentile (0-1) within each of its genres and its
+# kind, averaged over its genres. IMDb voters rate whole genres low (reality TV),
+# so the rank within the genre says more than the absolute rating.
+GENRE_QUALITY_SQL = """
+    SELECT title_id, avg(rank) AS genre_quality FROM (
+        SELECT title_id, percent_rank() OVER (PARTITION BY kind, genre ORDER BY avg_rating) AS rank
+        FROM (SELECT title_id, kind, avg_rating, unnest(genres) AS genre FROM titles WHERE avg_rating IS NOT NULL)
+    ) GROUP BY title_id
+"""
 # Score multiplier for a title in a franchise (TMDB collection) that the profile
 # already judged, or a spin-off named "<judged title>: ...". The profile knows
 # that the next sequel exists.
@@ -95,6 +107,7 @@ class Catalog:
     names: np.ndarray
     years: np.ndarray  # 0 when unknown
     avg_ratings: np.ndarray
+    genre_quality: np.ndarray  # See genre_quality_sql().
     votes: np.ndarray
     popularity: np.ndarray  # log(IMDb votes), scaled to 0-1
     era: np.ndarray  # See ERA_PRIOR.
@@ -127,14 +140,16 @@ def load_catalog(con: duckdb.DuckDBPyConnection, graph: Graph) -> Catalog:
         SELECT titles.kind, titles.name, coalesce(titles.start_year, 0) AS start_year,
             coalesce(titles.avg_rating, 0) AS avg_rating, coalesce(titles.num_votes, 0) AS num_votes,
             ln(1 + coalesce(titles.num_votes, 0)) AS popularity,
-            {collection} AS collection_id, {vibe_tags} AS vibes
-        FROM titles {join} {vibe_join} ORDER BY titles.title_id
+            {collection} AS collection_id, {vibe_tags} AS vibes, coalesce(quality.genre_quality, 0.5) AS genre_quality
+        FROM titles {join} {vibe_join} LEFT JOIN ({GENRE_QUALITY_SQL}) AS quality USING (title_id)
+        ORDER BY titles.title_id
     """).fetchnumpy()
     return Catalog(
         kinds=rows["kind"],
         names=rows["name"],
         years=rows["start_year"],
         avg_ratings=rows["avg_rating"],
+        genre_quality=rows["genre_quality"],
         votes=rows["num_votes"],
         popularity=rows["popularity"] / max(rows["popularity"].max(), 1e-12),
         era=np.where(rows["start_year"] > 0, np.clip((rows["start_year"] - ERA_START) / ERA_SPAN, 0, 1), 0.5),
@@ -342,6 +357,7 @@ def blend_profiles(
         scores, member_reasons = score_profile(graph, seed_weights(judgements, implicit=implicit))
         evidence |= scores > 0
         scores = scores + POPULARITY_PRIOR * catalog.popularity + ERA_PRIOR * catalog.era
+        scores = scores + GENRE_QUALITY_PRIOR * catalog.genre_quality
         top = scores.max()
         blended += scores / top if top > 0 else scores
         for candidate, pairs in member_reasons.items():
@@ -411,7 +427,7 @@ def recommend(
     """
     blend = blend_profiles(graph, catalog, profiles, members, exclude, implicit)
     blended = blend.scores
-    allowed = blend.evidence & (blended > 0) & (catalog.avg_ratings >= MIN_AVG_RATING) & ~blend.judged
+    allowed = blend.evidence & (blended > 0) & ~blend.judged
 
     results: dict[str, list[Recommendation]] = {}
     for kind in ("movie", "series"):

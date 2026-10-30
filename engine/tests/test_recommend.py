@@ -77,8 +77,31 @@ def test_recommends_neighbors_of_liked_titles_and_explains_them(title_graph_and_
     assert results["series"][0].because == ["m1"]
     assert results["series"][0].link == "director A"
     movies = ids(results["movie"])
-    # The neighbor of the disliked title, the badly reviewed title, and judged titles are left out.
-    assert not {"m5", "m6", "m1", "m4", "m7"} & set(movies)
+    # The neighbor of the disliked title and judged titles are left out. A badly reviewed title is not.
+    assert not {"m5", "m1", "m4", "m7"} & set(movies)
+    assert "m6" in movies
+
+
+def test_genre_quality_ranks_ratings_within_each_genre_and_kind():
+    with duckdb.connect() as con:
+        con.execute("CREATE TABLE titles (title_id VARCHAR, kind VARCHAR, avg_rating DOUBLE, genres VARCHAR[])")
+        con.executemany("INSERT INTO titles VALUES (?, ?, ?, ?)", [
+            ("drama_high", "movie", 8.0, ["Drama"]),
+            ("drama_low", "movie", 6.0, ["Drama"]),
+            ("reality_high", "series", 4.5, ["Reality-TV"]),
+            ("reality_low", "series", 2.0, ["Reality-TV"]),
+            ("both", "movie", 7.0, ["Drama", "Comedy"]),
+            ("comedy", "movie", 5.0, ["Comedy"]),
+            ("unrated", "movie", None, ["Drama"]),
+        ])
+        quality = dict(con.execute(recommend.GENRE_QUALITY_SQL).fetchall())
+
+    # A reality show rated 4.5 ranks as high in its genre as a drama rated 8.0.
+    assert quality["reality_high"] == quality["drama_high"] == 1.0
+    assert quality["reality_low"] == quality["drama_low"] == 0.0
+    # The mean over its genres: 0.5 among dramas, 1.0 among comedies.
+    assert quality["both"] == pytest.approx(0.75)
+    assert "unrated" not in quality
 
 
 def test_keeps_one_title_per_franchise(title_graph_and_catalog):
