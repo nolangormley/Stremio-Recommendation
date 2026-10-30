@@ -185,8 +185,22 @@ Measured 2026-10-30: ngormley has judged 36 reality titles and liked many (Night
 - The IMDb rating floor (`MIN_AVG_RATING` 6.0) removes 164 of the 587 reality series in the pool, and exactly the TLC core: Toddlers & Tiaras 1.8, Here Comes Honey Boo Boo 2.6, Jersey Shore 4.0, Jon & Kate Plus 8 4.5, Sister Wives 4.6, Say Yes to the Dress 5.7, My Strange Addiction 5.7. IMDb voters hate-rate reality TV, so the absolute rating says little about whether this household enjoys it.
 - The 1,000-vote ingest floor leaves out 19 Kids and Counting, Extreme Couponing, Trading Spaces, and others. Reality TV gets few IMDb votes.
 - Other suspects to measure: the popularity prior (3.0) pushes low-vote shows down; `EXPLORE_MIN_VOTES` 10,000 keeps almost all reality TV out of exploration; reality shows have thin credits (no real directors or writers), so the graph has few person edges for them.
-- [ ] Replace the hard IMDb floor everywhere, not only for reality TV (user, 2026-10-30: "some of my favorite movies and shows have terrible reviews"). Measured: 14 of ngormley's 197 liked or wanted titles (7%) are under 6.0 (The Last Airbender 3.9, Exposed 4.4, xXx: Return of Xander Cage 5.2, The Counselor 5.4, Blackhat 5.5, Jennifer's Body 5.6), while the floor hides 16,954 of 49,175 movies (34%) and 1,224 of 12,898 series.
+- [x] Replace the hard IMDb floor everywhere, not only for reality TV (user, 2026-10-30: "some of my favorite movies and shows have terrible reviews"). Measured: 14 of ngormley's 197 liked or wanted titles (7%) are under 6.0 (The Last Airbender 3.9, Exposed 4.4, xXx: Return of Xander Cage 5.2, The Counselor 5.4, Blackhat 5.5, Jennifer's Body 5.6), while the floor hides 16,954 of 49,175 movies (34%) and 1,224 of 12,898 series.
   Compare on the same folds: (a) no floor, (b) floor only where the profile has no taste evidence, (c) a soft rating prior fitted by `engine fit` (genre-relative: the rating's percentile within the title's main genre), (d) the current 6.0 floor. Also look at the top 50 of each row by eye for obvious garbage, and count reality titles in the series row. Adopt the best of (a)-(c) if AUC and recall hold; keep a low safety floor (for example 3.0) only if the rows show garbage without one.
+  Done 2026-10-30: (c) adopted, with no floor. `GENRE_QUALITY_PRIOR` 1.0 times `genre_quality` (the IMDb rating as a percentile within each of the title's genres and kind, averaged), and `MIN_AVG_RATING` removed from `recommend` and `/live`.
+  The earlier eval never modeled the floor; `Params.floor` now ranks floored titles last. Same data and folds (ngormley):
+
+  | config | AUC | rated only | movies/series | recall@100 | test set |
+  |---|---|---|---|---|---|
+  | (d) floor 6.0 (production before) | 0.855 | 0.766 | 0.824/0.908 | 0.325 | 0.588 |
+  | (a) no floor | 0.887 | 0.793 | 0.886/0.904 | 0.299 | 0.684 |
+  | floor 3.0 / 5.0 | 0.888 / 0.890 | 0.793 / 0.794 | 0.886-0.889/0.906 | 0.299 / 0.303 | 0.689 / 0.683 |
+  | (c) no floor, genre quality 1.0 (adopted) | 0.892 | 0.794 | 0.887/0.913 | 0.364 | 0.697 |
+  | genre quality 0.5 / 2.0 | 0.890 / 0.890 | 0.794 / 0.791 | 0.886-0.881/0.910-0.912 | 0.349 / 0.388 | 0.701 / 0.692 |
+
+  (b) equals (a) for the rows: every pick already needs taste evidence. Floor 3.0 on top of (c) gives the same rows, so there is no safety floor.
+  Rows by eye: no garbage. Movies change 4 of 50 (in: I Saw the TV Glow 5.8, Absentia 5.8, Lion, Blood Diamond); series 12 of 50 (in: True Detective, Boardwalk Empire, Homeland, Love on the Spectrum Australia, Bag of Bones 5.7; out: Grey's Anatomy, Chicago Med, Riverdale, Hotel Hell, Doctor Odyssey).
+  Reality titles in the series row: 3 before and after. The floor was not what kept the TLC core out of the row; thin graph links are (next: the ingest vote floor and TV networks).
 - [ ] Lower the ingest vote floor for `Reality-TV` series (for example 200), re-run ingest, graph, TMDB keywords and recommendations for the new titles, then eval.
 - [ ] TV networks as graph features: TMDB TV details list each show's networks (TLC, Bravo, A&E, Discovery, MTV). "An old TLC show" is mostly a network-and-era taste, which the graph cannot see now. Fetch networks for all series (cached, resumable like `engine tmdb`), add `network:<id>` features with a fitted weight, and eval.
 - [ ] A "because" line that can name the network ("TLC, like Hoarders").
