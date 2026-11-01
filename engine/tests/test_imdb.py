@@ -28,13 +28,15 @@ def raw_dir(tmp_path: Path) -> Path:
             ["tt05", "tvEpisode", "An Episode", "An Episode", "0", "2011", NULL, "45", "Drama"],
             ["tt06", "movie", "Adult Film", "Adult Film", "1", "2005", NULL, "80", "Adult"],
             ["tt07", "tvSeries", "A Reality Show", "A Reality Show", "0", "2019", NULL, "45", "Reality-TV"],
+            ["tt08", "tvSeries", "Small Reality Show", "Small Reality Show", "0", "2012", NULL, "42", "Documentary,Reality-TV"],
+            ["tt09", "movie", "Small Documentary", "Small Documentary", "0", "2015", NULL, "90", "Documentary"],
         ],
     )
     write_tsv(
         tmp_path / "title.ratings.tsv.gz",
         ["tconst", "averageRating", "numVotes"],
         [["tt01", "8.1", "50000"], ["tt02", "7.0", "2000"], ["tt03", "7.9", "1000"], ["tt04", "6.0", "999"],
-         ["tt05", "9.0", "90000"], ["tt06", "5.0", "90000"], ["tt07", "6.5", "4000"]],
+         ["tt05", "9.0", "90000"], ["tt06", "5.0", "90000"], ["tt07", "6.5", "4000"], ["tt08", "4.5", "300"], ["tt09", "7.0", "300"]],
     )
     write_tsv(
         tmp_path / "title.principals.tsv.gz",
@@ -69,8 +71,8 @@ def con():
         yield connection
 
 
-def test_titles_keep_movies_and_series_above_the_vote_floor(con, raw_dir):
-    imdb.ingest(con, raw_dir, min_votes=1000)
+def test_titles_keep_movies_and_series_above_the_vote_floors(con, raw_dir):
+    imdb.ingest(con, raw_dir, min_votes=1000, unscripted_min_votes=200)
     rows = con.execute("SELECT title_id, kind, name, start_year, runtime_minutes, genres FROM titles ORDER BY title_id").fetchall()
 
     assert rows == [
@@ -78,11 +80,12 @@ def test_titles_keep_movies_and_series_above_the_vote_floor(con, raw_dir):
         ("tt02", "series", "A Show", 2010, None, None),
         ("tt03", "series", "A Miniseries", 2020, 55, ["Crime"]),
         ("tt07", "series", "A Reality Show", 2019, 45, ["Reality-TV"]),
+        ("tt08", "series", "Small Reality Show", 2012, 42, ["Documentary", "Reality-TV"]),
     ]
 
 
 def test_credits_merge_principals_and_crew(con, raw_dir):
-    imdb.ingest(con, raw_dir, min_votes=1000)
+    imdb.ingest(con, raw_dir, min_votes=1000, unscripted_min_votes=200)
     rows = con.execute("SELECT title_id, person_id, role, billing FROM credits ORDER BY ALL").fetchall()
 
     assert rows == [
@@ -100,16 +103,25 @@ def test_credits_merge_principals_and_crew(con, raw_dir):
 
 
 def test_people_cover_only_credited_people(con, raw_dir):
-    counts = imdb.ingest(con, raw_dir, min_votes=1000)
+    counts = imdb.ingest(con, raw_dir, min_votes=1000, unscripted_min_votes=200)
     people = [row[0] for row in con.execute("SELECT person_id FROM people ORDER BY person_id").fetchall()]
 
     assert people == ["nm01", "nm02", "nm03", "nm05", "nm07", "nm08", "nm09"]
-    assert counts == {"titles": 4, "credits": 9, "people": 7}
+    assert counts == {"titles": 5, "credits": 9, "people": 7}
+
+
+def test_unscripted_floor_applies_only_to_series(con, raw_dir):
+    imdb.ingest(con, raw_dir, min_votes=1000, unscripted_min_votes=200)
+    title_ids = {row[0] for row in con.execute("SELECT title_id FROM titles").fetchall()}
+
+    # tt08 (a reality series, 300 votes) passes the lower floor; tt09 (a documentary film, 300 votes) does not.
+    assert "tt08" in title_ids
+    assert "tt09" not in title_ids
 
 
 def test_vote_floor_is_configurable(con, raw_dir):
-    counts = imdb.ingest(con, raw_dir, min_votes=0)
-    assert counts["titles"] == 5
+    counts = imdb.ingest(con, raw_dir, min_votes=0, unscripted_min_votes=0)
+    assert counts["titles"] == 7
 
 
 def test_download_skips_existing_files(tmp_path, monkeypatch):

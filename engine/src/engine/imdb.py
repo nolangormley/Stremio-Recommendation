@@ -58,8 +58,12 @@ def _mapping_values(mapping: dict[str, str]) -> str:
     return ", ".join(f"('{key}', '{value}')" for key, value in mapping.items())
 
 
-def ingest(con: duckdb.DuckDBPyConnection, raw_dir: Path, min_votes: int) -> dict[str, int]:
-    """Build the titles, credits, and people tables. Returns the row count of each table."""
+def ingest(con: duckdb.DuckDBPyConnection, raw_dir: Path, min_votes: int, unscripted_min_votes: int) -> dict[str, int]:
+    """Build the titles, credits, and people tables. Returns the row count of each table.
+
+    Unscripted series (UNSCRIPTED_GENRES) use the lower `unscripted_min_votes`
+    floor, because IMDb users vote much less on reality TV.
+    """
     con.execute(f"""
         CREATE OR REPLACE TABLE titles AS
         WITH title_types(title_type, kind) AS (VALUES {_mapping_values(TITLE_TYPES)})
@@ -75,8 +79,13 @@ def ingest(con: duckdb.DuckDBPyConnection, raw_dir: Path, min_votes: int) -> dic
         FROM {_read_tsv(raw_dir / "title.basics.tsv.gz")} AS basics
         JOIN title_types ON title_types.title_type = basics.titleType
         JOIN {_read_tsv(raw_dir / "title.ratings.tsv.gz")} AS title_ratings USING (tconst)
-        WHERE basics.isAdult = '0' AND CAST(title_ratings.numVotes AS INTEGER) >= $min_votes
-    """, {"min_votes": min_votes})
+        WHERE basics.isAdult = '0' AND (
+            CAST(title_ratings.numVotes AS INTEGER) >= $min_votes
+            OR (title_types.kind = 'series'
+                AND list_has_any(string_split(basics.genres, ','), {list(UNSCRIPTED_GENRES)})
+                AND CAST(title_ratings.numVotes AS INTEGER) >= $unscripted_min_votes)
+        )
+    """, {"min_votes": min_votes, "unscripted_min_votes": unscripted_min_votes})
 
     # title.principals holds only the top-billed people, so the full director
     # and writer lists from title.crew are merged in.

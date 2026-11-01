@@ -5,7 +5,7 @@ It builds a title graph from IMDb, TMDB, and MovieLens data in DuckDB.
 
 - `src/engine/cli.py`: the `engine` command. Run `uv run engine download|ingest|tmdb|tmdb-recs|tmdb-text|vibes|movielens|graph|similar <title>|recommend --profile <name>|catalog|evaluate --profile <name>|fit --profile <name>`. The `tmdb` command needs `--env-file ../.env`. Data goes in `data/` (git-ignored): `data/raw/` for the source files and `data/engine.duckdb`.
 - `src/engine/imdb.py`: `download()` fetches the IMDb TSVs and skips files that exist. `ingest()` builds these tables:
-  - `titles`: movies and series above a vote floor
+  - `titles`: movies and series above a vote floor (`--min-votes` 1000; unscripted series, `UNSCRIPTED_GENRES`, use `--unscripted-min-votes` 200)
   - `credits`: title, person, role, and billing, merged from `title.principals` and `title.crew`
   - `people`
 - `src/engine/tmdb.py`: `enrich()` fetches keywords and the collection for each title into `tmdb_titles` and `tmdb_keywords`. It is resumable: it fetches most-voted titles first, records titles that TMDB does not know, retries failures on the next run, and backs off on 429.

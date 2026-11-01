@@ -171,6 +171,7 @@ def main() -> None:
 
     ingest = commands.add_parser("ingest", help="load the IMDb datasets into DuckDB")
     ingest.add_argument("--min-votes", type=int, default=1000)
+    ingest.add_argument("--unscripted-min-votes", type=int, default=200)
 
     enrich = commands.add_parser("tmdb", help="fetch TMDB keywords and collections (needs TMDB_API_KEY)")
     enrich.add_argument("--limit", type=int, help="fetch at most this many titles")
@@ -234,7 +235,7 @@ def main() -> None:
         imdb.download(RAW_DIR, force=args.force)
     elif args.command == "ingest":
         with duckdb.connect(DB_PATH) as con:
-            counts = imdb.ingest(con, RAW_DIR, args.min_votes)
+            counts = imdb.ingest(con, RAW_DIR, args.min_votes, args.unscripted_min_votes)
         for table, count in counts.items():
             print(f"{table}: {count:,} rows")
     elif args.command == "tmdb":
