@@ -149,7 +149,9 @@ The first worker question ("what bugs you most?") got two answers: "picks feel r
   Tiff answered "we watch most things together", so a title ngormley has seen is the best sign that she has seen it too. That puts 257 movies and 127 series ahead of the rest of her pool.
   ngormley's own pool order: seen share falls with vote rank (movies 44% in the top 200 to 12% at 800-1000), so vote-count order stays as the fallback. Year adds little once rank is known.
   Not measured yet: Tiff has no judgements. Check her ratings per 100 taps after her first sessions. No ranking code changed, so no eval.
-- [ ] Day-to-day rotation of the Stremio rows, if "repetitive" means "the same list every day" (asked on 2026-10-28).
+- [x] Day-to-day rotation of the Stremio rows (2026-11-01). The user confirmed "the same ones every day". `lib/rotation.js` reorders each engine row once a day (Gumbel top-k over the rank, temperature 8, seeded by row and day, day starts 04:00).
+  Simulated: about 5 of the first 10 titles change per day, 3.7 of the engine top 5 stay on the first screen, and 0.6 titles from rank 25+ reach it. It only reorders the same 50 picks, so the ranking eval does not change.
+  Not done: a picks pool that also changes (the 50 picks change only when ratings or the history change). Next if it still feels stale: show recent first-screen titles less (impression decay).
 - [x] Episode directors damped on series (2026-10-30): `SERIES_DIRECTOR_WEIGHT` 0.5 scales the director edges of series rows before row normalization.
   Before, 41 of ngormley's top 50 series cited a director, mostly journeyman episode directors (Game of Thrones <- Breaking Bad via Michelle MacLaren and Michael Slovis; Lie to Me and Third Watch <- House). Now 6.
   Same data and folds (no history): AUC 0.882 -> 0.883, movies 0.885 -> 0.883, series 0.897 -> 0.903, rated-only 0.793 -> 0.794, recall@100 0.276 -> 0.296. Test set 0.694 -> 0.684 (interval 0.56-0.80). 0.3 and 0.15 give the same AUC and no more recall.
@@ -202,11 +204,19 @@ Measured 2026-10-30: ngormley has judged 36 reality titles and liked many (Night
   Rows by eye: no garbage. Movies change 4 of 50 (in: I Saw the TV Glow 5.8, Absentia 5.8, Lion, Blood Diamond); series 12 of 50 (in: True Detective, Boardwalk Empire, Homeland, Love on the Spectrum Australia, Bag of Bones 5.7; out: Grey's Anatomy, Chicago Med, Riverdale, Hotel Hell, Doctor Odyssey).
   Reality titles in the series row: 3 before and after. The floor was not what kept the TLC core out of the row; thin graph links are (next: the ingest vote floor and TV networks).
 - [ ] Lower the ingest vote floor for `Reality-TV` series (for example 200), re-run ingest, graph, TMDB keywords and recommendations for the new titles, then eval.
+  Code done 2026-11-01 (`--unscripted-min-votes` 200 for series in `UNSCRIPTED_GENRES`; Documentary is needed too, since Hoarding: Buried Alive and Extreme Couponing are tagged Documentary only). It adds 4,164 series (1,446 Reality-TV, 2,109 Documentary) to the 12.9k. Not run yet: ingest, `engine tmdb`, `tmdb-recs`, `tmdb-text`, `vibes`, `graph`, then eval. Note: 19 Kids and Counting is not in the IMDb files under that name.
 - [ ] TV networks as graph features: TMDB TV details list each show's networks (TLC, Bravo, A&E, Discovery, MTV). "An old TLC show" is mostly a network-and-era taste, which the graph cannot see now. Fetch networks for all series (cached, resumable like `engine tmdb`), add `network:<id>` features with a fitted weight, and eval.
 - [ ] A "because" line that can name the network ("TLC, like Hoarders").
 - Check after each step: reality titles in the series row, and the "yes" rate of reality picks in the Feedback A/B.
 
+## 14. Fire TV app (user request, 2026-11-01)
+The user wants the rating site as an Amazon Fire TV (Firestick) app, installed by sideloading an APK.
+- [ ] Android TV wrapper: a small WebView app (Kotlin, `android/` folder) that opens `/rate` on winnie, with a leanback launcher banner so it shows on the Fire TV home screen. No Play Store; build a debug or self-signed APK and sideload it (Downloader app or `adb install`).
+- [ ] D-pad support on `/rate` and `/live`: focus rings, arrow-key movement between buttons, and Select to tap. The keyboard shortcuts exist, but the remote sends only arrows, Select and Back.
+- [ ] A stable address for winnie first (see Notes), or the app stops working when the IP changes.
+
 ## Notes
+- 2026-11-01: winnie answered on 192.168.1.162 (and tailscale 100.87.80.31), not on the reserved 10.0.0.229. Requests to 10.0.0.229:7070 hang about 75 s, so a Stremio install that uses the old address loads slowly or not at all. `winnie.local:7070` also works from winnie.
 - `recommend.js` currently reads `ratings.householdRatings()`, the mean rating across profiles.
   This is temporary until chunk 5.
 - The rating API has no auth.
