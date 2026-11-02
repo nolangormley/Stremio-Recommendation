@@ -7,7 +7,7 @@ from pathlib import Path
 
 import duckdb
 
-from engine import evaluate, fit, formats, graph, imdb, live, movielens, recommend, tmdb, vibes
+from engine import content_warnings, evaluate, fit, formats, graph, imdb, live, movielens, recommend, tmdb, vibes
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 RAW_DIR = DATA_DIR / "raw"
@@ -197,6 +197,7 @@ def main() -> None:
     commands.add_parser("vibes", help="tag every title with one or two mood words from its TMDB text")
     classify = commands.add_parser("formats", help="classify each series as drop-in, in order, or anthology")
     classify.add_argument("--labels", type=Path, default=FORMAT_LABELS_PATH, help="compare the rule with these Drop-in tab answers")
+    commands.add_parser("warnings", help="flag content warnings (sexual assault) from TMDB keywords")
 
     build_graph = commands.add_parser("graph", help="build the weighted title-feature graph")
     build_graph.add_argument("--networks", action="store_true", help="add TV network features (experimental)")
@@ -294,6 +295,9 @@ def main() -> None:
                 print(f"the rule agrees with {report['agree']} of {report['labels']} labels")
                 for name, label, rule in report["misses"]:
                     print(f"  {name}: labelled {label}, rule says {rule}")
+    elif args.command == "warnings":
+        with duckdb.connect(DB_PATH) as con:
+            print(f"content_warnings: {content_warnings.build(con):,} titles flagged")
     elif args.command == "graph":
         with duckdb.connect(DB_PATH) as con:
             print(f"graph_edges: {graph.build(con, networks=args.networks):,} rows")

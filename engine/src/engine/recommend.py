@@ -24,6 +24,7 @@ from pathlib import Path
 import duckdb
 import numpy as np
 
+from engine import content_warnings
 from engine.formats import DROP_IN
 from engine.graph import CORATING_WEIGHT, Graph, blended_similarity, link_phrase
 
@@ -116,6 +117,7 @@ class Catalog:
     vibes: list[list[str]]  # Mood words per title (see vibes.py); empty when untagged.
     collections: np.ndarray  # TMDB collection id, or -1
     formats: np.ndarray  # Series format (see formats.py), or "" for movies and unclassified titles.
+    warnings: list[list[dict]]  # Content warnings per title (see content_warnings.py); empty when none.
 
 
 @dataclass(frozen=True)
@@ -150,6 +152,7 @@ def load_catalog(con: duckdb.DuckDBPyConnection, graph: Graph) -> Catalog:
         FROM titles {join} {vibe_join} {format_join} LEFT JOIN ({GENRE_QUALITY_SQL}) AS quality USING (title_id)
         ORDER BY titles.title_id
     """).fetchnumpy()
+    warnings = content_warnings.load(con)
     return Catalog(
         kinds=rows["kind"],
         names=rows["name"],
@@ -163,6 +166,7 @@ def load_catalog(con: duckdb.DuckDBPyConnection, graph: Graph) -> Catalog:
         vibes=[list(tags) if tags is not None else [] for tags in rows["vibes"]],
         collections=rows["collection_id"],
         formats=rows["series_format"],
+        warnings=[warnings.get(str(title_id), []) for title_id in graph.title_ids],
     )
 
 
@@ -490,6 +494,7 @@ def catalogs(
             "name": str(catalog.names[index]),
             "year": int(catalog.years[index]) or None,
             "vibes": catalog.vibes[index],
+            "warnings": catalog.warnings[index],
         }
 
     def describe(results: dict[str, list[Recommendation]]) -> dict[str, list[dict]]:
@@ -503,6 +508,7 @@ def catalogs(
                     "because": [str(catalog.names[index_of[seed]]) for seed in item.because],
                     "link": item.link,
                     "vibes": catalog.vibes[index_of[item.title_id]],
+                    "warnings": catalog.warnings[index_of[item.title_id]],
                 }
                 for item in items
             ]

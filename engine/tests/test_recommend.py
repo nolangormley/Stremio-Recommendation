@@ -156,7 +156,7 @@ def test_catalogs_describe_each_profile_and_the_household(title_graph_and_catalo
     assert set(output) == {"profiles", "household"}
     assert set(output["profiles"]) == {"alex", "sam"}
     show = output["profiles"]["alex"]["series"][0]
-    assert show == {"id": "s1", "name": "Show", "year": 2000, "score": show["score"], "because": ["Liked"], "link": "director A", "vibes": []}
+    assert show == {"id": "s1", "name": "Show", "year": 2000, "score": show["score"], "because": ["Liked"], "link": "director A", "vibes": [], "warnings": []}
     assert all(item["id"] != "m2" for item in output["profiles"]["alex"]["movie"])
 
 
@@ -362,6 +362,15 @@ def test_catalog_cards_carry_vibes(title_graph_and_catalog):
     tagged = replace(catalog, vibes=[["tense"] if title_id == "s1" else [] for title_id in title_graph.title_ids])
     output = recommend.catalogs(title_graph, tagged, {"alex": ALEX})
     assert output["profiles"]["alex"]["series"][0]["vibes"] == ["tense"]
+
+
+def test_catalog_cards_carry_warnings(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    assert catalog.warnings == [[] for _ in title_graph.title_ids]  # No content_warnings table in the fixture.
+    warning = {"topic": "sexual assault", "source": "TMDB keyword: rape"}
+    flagged = replace(catalog, warnings=[[warning] if title_id == "s1" else [] for title_id in title_graph.title_ids])
+    output = recommend.catalogs(title_graph, flagged, {"alex": ALEX})
+    assert output["profiles"]["alex"]["series"][0]["warnings"] == [warning]
 
 
 def test_hub_factors_damp_only_seeds_above_the_median_mass():

@@ -181,6 +181,7 @@ class LiveEngine:
             "link": graph_module.link_phrase(self.graph, self.index_of[because[0]], index) if because else None,
             "becauseTonight": [str(names[seed]) for seed in dict.fromkeys(liked_in_session.get(index, []))][:2],
             "vibes": self.catalog.vibes[index],
+            "warnings": self.catalog.warnings[index],
         }
 
     def options(self) -> dict:
