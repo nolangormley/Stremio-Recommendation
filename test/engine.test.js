@@ -12,7 +12,7 @@ const watchedItem = (id, state) => ({ _id: id, type: 'movie', state: { lastWatch
 const PICKS = {
 	profiles: {
 		'Alex Q': { movie: [{ id: 'tt1', name: 'One', year: 2001, score: 0.5, because: ['Seed A', 'Seed B'] }], series: [] },
-		sam: { movie: [], series: [{ id: 'tt2', name: 'Two', year: null, score: 0.4, because: [] }] }
+		sam: { movie: [], series: [{ id: 'tt2', name: 'Two', year: null, score: 0.4, because: [] }], dropin: [{ id: 'tt4', name: 'Four', year: 2010, score: 0.3, because: [] }] }
 	},
 	household: { movie: [{ id: 'tt3', name: 'Three', year: 2003, score: 0.3, because: ['Seed C'] }], series: [] }
 }
@@ -43,12 +43,15 @@ test('watchedHistory reports completion per watched title', () => {
 test('catalogsFor adds a household catalog only for two or more profiles', () => {
 	assert.deepEqual(engine.catalogsFor(['Alex Q']).map((catalog) => catalog.id), [
 		'graph-movie-profile-alex-q',
-		'graph-series-profile-alex-q'
+		'graph-series-profile-alex-q',
+		'graph-dropin-profile-alex-q'
 	])
 	const ids = engine.catalogsFor(['Alex Q', 'sam']).map((catalog) => catalog.id)
-	assert.equal(ids.length, 6)
+	assert.equal(ids.length, 9)
 	assert.ok(ids.includes('graph-movie-household'))
+	assert.ok(ids.includes('graph-dropin-household'))
 	assert.equal(engine.catalogsFor(['sam'])[0].name, 'Picks for sam')
+	assert.deepEqual(engine.catalogsFor(['sam'])[2], { type: 'series', id: 'graph-dropin-profile-sam', name: 'Drop-in picks for sam' })
 })
 
 test('metasFor maps a profile catalog to Stremio metas', () => {
@@ -75,6 +78,11 @@ test('metasFor puts the vibe in the description', () => {
 test('metasFor names how the first seed links to the pick', () => {
 	const picks = { profiles: { sam: { movie: [{ id: 'tt9', name: 'Nine', year: 2019, score: 1, because: ['The Witch', 'Hereditary'], link: 'director Robert Eggers' }], series: [] } } }
 	assert.equal(engine.metasFor('graph-movie-profile-sam', picks)[0].description, 'Because you liked The Witch (director Robert Eggers), Hereditary.')
+})
+
+test('metasFor serves the drop-in row as series', () => {
+	assert.deepEqual(engine.metasFor('graph-dropin-profile-sam', PICKS).map((meta) => [meta.id, meta.type]), [['tt4', 'series']])
+	assert.deepEqual(engine.metasFor('graph-dropin-profile-alex-q', PICKS), [])
 })
 
 test('metasFor serves the household and handles missing data', () => {

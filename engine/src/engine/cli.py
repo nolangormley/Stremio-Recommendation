@@ -7,7 +7,7 @@ from pathlib import Path
 
 import duckdb
 
-from engine import evaluate, fit, graph, imdb, live, movielens, recommend, tmdb, vibes
+from engine import evaluate, fit, formats, graph, imdb, live, movielens, recommend, tmdb, vibes
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 RAW_DIR = DATA_DIR / "raw"
@@ -188,6 +188,7 @@ def main() -> None:
     text.add_argument("--workers", type=int, default=8)
 
     commands.add_parser("vibes", help="tag every title with one or two mood words from its TMDB text")
+    commands.add_parser("formats", help="classify each series as drop-in, in order, or anthology")
 
     commands.add_parser("graph", help="build the weighted title-feature graph")
 
@@ -267,6 +268,9 @@ def main() -> None:
     elif args.command == "vibes":
         with duckdb.connect(DB_PATH) as con:
             print(f"tagged {vibes.build(con):,} titles")
+    elif args.command == "formats":
+        with duckdb.connect(DB_PATH) as con:
+            print(f"series_format: {formats.build(con)}")
     elif args.command == "graph":
         with duckdb.connect(DB_PATH) as con:
             print(f"graph_edges: {graph.build(con):,} rows")

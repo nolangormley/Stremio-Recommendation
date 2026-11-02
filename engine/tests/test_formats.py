@@ -1,0 +1,53 @@
+import duckdb
+import pytest
+
+from engine import formats
+
+# The household's own examples (ROADMAP 13b), with the IMDb genres, TMDB
+# keywords and runtimes from the database.
+EXAMPLES = [
+    ("Rick and Morty", ["Adventure", "Animation", "Comedy"], ["adult animation"], 23, formats.DROP_IN),
+    ("It's Always Sunny in Philadelphia", ["Comedy"], ["sitcom"], 22, formats.DROP_IN),
+    ("The Midnight Gospel", ["Adventure", "Animation", "Comedy"], [], 23, formats.DROP_IN),
+    ("Breaking Bad", ["Crime", "Drama", "Thriller"], [], 48, formats.IN_ORDER),
+    ("From", ["Drama", "Fantasy", "Horror"], [], 52, formats.IN_ORDER),
+    ("American Horror Story", ["Drama", "Horror", "Sci-Fi"], ["anthology", "horror anthology"], 60, formats.ANTHOLOGY),
+    ("MythBusters", ["Documentary", "Mystery", "Reality-TV"], [], 44, formats.DROP_IN),
+    ("Law & Order: SVU", ["Crime", "Drama", "Mystery"], ["police procedural"], 60, formats.DROP_IN),
+    ("Making a Murderer", ["Crime", "Documentary"], [], 60, formats.IN_ORDER),
+    ("Survivor", ["Adventure", "Game-Show", "Reality-TV"], ["reality competition"], 60, formats.ANTHOLOGY),
+    ("Hell's Kitchen", ["Game-Show", "Reality-TV"], ["cooking", "cooking competition"], 42, formats.ANTHOLOGY),
+    ("Ramsay's Kitchen Nightmares", ["Reality-TV"], ["restaurant", "chef"], 43, formats.DROP_IN),
+    ("Chernobyl", ["Drama", "History", "Thriller"], ["miniseries"], 60, formats.IN_ORDER),
+]
+
+
+@pytest.mark.parametrize(("name", "genres", "keywords", "runtime", "expected"), EXAMPLES, ids=[row[0] for row in EXAMPLES])
+def test_classify_matches_the_household_examples(name, genres, keywords, runtime, expected):
+    assert formats.classify(genres, keywords, runtime)[0] == expected
+
+
+def test_score_rises_with_drop_in_evidence():
+    sitcom = formats.classify(["Comedy"], ["sitcom"], 22)[1]
+    thriller = formats.classify(["Drama", "Thriller"], [], 55)[1]
+    assert 0 < thriller < 0.5 < sitcom < 1
+
+
+def test_missing_runtime_adds_no_evidence():
+    assert formats.evidence(["Comedy"], [], None) == formats.evidence(["Comedy"], [], 35)
+
+
+def test_build_writes_one_row_per_series():
+    with duckdb.connect() as con:
+        con.execute("CREATE TABLE titles (title_id VARCHAR, kind VARCHAR, genres VARCHAR[], runtime_minutes INTEGER)")
+        con.execute("""INSERT INTO titles VALUES
+            ('tt1', 'series', ['Comedy'], 22), ('tt2', 'series', ['Drama', 'Thriller'], 50),
+            ('tt3', 'movie', ['Comedy'], 90), ('tt4', 'series', NULL, NULL)""")
+        con.execute("CREATE TABLE tmdb_keywords (title_id VARCHAR, keyword_id INTEGER, keyword VARCHAR)")
+        con.execute("INSERT INTO tmdb_keywords VALUES ('tt1', 1, 'sitcom'), ('tt1', 2, 'family'), ('tt2', 3, 'miniseries')")
+
+        counts = formats.build(con)
+        rows = con.execute("SELECT title_id, format FROM series_format ORDER BY title_id").fetchall()
+
+    assert rows == [("tt1", formats.DROP_IN), ("tt2", formats.IN_ORDER), ("tt4", formats.IN_ORDER)]
+    assert counts == {formats.DROP_IN: 1, formats.IN_ORDER: 2}

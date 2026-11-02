@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from engine import graph, recommend
+from engine.formats import DROP_IN
 
 # (title_id, kind, name, avg_rating)
 TITLES = [
@@ -164,10 +165,20 @@ def test_catalogs_skip_the_household_for_one_profile(title_graph_and_catalog):
     assert "household" not in recommend.catalogs(title_graph, catalog, {"alex": ALEX})
 
 
+def test_drop_in_series_get_their_own_row(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    formats = np.where(title_graph.title_ids == "s1", DROP_IN, catalog.formats)
+    results = recommend.recommend(title_graph, replace(catalog, formats=formats), {"alex": ALEX}, ["alex"])
+
+    assert ids(results["dropin"]) == ["s1"]
+    assert results["dropin"][0].kind == "series"
+    assert "s1" not in ids(results["series"])
+
+
 def test_catalogs_handle_a_profile_without_judgements(title_graph_and_catalog):
     title_graph, catalog = title_graph_and_catalog
     output = recommend.catalogs(title_graph, catalog, {"alex": ALEX, "new": {}})
-    assert output["profiles"]["new"] == {"movie": [], "series": [], "explore": []}
+    assert output["profiles"]["new"] == {"movie": [], "series": [], "dropin": [], "explore": []}
 
 
 def test_dismissed_titles_carry_no_taste_signal():

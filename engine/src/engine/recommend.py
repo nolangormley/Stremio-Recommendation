@@ -24,6 +24,7 @@ from pathlib import Path
 import duckdb
 import numpy as np
 
+from engine.formats import DROP_IN
 from engine.graph import CORATING_WEIGHT, Graph, blended_similarity, link_phrase
 
 # NOT_INTERESTED_WEIGHT is in standard deviations of the profile's ratings
@@ -114,6 +115,7 @@ class Catalog:
     spinoff_prefix: np.ndarray  # The part of the name before ": ", or "".
     vibes: list[list[str]]  # Mood words per title (see vibes.py); empty when untagged.
     collections: np.ndarray  # TMDB collection id, or -1
+    formats: np.ndarray  # Series format (see formats.py), or "" for movies and unclassified titles.
 
 
 @dataclass(frozen=True)
@@ -136,12 +138,16 @@ def load_catalog(con: duckdb.DuckDBPyConnection, graph: Graph) -> Catalog:
     has_vibes = con.execute("SELECT count(*) FROM duckdb_tables() WHERE table_name = 'title_vibes'").fetchone()[0]
     vibe_tags = "coalesce(title_vibes.tags, [])" if has_vibes else "[]::VARCHAR[]"
     vibe_join = "LEFT JOIN title_vibes USING (title_id)" if has_vibes else ""
+    has_formats = con.execute("SELECT count(*) FROM duckdb_tables() WHERE table_name = 'series_format'").fetchone()[0]
+    series_format = "coalesce(series_format.format, '')" if has_formats else "''"
+    format_join = "LEFT JOIN series_format USING (title_id)" if has_formats else ""
     rows = con.execute(f"""
         SELECT titles.kind, titles.name, coalesce(titles.start_year, 0) AS start_year,
             coalesce(titles.avg_rating, 0) AS avg_rating, coalesce(titles.num_votes, 0) AS num_votes,
             ln(1 + coalesce(titles.num_votes, 0)) AS popularity,
-            {collection} AS collection_id, {vibe_tags} AS vibes, coalesce(quality.genre_quality, 0.5) AS genre_quality
-        FROM titles {join} {vibe_join} LEFT JOIN ({GENRE_QUALITY_SQL}) AS quality USING (title_id)
+            {collection} AS collection_id, {vibe_tags} AS vibes, coalesce(quality.genre_quality, 0.5) AS genre_quality,
+            {series_format} AS series_format
+        FROM titles {join} {vibe_join} {format_join} LEFT JOIN ({GENRE_QUALITY_SQL}) AS quality USING (title_id)
         ORDER BY titles.title_id
     """).fetchnumpy()
     return Catalog(
@@ -156,6 +162,7 @@ def load_catalog(con: duckdb.DuckDBPyConnection, graph: Graph) -> Catalog:
         spinoff_prefix=np.array([str(name).split(": ", 1)[0] if ": " in str(name) else "" for name in rows["name"]]),
         vibes=[list(tags) if tags is not None else [] for tags in rows["vibes"]],
         collections=rows["collection_id"],
+        formats=rows["series_format"],
     )
 
 
@@ -418,7 +425,10 @@ def recommend(
     exclude: frozenset[str] = frozenset(),
     implicit: dict[str, float] | None = None,
 ) -> dict[str, list[Recommendation]]:
-    """Top titles per kind ("movie", "series") for one profile, or a blend of several.
+    """Top titles per row for one profile, or a blend of several.
+
+    The rows are "movie", "series" (in-order series and anthologies) and
+    "dropin" (series that can be watched from any episode, see formats.py).
 
     A title that any member judged is left out. The popularity prior only
     reorders titles with positive taste evidence from at least one member,
@@ -430,10 +440,16 @@ def recommend(
     allowed = blend.evidence & (blended > 0) & ~blend.judged
 
     results: dict[str, list[Recommendation]] = {}
-    for kind in ("movie", "series"):
+    is_series = catalog.kinds == "series"
+    rows = {
+        "movie": catalog.kinds == "movie",
+        "series": is_series & (catalog.formats != DROP_IN),
+        "dropin": is_series & (catalog.formats == DROP_IN),
+    }
+    for row, in_row in rows.items():
         picked: list[Recommendation] = []
         seen_collections: set[int] = set()
-        candidates = np.flatnonzero(allowed & (catalog.kinds == kind))
+        candidates = np.flatnonzero(allowed & in_row)
         for candidate in candidates[np.argsort(-blended[candidates])]:
             collection = int(catalog.collections[candidate])
             if collection >= 0:
@@ -443,7 +459,7 @@ def recommend(
             because = explain(graph, blend.reasons, int(candidate))
             picked.append(Recommendation(
                 title_id=str(graph.title_ids[candidate]),
-                kind=kind,
+                kind=str(catalog.kinds[candidate]),
                 score=float(blended[candidate]),
                 because=because,
                 link=link_phrase(graph, graph.title_index(because[0]), int(candidate)) if because else None,
@@ -452,7 +468,7 @@ def recommend(
                 break
         indices = np.array([graph.title_index(pick.title_id) for pick in picked], dtype=np.int64)
         among = blended_similarity(graph, indices)[indices] if len(picked) > 1 else np.zeros((len(picked), len(picked)))
-        results[kind] = diversify(picked, among)
+        results[row] = diversify(picked, among)
     return results
 
 
