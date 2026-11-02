@@ -4,9 +4,7 @@ const { useTempCache } = require('./tempCache')
 
 useTempCache()
 process.env.STREMIO_AUTH_KEY = 'test-key'
-process.env.TMDB_API_KEY = 'test-tmdb'
 const stremioApi = require('../lib/stremioApi')
-const recommend = require('../lib/recommend')
 const engine = require('../lib/engine')
 const { refresh, refreshSoon, refreshStatus } = require('../lib/refresh')
 
@@ -15,10 +13,9 @@ const tick = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 let calls
 
 beforeEach(() => {
-	calls = { engine: 0, tmdb: 0 }
+	calls = { engine: 0 }
 	stremioApi.fetchLibrary = async () => []
 	engine.refreshPicks = async () => { calls.engine += 1 }
-	recommend.buildRecommendations = async () => { calls.tmdb += 1; return [] }
 })
 
 test('a successful refresh ends with no errors', async () => {
@@ -32,21 +29,12 @@ test('a successful refresh ends with no errors', async () => {
 	assert.ok(status.finishedAt)
 })
 
-test('a TMDB failure is reported, and the engine picks still refresh', async () => {
-	recommend.buildRecommendations = async () => { throw new Error('TMDB 503') }
-	await assert.rejects(refresh(quiet), /TMDB 503/)
-
-	assert.equal(calls.engine, 1)
-	assert.deepEqual(refreshStatus().errors, ['TMDB 503'])
-	assert.equal(refreshStatus().running, false)
-})
-
-test('an engine failure is reported, and the TMDB rows still refresh', async () => {
+test('an engine failure is reported', async () => {
 	engine.refreshPicks = async () => { throw new Error('uv missing') }
-	await refresh(quiet)
+	await assert.rejects(refresh(quiet), /uv missing/)
 
-	assert.equal(calls.tmdb, 1)
-	assert.deepEqual(refreshStatus().errors, ['engine: uv missing'])
+	assert.deepEqual(refreshStatus().errors, ['uv missing'])
+	assert.equal(refreshStatus().running, false)
 })
 
 test('concurrent refreshes share one run', async () => {

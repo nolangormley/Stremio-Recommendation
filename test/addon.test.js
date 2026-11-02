@@ -10,15 +10,11 @@ fs.writeFileSync(path.join(cacheDir, 'engine-picks.json'), JSON.stringify({
 	profiles: { alex: { movie: [{ id: 'tt1', name: 'One', year: 2001, score: 1, because: ['Seed'] }], series: [] }, sam: { movie: [], series: [] } },
 	household: { movie: [], series: [] }
 }))
-fs.writeFileSync(path.join(cacheDir, 'recommendations.json'), JSON.stringify({
-	movies: [{ id: 'tt5', type: 'movie', name: 'Old', genres: ['Drama'] }],
-	series: []
-}))
 const addon = require('../addon')
 
-test('the manifest has engine catalogs for each profile and the household', () => {
+test('the manifest has only the engine catalogs, for each profile and the household', () => {
 	const ids = addon.manifest.catalogs.map((catalog) => catalog.id)
-	assert.ok(ids.includes('dashboard-movies'))
+	assert.equal(ids.length, 6)
 	for (const id of ['graph-movie-profile-alex', 'graph-series-profile-sam', 'graph-movie-household']) assert.ok(ids.includes(id), id)
 })
 
@@ -27,7 +23,7 @@ test('engine catalogs serve the engine picks', async () => {
 	assert.deepEqual(metas.map((meta) => meta.id), ['tt1'])
 })
 
-test('the TMDB catalogs still work', async () => {
-	const { metas } = await addon.get('catalog', 'movie', 'dashboard-movies', { genre: 'Drama' })
-	assert.deepEqual(metas.map((meta) => meta.id), ['tt5'])
+test('an unknown catalog is empty', async () => {
+	const { metas } = await addon.get('catalog', 'movie', 'dashboard-movies', {})
+	assert.deepEqual(metas, [])
 })
