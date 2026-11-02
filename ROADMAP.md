@@ -188,7 +188,9 @@ The user's distinction: a drop-in show can be watched from any episode (Rick and
 - [x] Fit a small logistic model on the signals once there are about 60 labels (the tab shows the count), and keep it only if it beats the rule on held-out labels.
   Done 2026-11-02 on 141 labels: the rule's signals plus start year (older network shows are episodic) and TV network type (broadcast, streaming, premium, unscripted cable, anime), with the weights shrunk toward the rule's. 10-fold cross-validation: 88.4% vs. 78.0% for the rule. `engine formats` refits it from the labels and uses it only while it beats the rule. Now 4,244 drop-in, 8,291 in order, 363 anthology.
 - [x] Stremio rows (user, 2026-11-02): each profile and the household get three rows: movies, series (in order and anthology), and "Drop-in picks" (drop-in series). Same scores; the series candidates are only split, so no eval. ngormley's drop-in row starts with Kitchen Nightmares, The Good Doctor, Tenacious D, Love on the Spectrum, The Mentalist, Jon Benjamin Has a Van, How To with John Wilson.
-- [ ] Use it on `/live`: a format filter (drop-in "put something on" vs. "start something new") and a format chip on cards.
+- [x] Use it on `/live`: a format filter (drop-in "put something on" vs. "start something new").
+  Done 2026-11-02: "Drop-in show" is a fourth answer to "Movie or show?" (Any, Movie, Show, Drop-in show). The live engine applies the Drop-in tab labels and reloads them when they change.
+- [ ] A format chip on /live cards.
 - Naming (decided 2026-10-30): the interface says "Drop-in" and "In order". Internal names: `drop_in`, `in_order`, `anthology`.
 
 ### 13c. Reality TV recommendations

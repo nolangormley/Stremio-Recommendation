@@ -7,9 +7,10 @@ const PICKS_SHOWN = 3
 const RETRIES = 10
 const THIS_YEAR = new Date().getFullYear()
 const KINDS = [
-	{ label: 'Either', value: null },
+	{ label: 'Any', value: null },
 	{ label: 'Movie', value: 'movie' },
-	{ label: 'Show', value: 'series' }
+	{ label: 'Show', value: 'series' },
+	{ label: 'Drop-in show', value: 'dropin' }
 ]
 const ERAS = [
 	{ label: 'Any time' },
@@ -123,7 +124,7 @@ function renderQuestions(profiles = state.profiles, genres = state.genreNames, v
 	})
 	chips('era', ERAS, (_, index) => index === state.era, (_, index) => { state.era = index })
 	chips('runtime', RUNTIMES, (_, index) => index === state.runtime, (_, index) => { state.runtime = index })
-	document.getElementById('runtimeQuestion').hidden = state.kind === 'series'
+	document.getElementById('runtimeQuestion').hidden = state.kind === 'series' || state.kind === 'dropin'
 	document.getElementById('go').disabled = !state.members.size
 }
 
@@ -138,7 +139,7 @@ function requestBody(count) {
 		vibes: [...state.vibes],
 		yearMin: era.min ?? null,
 		yearMax: era.max ?? null,
-		maxRuntime: state.kind === 'series' ? null : RUNTIMES[state.runtime].value,
+		maxRuntime: state.kind === 'series' || state.kind === 'dropin' ? null : RUNTIMES[state.runtime].value,
 		session: state.session,
 		shown: state.shown,
 		screen: state.slots.filter(Boolean).map((pick) => pick.id),

@@ -1,4 +1,5 @@
 import json
+import os
 import threading
 import time
 import urllib.request
@@ -174,3 +175,24 @@ def test_vibe_filter_options_and_cards(engine):
     assert tense["picks"][0]["vibes"] == ["tense"] or tense["picks"][0]["vibes"] == ["tense", "grim"]
     assert ids(engine.recommend(live.Request(members=["alex"], vibes=["joyful", "grim"], count=5))) == ["b2", "a3"] or set(ids(engine.recommend(live.Request(members=["alex"], vibes=["joyful", "grim"], count=5)))) == {"b2", "a3"}
     assert live.parse_request({"members": ["alex"], "vibes": ["tense", 4]}).vibes == ["tense"]
+
+
+def test_drop_in_filter_uses_the_household_labels(paths, tmp_path):
+    db_path, ratings, watched = paths
+    with duckdb.connect(db_path) as con:
+        con.execute("CREATE TABLE series_format (title_id VARCHAR, format VARCHAR, score DOUBLE)")
+        con.execute("INSERT INTO series_format VALUES ('s1', 'in_order', 0.2), ('s2', 'drop_in', 0.9), ('s3', 'drop_in', 0.8)")
+    labels = tmp_path / "format-labels.json"
+    labels.write_text(json.dumps({"s3": {"format": "in_order", "by": "alex"}}))
+    engine = live.LiveEngine(db_path, ratings, watched, None, labels)
+
+    assert ids(engine.recommend(live.Request(members=["alex"], kind="dropin", count=5))) == ["s2"]
+    assert set(ids(engine.recommend(live.Request(members=["alex"], kind="series", count=5)))) == {"s1", "s2", "s3"}
+
+    labels.write_text(json.dumps({"s1": {"format": "drop_in", "by": "alex"}, "s3": {"format": "in_order", "by": "alex"}}))
+    os.utime(labels, ns=(time.time_ns() + 10**9, time.time_ns() + 10**9))
+    assert set(ids(engine.recommend(live.Request(members=["alex"], kind="dropin", count=5)))) == {"s1", "s2"}
+
+
+def test_parse_request_accepts_the_drop_in_kind():
+    assert live.parse_request({"members": ["alex"], "kind": "dropin"}).kind == "dropin"

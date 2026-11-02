@@ -19,6 +19,7 @@ from threading import Lock
 import duckdb
 import numpy as np
 
+from engine import formats
 from engine import graph as graph_module
 from engine import recommend
 
@@ -35,7 +36,7 @@ DIVERSITY_POOL = 30
 @dataclass(frozen=True)
 class Request:
     members: list[str]
-    kind: str | None = None  # "movie", "series", or None for either
+    kind: str | None = None  # "movie", "series", "dropin" (drop-in series only), or None for any
     genres: list[str] | None = None  # Any of these
     year_min: int | None = None
     year_max: int | None = None
@@ -48,10 +49,14 @@ class Request:
 
 
 class LiveEngine:
-    def __init__(self, db_path: Path, ratings_path: Path, watched_path: Path | None, history_path: Path | None = None):
+    def __init__(
+        self, db_path: Path, ratings_path: Path, watched_path: Path | None, history_path: Path | None = None, format_labels_path: Path | None = None
+    ):
         self.ratings_path = ratings_path
         self.watched_path = watched_path
         self.history_path = history_path
+        self.format_labels_path = format_labels_path
+        self._formats: tuple[int, np.ndarray] | None = None
         with duckdb.connect(db_path, read_only=True) as con:
             self.graph = graph_module.load(con)
             self.catalog = recommend.load_catalog(con, self.graph)
@@ -97,11 +102,23 @@ class LiveEngine:
                 self._neighbors[index] = (neighbors[0], similarities[0])
             return self._neighbors[index]
 
+    def _series_formats(self) -> np.ndarray:
+        """The catalog formats with the household's Drop-in tab labels applied, reloaded when the labels change."""
+        path = self.format_labels_path
+        stamp = path.stat().st_mtime_ns if path and path.exists() else 0
+        with self._lock:
+            if self._formats is None or self._formats[0] != stamp:
+                labels = formats.load_labels(path)
+                self._formats = (stamp, formats.apply_labels(self.catalog.formats, self.graph.title_ids, labels))
+            return self._formats[1]
+
     def _filter_mask(self, request: Request) -> np.ndarray:
         catalog = self.catalog
         mask = np.ones(len(catalog.kinds), dtype=bool)
         if request.kind in ("movie", "series"):
             mask &= catalog.kinds == request.kind
+        elif request.kind == "dropin":
+            mask &= (catalog.kinds == "series") & (self._series_formats() == formats.DROP_IN)
         if request.genres:
             wanted = set(request.genres)
             mask &= np.array([bool(genres & wanted) for genres in self.title_genres])
@@ -219,7 +236,7 @@ def parse_request(body: dict) -> Request:
         raise ValueError('session must map title ids to "up", "neutral", or "down"')
     return Request(
         members=members,
-        kind=body.get("kind") if body.get("kind") in ("movie", "series") else None,
+        kind=body.get("kind") if body.get("kind") in ("movie", "series", "dropin") else None,
         genres=[genre for genre in body.get("genres") or [] if isinstance(genre, str)],
         year_min=optional_int("yearMin"),
         year_max=optional_int("yearMax"),
@@ -273,9 +290,10 @@ def make_handler(engine: LiveEngine, log: Callable[[str], None]) -> type[BaseHTT
 
 
 def serve(
-    db_path: Path, ratings_path: Path, watched_path: Path | None, port: int, log: Callable[[str], None] = print, history_path: Path | None = None
+    db_path: Path, ratings_path: Path, watched_path: Path | None, port: int, log: Callable[[str], None] = print,
+    history_path: Path | None = None, format_labels_path: Path | None = None
 ) -> None:
-    engine = LiveEngine(db_path, ratings_path, watched_path, history_path)
+    engine = LiveEngine(db_path, ratings_path, watched_path, history_path, format_labels_path)
     server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(engine, log))
     log(f"live engine ready on 127.0.0.1:{port} (pid {os.getpid()})")
     server.serve_forever()

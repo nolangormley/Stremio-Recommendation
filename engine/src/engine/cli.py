@@ -241,6 +241,7 @@ def main() -> None:
     server.add_argument("--ratings", type=Path, default=RATINGS_PATH)
     server.add_argument("--watched", type=Path, default=WATCHED_PATH)
     server.add_argument("--history", type=Path, default=HISTORY_PATH)
+    server.add_argument("--format-labels", type=Path, default=FORMAT_LABELS_PATH)
 
     args = parser.parse_args()
     if args.command == "download":
@@ -314,6 +315,6 @@ def main() -> None:
     elif args.command == "fit":
         run_fit(args.ratings, args.profile, args.watched, args.repeats, args.history)
     elif args.command == "serve":
-        live.serve(DB_PATH, args.ratings, args.watched, args.port, functools.partial(print, flush=True), args.history)
+        live.serve(DB_PATH, args.ratings, args.watched, args.port, functools.partial(print, flush=True), args.history, args.format_labels)
     elif args.command == "evaluate":
         run_evaluation(args.ratings, args.profile, args.watched, args.sweep, args.test_set, args.picks, args.history)
