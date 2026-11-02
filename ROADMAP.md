@@ -219,10 +219,12 @@ The user wants the rating site as an Amazon Fire TV (Firestick) app, installed b
 - [ ] D-pad support on `/rate` and `/live`: focus rings, arrow-key movement between buttons, and Select to tap. The keyboard shortcuts exist, but the remote sends only arrows, Select and Back.
 - [ ] A stable address for winnie first (see Notes), or the app stops working when the IP changes.
 
+## 15. Stremio rows (2026-11-02)
+- [x] Removed the TMDB "Because You Watched" rows (user, 2026-11-02). They scored AUC 0.59 against 0.89 for the engine, did not rotate, and made half the API calls of each refresh. `lib/recommend.js` and `lib/genres.js` are gone; the addon serves only the "Picks for ..." rows.
+- [ ] Other lists: the user wants more rows, but not these. Ask which kinds before building any.
+
 ## Notes
 - winnie is at 192.168.1.162 since the internet provider change (2026-11-01; before: 10.0.0.229). The addon URL is `http://192.168.1.162:7070/manifest.json`. The old address hangs about 75 s, so a Stremio install that still uses it loads slowly or not at all.
   The user changed internet providers and chose the new address (2026-11-01): docs and worker links use 192.168.1.162. The TV still showed the old series row (Suits, The Blacklist) because Stremio uses the old URL; reinstall the addon from a computer.
-- `recommend.js` currently reads `ratings.householdRatings()`, the mean rating across profiles.
-  This is temporary until chunk 5.
 - The rating API has no auth.
   Anyone on the LAN can rate.
