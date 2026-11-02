@@ -288,13 +288,17 @@ def main() -> None:
             print(f"tagged {vibes.build(con):,} titles")
     elif args.command == "formats":
         with duckdb.connect(DB_PATH) as con:
-            print(f"series_format: {formats.build(con)}")
             labels = formats.load_labels(args.labels)
+            result = formats.build(con, labels)
+            print(f"series_format: {result['counts']}")
+            if "labels" in result:
+                print(f"cross-validated on {result['labels']} labels: model {result['model_accuracy']:.3f}, rule {result['rule_accuracy']:.3f}"
+                      f" -> {'model' if result['model'] else 'rule'} in use")
             if labels:
                 report = formats.agreement(con, labels)
-                print(f"the rule agrees with {report['agree']} of {report['labels']} labels")
+                print(f"series_format agrees with {report['agree']} of {report['labels']} labels" + (" (in sample)" if result["model"] else ""))
                 for name, label, rule in report["misses"]:
-                    print(f"  {name}: labelled {label}, rule says {rule}")
+                    print(f"  {name}: labelled {label}, classified {rule}")
     elif args.command == "warnings":
         with duckdb.connect(DB_PATH) as con:
             print(f"content_warnings: {content_warnings.build(con):,} titles flagged")

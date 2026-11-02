@@ -42,18 +42,18 @@ def test_missing_runtime_adds_no_evidence():
 
 def test_build_writes_one_row_per_series():
     with duckdb.connect() as con:
-        con.execute("CREATE TABLE titles (title_id VARCHAR, kind VARCHAR, genres VARCHAR[], runtime_minutes INTEGER)")
+        con.execute("CREATE TABLE titles (title_id VARCHAR, kind VARCHAR, genres VARCHAR[], runtime_minutes INTEGER, start_year INTEGER)")
         con.execute("""INSERT INTO titles VALUES
-            ('tt1', 'series', ['Comedy'], 22), ('tt2', 'series', ['Drama', 'Thriller'], 50),
-            ('tt3', 'movie', ['Comedy'], 90), ('tt4', 'series', NULL, NULL)""")
+            ('tt1', 'series', ['Comedy'], 22, 2001), ('tt2', 'series', ['Drama', 'Thriller'], 50, 2010),
+            ('tt3', 'movie', ['Comedy'], 90, 2000), ('tt4', 'series', NULL, NULL, NULL)""")
         con.execute("CREATE TABLE tmdb_keywords (title_id VARCHAR, keyword_id INTEGER, keyword VARCHAR)")
         con.execute("INSERT INTO tmdb_keywords VALUES ('tt1', 1, 'sitcom'), ('tt1', 2, 'family'), ('tt2', 3, 'miniseries')")
 
-        counts = formats.build(con)
+        result = formats.build(con)
         rows = con.execute("SELECT title_id, format FROM series_format ORDER BY title_id").fetchall()
 
     assert rows == [("tt1", formats.DROP_IN), ("tt2", formats.IN_ORDER), ("tt4", formats.IN_ORDER)]
-    assert counts == {formats.DROP_IN: 1, formats.IN_ORDER: 2}
+    assert result == {"counts": {formats.DROP_IN: 1, formats.IN_ORDER: 2}, "model": False}
 
 
 def test_load_labels_keeps_drop_in_and_in_order(tmp_path):
@@ -85,3 +85,49 @@ def test_agreement_counts_anthologies_as_in_order():
             ('tt1', '{formats.DROP_IN}', 0.9), ('tt2', '{formats.ANTHOLOGY}', 0.2), ('tt3', '{formats.DROP_IN}', 0.7)""")
         report = formats.agreement(con, {"tt1": formats.DROP_IN, "tt2": formats.IN_ORDER, "tt3": formats.IN_ORDER})
     assert report == {"labels": 3, "agree": 2, "misses": [("Damages", formats.IN_ORDER, formats.DROP_IN)]}
+
+
+def test_rule_weights_match_the_features():
+    features = formats.model_features([], [], [], None, None)
+    assert len(formats.RULE_WEIGHTS) == len(features) + 1
+
+
+@pytest.mark.parametrize(("name", "genres", "keywords", "runtime", "expected"), EXAMPLES[:9], ids=[row[0] for row in EXAMPLES[:9]])
+def test_rule_weights_give_the_rule_score(name, genres, keywords, runtime, expected):
+    features = np.array([formats.model_features(genres, keywords, [], runtime, 2005)])
+    assert formats.predict_model(formats.RULE_WEIGHTS, features)[0] == pytest.approx(formats.classify(genres, keywords, runtime)[1])
+
+
+def test_fit_without_labels_keeps_the_rule_weights():
+    empty = np.empty((0, len(formats.RULE_WEIGHTS) - 1))
+    assert formats.fit_model(empty, np.empty(0)) == pytest.approx(formats.RULE_WEIGHTS, abs=1e-4)
+
+
+def network_db(con, count):
+    """Series the rule cannot tell apart: the even ones are on a broadcast network, the odd ones on a streamer."""
+    con.execute("CREATE TABLE titles (title_id VARCHAR, kind VARCHAR, genres VARCHAR[], runtime_minutes INTEGER, start_year INTEGER)")
+    con.executemany("INSERT INTO titles VALUES (?, 'series', ['Drama'], 45, 2010)", [(f"tt{ii}",) for ii in range(count)])
+    con.execute("CREATE TABLE tmdb_keywords (title_id VARCHAR, keyword_id INTEGER, keyword VARCHAR)")
+    con.execute("CREATE TABLE tmdb_networks (title_id VARCHAR, network_id INTEGER, network VARCHAR)")
+    con.executemany("INSERT INTO tmdb_networks VALUES (?, 1, ?)", [(f"tt{ii}", "CBS" if ii % 2 == 0 else "Netflix") for ii in range(count)])
+
+
+def test_build_uses_the_model_when_it_beats_the_rule():
+    labels = {f"tt{ii}": formats.DROP_IN if ii % 2 == 0 else formats.IN_ORDER for ii in range(formats.MIN_LABELS)}
+    with duckdb.connect() as con:
+        network_db(con, formats.MIN_LABELS + 2)
+        result = formats.build(con, labels)
+        unlabelled = dict(con.execute("SELECT title_id, format FROM series_format WHERE title_id IN ('tt60', 'tt61')").fetchall())
+
+    assert result["model"] is True
+    assert result["labels"] == formats.MIN_LABELS
+    assert result["model_accuracy"] > result["rule_accuracy"]
+    assert unlabelled == {"tt60": formats.DROP_IN, "tt61": formats.IN_ORDER}
+
+
+def test_build_keeps_the_rule_with_too_few_labels():
+    labels = {f"tt{ii}": formats.DROP_IN if ii % 2 == 0 else formats.IN_ORDER for ii in range(formats.MIN_LABELS - 1)}
+    with duckdb.connect() as con:
+        network_db(con, formats.MIN_LABELS)
+        result = formats.build(con, labels)
+    assert result == {"counts": {formats.IN_ORDER: formats.MIN_LABELS}, "model": False}
