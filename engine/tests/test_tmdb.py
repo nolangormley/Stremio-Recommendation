@@ -159,3 +159,16 @@ def test_fetch_text_stores_overview_tagline_and_reviews(con):
         ("tt02", "", "", []),
     ]
     assert tmdb.fetch_text(con, fake_fetch(responses), workers=1) == 0
+
+
+def test_fetch_networks_stores_series_networks_and_skips_cached(con):
+    con.execute("CREATE TABLE tmdb_titles (title_id VARCHAR, tmdb_id INTEGER, collection_id INTEGER, collection_name VARCHAR)")
+    con.executemany("INSERT INTO tmdb_titles VALUES (?, ?, NULL, NULL)", [("tt01", 11), ("tt02", 22)])
+    responses = {"/tv/22": {"networks": [{"id": 84, "name": "TLC"}, {"id": 49, "name": "HBO"}]}}
+
+    assert tmdb.fetch_networks(con, fake_fetch(responses, fail={"/tv/22"}), workers=1) == 0
+    fetch = fake_fetch(responses)
+    assert tmdb.fetch_networks(con, fetch, workers=1) == 1
+    assert fetch.calls == ["/tv/22"]  # Movies have no networks.
+    assert con.execute("SELECT * FROM tmdb_networks ORDER BY network_id").fetchall() == [("tt02", 49, "HBO"), ("tt02", 84, "TLC")]
+    assert tmdb.fetch_networks(con, fake_fetch(responses), workers=1) == 0

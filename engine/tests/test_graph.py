@@ -246,3 +246,20 @@ def test_link_phrase_names_a_behavioral_link_when_it_is_stronger(con):
 
     recs = sparse.csr_matrix(([1.0, 1.0], ([first, fifth], [fifth, first])), shape=title_graph.corating.shape)
     assert graph.link_phrase(replace(title_graph, tmdb_recs=recs), first, fifth) == graph.TMDB_RECS_PHRASE
+
+
+def test_networks_become_features_and_name_the_link(con):
+    con.execute("CREATE TABLE tmdb_networks (title_id VARCHAR, network_id INTEGER, network VARCHAR)")
+    con.executemany(
+        "INSERT INTO tmdb_networks VALUES (?, ?, ?)",
+        [("tt03", 84, "TLC"), ("tt04", 84, "TLC"), ("tt04", 49, "HBO")],
+    )
+    graph.build(con)
+    assert edge_weight(con, "tt03", "network:84") is None
+    graph.build(con, networks=True)
+
+    assert edge_weight(con, "tt03", "network:84") == pytest.approx(graph.NETWORK_WEIGHT * math.log(TITLE_COUNT / 2))
+    assert edge_weight(con, "tt04", "network:49") is None
+    title_graph = graph.load(con)
+    third, fourth = (title_graph.title_index(title_id) for title_id in ("tt03", "tt04"))
+    assert graph.link_phrase(title_graph, third, fourth) == "also on TLC"

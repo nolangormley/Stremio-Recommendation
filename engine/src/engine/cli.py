@@ -187,10 +187,14 @@ def main() -> None:
     text = commands.add_parser("tmdb-text", help="cache overviews, taglines and reviews for every title (needs TMDB_API_KEY)")
     text.add_argument("--workers", type=int, default=8)
 
+    networks = commands.add_parser("tmdb-networks", help="cache the TV networks of every series (needs TMDB_API_KEY)")
+    networks.add_argument("--workers", type=int, default=8)
+
     commands.add_parser("vibes", help="tag every title with one or two mood words from its TMDB text")
     commands.add_parser("formats", help="classify each series as drop-in, in order, or anthology")
 
-    commands.add_parser("graph", help="build the weighted title-feature graph")
+    build_graph = commands.add_parser("graph", help="build the weighted title-feature graph")
+    build_graph.add_argument("--networks", action="store_true", help="add TV network features (experimental)")
 
     similar = commands.add_parser("similar", help="show the titles nearest to one title")
     similar.add_argument("title", help="an IMDb id (tt...) or an exact title name")
@@ -265,6 +269,13 @@ def main() -> None:
         with duckdb.connect(DB_PATH) as con:
             count = tmdb.fetch_text(con, tmdb.make_fetch(api_key), args.workers, functools.partial(print, flush=True))
         print(f"fetched text for {count:,} titles")
+    elif args.command == "tmdb-networks":
+        api_key = os.environ.get("TMDB_API_KEY")
+        if not api_key:
+            raise SystemExit("set TMDB_API_KEY, for example: uv run --env-file ../.env engine tmdb-networks")
+        with duckdb.connect(DB_PATH) as con:
+            count = tmdb.fetch_networks(con, tmdb.make_fetch(api_key), args.workers, functools.partial(print, flush=True))
+        print(f"fetched networks for {count:,} series")
     elif args.command == "vibes":
         with duckdb.connect(DB_PATH) as con:
             print(f"tagged {vibes.build(con):,} titles")
@@ -273,7 +284,7 @@ def main() -> None:
             print(f"series_format: {formats.build(con)}")
     elif args.command == "graph":
         with duckdb.connect(DB_PATH) as con:
-            print(f"graph_edges: {graph.build(con):,} rows")
+            print(f"graph_edges: {graph.build(con, networks=args.networks):,} rows")
     elif args.command == "similar":
         print_similar(args.title, args.count)
     elif args.command == "recommend":

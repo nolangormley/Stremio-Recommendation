@@ -257,3 +257,45 @@ def fetch_text(
             if fetched % 1000 == 0:
                 log(f"fetched {fetched:,} / {len(todo):,}")
     return fetched
+
+
+def fetch_networks(
+    con: duckdb.DuckDBPyConnection, fetch: Fetch, workers: int = 8, log: Callable[[str], None] = lambda message: None
+) -> int:
+    """Cache the TV networks of each series in tmdb_networks ("TLC", "HBO").
+
+    One request per series. Series that are cached already are skipped,
+    including series without a network. Returns the number of series fetched.
+    """
+    con.execute("CREATE TABLE IF NOT EXISTS tmdb_networks (title_id VARCHAR, network_id INTEGER, network VARCHAR)")
+    con.execute("CREATE TABLE IF NOT EXISTS tmdb_networks_done (title_id VARCHAR PRIMARY KEY)")
+    todo = con.execute("""
+        SELECT titles.title_id, tmdb_titles.tmdb_id
+        FROM titles JOIN tmdb_titles USING (title_id)
+        WHERE titles.kind = 'series' AND tmdb_titles.tmdb_id IS NOT NULL
+        AND titles.title_id NOT IN (SELECT title_id FROM tmdb_networks_done)
+        ORDER BY titles.num_votes DESC
+    """).fetchall()
+    log(f"{len(todo):,} series to fetch")
+
+    def networks(row: tuple[str, int]) -> tuple[str, list[tuple[int, str]]] | None:
+        title_id, tmdb_id = row
+        try:
+            details = fetch(f"/tv/{tmdb_id}", {})
+        except (OSError, KeyError, ValueError):
+            return None
+        return title_id, [(network["id"], network["name"]) for network in details.get("networks") or []]
+
+    fetched = 0
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for result in pool.map(networks, todo):
+            if result is None:
+                continue
+            title_id, found = result
+            if found:
+                con.executemany("INSERT INTO tmdb_networks VALUES (?, ?, ?)", [(title_id, *network) for network in found])
+            con.execute("INSERT INTO tmdb_networks_done VALUES (?)", [title_id])
+            fetched += 1
+            if fetched % 1000 == 0:
+                log(f"fetched {fetched:,} / {len(todo):,}")
+    return fetched

@@ -28,6 +28,9 @@ ACTOR_BILLING_WEIGHTS = ((2, 0.8), (4, 0.6))
 GENRE_WEIGHT = 0.3
 # TMDB keywords ("neo-noir", "unreliable narrator") describe tone better than credits do.
 KEYWORD_WEIGHT = 0.5
+# TMDB networks ("TLC", "HBO") of a series. Much of the taste for unscripted TV is a
+# taste for a network and its era, which credits and keywords do not show.
+NETWORK_WEIGHT = 0.5
 # Multiplier per feature type on top of the build-time weights, applied when the
 # graph loads. 1.0 everywhere reproduces the build-time weights. Fitted by
 # `engine fit` on ngormley's judgements, 2026-10-09: who directed and wrote a
@@ -124,7 +127,7 @@ def _actor_weight_sql() -> str:
     return f"CASE {cases} ELSE {ROLE_WEIGHTS['actor']} END"
 
 
-def build(con: duckdb.DuckDBPyConnection, role_features: bool = True) -> int:
+def build(con: duckdb.DuckDBPyConnection, role_features: bool = True, networks: bool = False) -> int:
     """Write the weighted edges to the graph_edges table. Returns the edge count.
 
     With `role_features` (the default), a person is one feature per role.
@@ -134,13 +137,20 @@ def build(con: duckdb.DuckDBPyConnection, role_features: bool = True) -> int:
     The weight of an edge is the role weight multiplied by the IDF of the
     feature. Thus prolific people and broad genres link titles less strongly.
     A feature that has only one title links nothing, so it is removed.
-    Keyword edges are included when the TMDB tables exist.
+    Keyword edges are included when the TMDB tables exist. With `networks`,
+    TV network edges are included too (an experiment, not in production; see
+    ROADMAP 13c).
     """
     keyword_edges = f"""
         UNION ALL
         SELECT DISTINCT tmdb_keywords.title_id, 'keyword:' || tmdb_keywords.keyword_id, {KEYWORD_WEIGHT}
         FROM tmdb_keywords SEMI JOIN titles USING (title_id)
     """ if _has_table(con, "tmdb_keywords") else ""
+    network_edges = f"""
+        UNION ALL
+        SELECT DISTINCT tmdb_networks.title_id, 'network:' || tmdb_networks.network_id, {NETWORK_WEIGHT}
+        FROM tmdb_networks SEMI JOIN titles USING (title_id)
+    """ if networks and _has_table(con, "tmdb_networks") else ""
 
     # A person is one feature per role ("director:nm..."), so that a shared
     # director and a shared producer are different signals with different weights.
@@ -157,7 +167,7 @@ def build(con: duckdb.DuckDBPyConnection, role_features: bool = True) -> int:
             SELECT title_id, 'genre:' || unnest(genres) AS feature_id, {GENRE_WEIGHT} AS weight
             FROM titles WHERE genres IS NOT NULL
         ),
-        edges AS (SELECT * FROM person_edges UNION ALL SELECT * FROM genre_edges {keyword_edges}),
+        edges AS (SELECT * FROM person_edges UNION ALL SELECT * FROM genre_edges {keyword_edges} {network_edges}),
         document_frequency AS (
             SELECT feature_id, count(*) AS title_count FROM edges GROUP BY feature_id HAVING count(*) >= 2
         ),
@@ -198,7 +208,7 @@ def load(
     labels = dict(con.execute("""
         WITH person_features AS (
             SELECT DISTINCT feature_id, split_part(feature_id, ':', 2) AS person_id FROM graph_edges
-            WHERE feature_id NOT LIKE 'genre:%' AND feature_id NOT LIKE 'keyword:%'
+            WHERE feature_id NOT LIKE 'genre:%' AND feature_id NOT LIKE 'keyword:%' AND feature_id NOT LIKE 'network:%'
         )
         SELECT person_features.feature_id, people.name FROM person_features JOIN people USING (person_id)
         UNION ALL
@@ -208,6 +218,8 @@ def load(
         labels.update(con.execute(
             "SELECT DISTINCT 'keyword:' || keyword_id, '#' || keyword FROM tmdb_keywords"
         ).fetchall())
+    if _has_table(con, "tmdb_networks"):
+        labels.update(con.execute("SELECT DISTINCT 'network:' || network_id, network FROM tmdb_networks").fetchall())
     corating, co_raters = _load_corating(con, title_ids)
     title_graph = Graph(
         matrix=matrix.tocsr(),
@@ -350,6 +362,7 @@ LINK_PHRASES = {
     "production_designer": "production designer {}",
     "producer": "producer {}",
     "keyword": "also about {}",
+    "network": "also on {}",
 }
 CORATING_PHRASE = "liked by its fans"
 TMDB_RECS_PHRASE = "often recommended together"
