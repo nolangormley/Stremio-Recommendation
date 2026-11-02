@@ -208,7 +208,7 @@ Measured 2026-10-30: ngormley has judged 36 reality titles and liked many (Night
   Code done 2026-11-01 (`--unscripted-min-votes` 200 for series in `UNSCRIPTED_GENRES`; Documentary is needed too, since Hoarding: Buried Alive and Extreme Couponing are tagged Documentary only). It adds 4,164 series (1,446 Reality-TV, 2,109 Documentary) to the 12.9k. Not run yet: ingest, `engine tmdb`, `tmdb-recs`, `tmdb-text`, `vibes`, `graph`, then eval. Note: 19 Kids and Counting is not in the IMDb files under that name.
   Run 2026-11-01: rejected for now. Ingest gave 66,237 titles; TMDB keywords, recs and text were fetched for the 4,165 new series. Same ratings, before -> after: AUC 0.883 -> 0.880, rated only 0.795 -> 0.787, movies/series 0.876/0.920 -> 0.875/0.914, recall@100 0.342 -> 0.313 (noise about ±0.03-0.06).
   No new low-vote show reached the series row; unscripted titles in it fell 8 -> 5 (Cold Case Files, The Predator of Seville, John of God out; This Is Us, Black Bird, Boardwalk Empire in). The new shows have thin links (few credits, few TMDB recs) and the popularity prior (3.0) pushes them down, so they only add competition.
-  Production keeps the 1,000-vote pool. The expanded database is kept on winnie as `engine/data/engine.duckdb.unscripted` (git-ignored) for the networks chunk; retry the floor together with `network:<id>` features. Warning: `engine ingest` now defaults to the 200 floor, so a plain re-ingest expands the pool.
+  Production keeps the 1,000-vote pool. The expanded database is kept on winnie as `engine/data/engine.duckdb.unscripted` (git-ignored) for the networks chunk; retry the floor together with `network:<id>` features. `engine ingest` keeps the 1,000 floor by default; pass `--unscripted-min-votes 200` to rebuild the expanded pool.
 - [ ] TV networks as graph features: TMDB TV details list each show's networks (TLC, Bravo, A&E, Discovery, MTV). "An old TLC show" is mostly a network-and-era taste, which the graph cannot see now. Fetch networks for all series (cached, resumable like `engine tmdb`), add `network:<id>` features with a fitted weight, and eval.
 - [ ] A "because" line that can name the network ("TLC, like Hoarders").
 - Check after each step: reality titles in the series row, and the "yes" rate of reality picks in the Feedback A/B.
@@ -220,7 +220,7 @@ The user wants the rating site as an Amazon Fire TV (Firestick) app, installed b
 - [ ] A stable address for winnie first (see Notes), or the app stops working when the IP changes.
 
 ## Notes
-- 2026-11-01: winnie answered on 192.168.1.162 (and tailscale 100.87.80.31), not on the reserved 10.0.0.229. Requests to 10.0.0.229:7070 hang about 75 s, so a Stremio install that uses the old address loads slowly or not at all. `winnie.local:7070` also works from winnie.
+- winnie is at 192.168.1.162 since the internet provider change (2026-11-01; before: 10.0.0.229). The addon URL is `http://192.168.1.162:7070/manifest.json`. The old address hangs about 75 s, so a Stremio install that still uses it loads slowly or not at all.
   The user changed internet providers and chose the new address (2026-11-01): docs and worker links use 192.168.1.162. The TV still showed the old series row (Suits, The Blacklist) because Stremio uses the old URL; reinstall the addon from a computer.
 - `recommend.js` currently reads `ratings.householdRatings()`, the mean rating across profiles.
   This is temporary until chunk 5.

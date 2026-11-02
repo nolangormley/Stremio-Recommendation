@@ -171,7 +171,7 @@ def main() -> None:
 
     ingest = commands.add_parser("ingest", help="load the IMDb datasets into DuckDB")
     ingest.add_argument("--min-votes", type=int, default=1000)
-    ingest.add_argument("--unscripted-min-votes", type=int, default=200)
+    ingest.add_argument("--unscripted-min-votes", type=int, default=1000)
 
     enrich = commands.add_parser("tmdb", help="fetch TMDB keywords and collections (needs TMDB_API_KEY)")
     enrich.add_argument("--limit", type=int, help="fetch at most this many titles")
