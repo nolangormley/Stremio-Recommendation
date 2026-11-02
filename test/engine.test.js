@@ -106,6 +106,7 @@ test('refreshPicks writes the watched list and runs the engine catalog command',
 	assert.equal(JSON.parse(fs.readFileSync(path.join(cacheDir, engine.HISTORY_FILE), 'utf8'))[0].id, 'tt9')
 	const [{ command, args, options }] = calls
 	assert.ok(args.includes('--history'))
+	assert.ok(args.includes('--format-labels'))
 	assert.equal(command, 'uv')
 	assert.deepEqual(args.slice(2, 5), ['run', 'engine', 'catalog'])
 	assert.equal(args[args.indexOf('--ratings') + 1], path.join(cacheDir, 'ratings.json'))

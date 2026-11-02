@@ -2,7 +2,7 @@ import argparse
 import functools
 import json
 import os
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import duckdb
@@ -16,6 +16,7 @@ DB_PATH = Path(os.environ.get("ENGINE_DB_PATH") or DATA_DIR / "engine.duckdb")
 RATINGS_PATH = DATA_DIR.parents[1] / ".cache" / "ratings.json"
 WATCHED_PATH = DATA_DIR.parents[1] / ".cache" / "engine-exclude.json"
 HISTORY_PATH = DATA_DIR.parents[1] / ".cache" / "engine-history.json"
+FORMAT_LABELS_PATH = DATA_DIR.parents[1] / ".cache" / "format-labels.json"
 
 
 def load_history(path: Path | None) -> list[dict]:
@@ -78,13 +79,16 @@ def print_recommendations(ratings_path: Path, members: list[str], count: int, ou
             print(f"  {item.score:6.3f}  {name_of[item.title_id]}  ·  because: {because}")
 
 
-def write_catalog(ratings_path: Path, output: Path, exclude_path: Path | None, count: int, history_path: Path | None) -> None:
+def write_catalog(
+    ratings_path: Path, output: Path, exclude_path: Path | None, count: int, history_path: Path | None, labels_path: Path | None
+) -> None:
     profiles = recommend.load_profiles(ratings_path)
     exclude = frozenset(json.loads(exclude_path.read_text())) if exclude_path else frozenset()
     implicit = recommend.implicit_weights(load_history(history_path))
     with duckdb.connect(DB_PATH, read_only=True) as con:
         title_graph = graph.load(con)
         catalog = recommend.load_catalog(con, title_graph)
+    catalog = replace(catalog, formats=formats.apply_labels(catalog.formats, title_graph.title_ids, formats.load_labels(labels_path)))
     picks = recommend.catalogs(title_graph, catalog, profiles, count, exclude, implicit)
     partial = output.with_suffix(".part")
     partial.write_text(json.dumps(picks, indent=2))
@@ -191,7 +195,8 @@ def main() -> None:
     networks.add_argument("--workers", type=int, default=8)
 
     commands.add_parser("vibes", help="tag every title with one or two mood words from its TMDB text")
-    commands.add_parser("formats", help="classify each series as drop-in, in order, or anthology")
+    classify = commands.add_parser("formats", help="classify each series as drop-in, in order, or anthology")
+    classify.add_argument("--labels", type=Path, default=FORMAT_LABELS_PATH, help="compare the rule with these Drop-in tab answers")
 
     build_graph = commands.add_parser("graph", help="build the weighted title-feature graph")
     build_graph.add_argument("--networks", action="store_true", help="add TV network features (experimental)")
@@ -212,6 +217,7 @@ def main() -> None:
     export.add_argument("-n", "--count", type=int, default=50, help="titles per kind")
     export.add_argument("--ratings", type=Path, default=RATINGS_PATH)
     export.add_argument("--history", type=Path, default=HISTORY_PATH, help="the addon's engine-history.json (completion signals)")
+    export.add_argument("--format-labels", type=Path, default=FORMAT_LABELS_PATH, help="the addon's format-labels.json (Drop-in tab answers)")
 
     check = commands.add_parser("evaluate", help="cross-validate the engine against baselines on one profile")
     check.add_argument("--profile", required=True)
@@ -282,6 +288,12 @@ def main() -> None:
     elif args.command == "formats":
         with duckdb.connect(DB_PATH) as con:
             print(f"series_format: {formats.build(con)}")
+            labels = formats.load_labels(args.labels)
+            if labels:
+                report = formats.agreement(con, labels)
+                print(f"the rule agrees with {report['agree']} of {report['labels']} labels")
+                for name, label, rule in report["misses"]:
+                    print(f"  {name}: labelled {label}, rule says {rule}")
     elif args.command == "graph":
         with duckdb.connect(DB_PATH) as con:
             print(f"graph_edges: {graph.build(con, networks=args.networks):,} rows")
@@ -290,7 +302,7 @@ def main() -> None:
     elif args.command == "recommend":
         print_recommendations(args.ratings, args.profile, args.count, args.output)
     elif args.command == "catalog":
-        write_catalog(args.ratings, args.output, args.exclude, args.count, args.history)
+        write_catalog(args.ratings, args.output, args.exclude, args.count, args.history, args.format_labels)
     elif args.command == "fit":
         run_fit(args.ratings, args.profile, args.watched, args.repeats, args.history)
     elif args.command == "serve":

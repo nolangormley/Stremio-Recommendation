@@ -132,9 +132,19 @@ def test_http_round_trip(engine):
                                          headers={"content-type": "application/json"})
         assert ids(json.load(urllib.request.urlopen(request)))[0] == "a2"
 
+        series = urllib.request.Request(f"{base}/series", data=json.dumps({"ids": ["s2", "a1", "nope", "s3"]}).encode(),
+                                        headers={"content-type": "application/json"})
+        assert json.load(urllib.request.urlopen(series))["series"] == [
+            {"id": "s2", "name": "Comedy Show", "year": 2021}, {"id": "s3", "name": "Show Without Runtime", "year": 2022}]
+
         bad = urllib.request.Request(f"{base}/recommend", data=b'{"members": []}', headers={"content-type": "application/json"})
         with pytest.raises(urllib.error.HTTPError) as error:
             urllib.request.urlopen(bad)
+        assert error.value.code == 400
+
+        bad_series = urllib.request.Request(f"{base}/series", data=b'{"ids": "s2"}', headers={"content-type": "application/json"})
+        with pytest.raises(urllib.error.HTTPError) as error:
+            urllib.request.urlopen(bad_series)
         assert error.value.code == 400
     finally:
         server.shutdown()

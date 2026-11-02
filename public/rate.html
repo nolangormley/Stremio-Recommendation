@@ -119,12 +119,13 @@
 	.empty { color: var(--muted); padding: 20px 0; }
 	.note { font-size: 13px; color: var(--muted); margin: 0 0 12px; line-height: 1.4; }
 	.verdict-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--faint); margin: 12px 0 6px; }
-	#feedbackCard .poster { height: min(28vh, 300px); }
+	#feedbackCard .poster, #formatCard .poster { height: min(28vh, 300px); }
 	#feedbackCard .media-row { margin: 8px 0; }
 	#feedbackCard .trailer { margin-bottom: 8px; }
 	.verdicts { display: grid; gap: 8px; }
 	.verdicts.seen { grid-template-columns: repeat(3, 1fr); }
 	.verdicts.unseen { grid-template-columns: repeat(3, 1fr); }
+	.verdicts.formats { grid-template-columns: repeat(3, 1fr); }
 	.verdicts button { height: 48px; padding: 0 4px; font-size: 14px; }
 	.verdicts button.low { border-color: var(--low); }
 	.verdicts button.high { border-color: var(--high); }
@@ -162,6 +163,7 @@
 			<button data-tab="deck">Quick-fire</button>
 			<button data-tab="history">Watch history</button>
 			<button data-tab="feedback">Feedback</button>
+			<button data-tab="formats">Drop-in</button>
 		</div>
 
 		<section id="deckView">
@@ -194,6 +196,15 @@
 			<div class="footer">
 				<span id="feedbackCounter"></span>
 				<span class="keys">1 loved · 2 fine · 3 didn't like · 4 yes · 5 not sure · 6 not for me · S skip · Z undo</span>
+			</div>
+		</section>
+
+		<section id="formatsView" hidden>
+			<div class="note">Shows you know. Can you start on any episode, like a sitcom, or do you need to watch in order? The answers sort the Drop-in row in Stremio.</div>
+			<div id="formatCard"></div>
+			<div class="footer">
+				<span id="formatCounter"></span>
+				<span class="keys">1 drop in · 2 in order · 3 not sure · S skip · Z undo</span>
 			</div>
 		</section>
 
@@ -296,10 +307,12 @@ function renderTab() {
 	document.getElementById('deckView').hidden = state.tab !== 'deck'
 	document.getElementById('historyView').hidden = state.tab !== 'history'
 	document.getElementById('feedbackView').hidden = state.tab !== 'feedback'
+	document.getElementById('formatsView').hidden = state.tab !== 'formats'
 	setStatus('')
 	if (state.tab === 'deck') showCard()
 	else if (state.tab === 'history') loadHistory()
-	else loadFeedback()
+	else if (state.tab === 'feedback') loadFeedback()
+	else loadFormats()
 }
 
 document.querySelectorAll('[data-tab]').forEach((btn) => {
@@ -551,6 +564,7 @@ document.getElementById('refreshBtn').onclick = async () => {
 </script>
 <script src="media.js"></script>
 <script src="feedback.js"></script>
+<script src="formats.js"></script>
 <script src="questions.js"></script>
 <script>
 renderProfiles().then(() => {

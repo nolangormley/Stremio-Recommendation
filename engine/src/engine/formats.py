@@ -10,10 +10,13 @@ the episode runtime. It is a first version: once the household labels about
 60 series, a fitted model can replace it if it does better on held-out labels.
 """
 
+import json
 import math
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
+from pathlib import Path
 
 import duckdb
+import numpy as np
 
 DROP_IN = "drop_in"
 IN_ORDER = "in_order"
@@ -97,3 +100,35 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
     for _, series_format, _ in formats:
         counts[series_format] = counts.get(series_format, 0) + 1
     return counts
+
+
+def load_labels(path: Path | None) -> dict[str, str]:
+    """The household's answers from the /rate Drop-in tab: title id -> DROP_IN or IN_ORDER ("unsure" is left out)."""
+    if not path or not path.exists():
+        return {}
+    labels = json.loads(path.read_text())
+    return {title_id: label["format"] for title_id, label in labels.items() if label["format"] in (DROP_IN, IN_ORDER)}
+
+
+def apply_labels(series_formats: np.ndarray, title_ids: Sequence[str], labels: dict[str, str]) -> np.ndarray:
+    """A label replaces the rule. An "in order" label keeps a series that the rule calls an anthology as one."""
+    labelled = series_formats.copy()
+    for index, title_id in enumerate(title_ids):
+        label = labels.get(title_id)
+        if label == DROP_IN or (label == IN_ORDER and labelled[index] != ANTHOLOGY):
+            labelled[index] = label
+    return labelled
+
+
+def agreement(con: duckdb.DuckDBPyConnection, labels: dict[str, str]) -> dict:
+    """How often the rule agrees with the labels, with the shows where it does not."""
+    con.execute("CREATE OR REPLACE TEMP TABLE format_labels (title_id VARCHAR, label VARCHAR)")
+    con.executemany("INSERT INTO format_labels VALUES (?, ?)", list(labels.items()))
+    rows = con.execute("""
+        SELECT titles.name, format_labels.label,
+            CASE series_format.format WHEN ? THEN ? ELSE series_format.format END AS rule
+        FROM format_labels JOIN series_format USING (title_id) JOIN titles USING (title_id)
+        ORDER BY titles.name
+    """, [ANTHOLOGY, IN_ORDER]).fetchall()
+    misses = [(name, label, rule) for name, label, rule in rows if label != rule]
+    return {"labels": len(rows), "agree": len(rows) - len(misses), "misses": misses}

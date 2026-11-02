@@ -190,6 +190,15 @@ class LiveEngine:
                 counts[tag] = counts.get(tag, 0) + 1
         return {"genres": self.genre_names, "vibes": sorted(counts, key=lambda tag: -counts[tag])}
 
+    def series(self, title_ids: list[str]) -> dict:
+        """Name and year of each id that is a series, in the given order (for the drop-in label deck)."""
+        indexes = [self.index_of.get(title_id) for title_id in title_ids]
+        return {"series": [
+            {"id": self.graph.title_ids[index], "name": str(self.catalog.names[index]), "year": int(self.catalog.years[index]) or None}
+            for index in indexes
+            if index is not None and self.catalog.kinds[index] == "series"
+        ]}
+
 
 def parse_request(body: dict) -> Request:
     members = body.get("members")
@@ -241,12 +250,18 @@ def make_handler(engine: LiveEngine, log: Callable[[str], None]) -> type[BaseHTT
                 self._send(404, {"error": "not found"})
 
         def do_POST(self) -> None:
-            if self.path != "/recommend":
+            if self.path not in ("/recommend", "/series"):
                 self._send(404, {"error": "not found"})
                 return
             try:
                 body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}")
-                self._send(200, engine.recommend(parse_request(body)))
+                if self.path == "/series":
+                    ids = body.get("ids")
+                    if not isinstance(ids, list) or not all(isinstance(title_id, str) for title_id in ids):
+                        raise ValueError("ids must be a list of strings")
+                    self._send(200, engine.series(ids))
+                else:
+                    self._send(200, engine.recommend(parse_request(body)))
             except (ValueError, json.JSONDecodeError) as error:
                 self._send(400, {"error": str(error)})
 

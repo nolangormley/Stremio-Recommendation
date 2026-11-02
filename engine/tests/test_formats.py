@@ -1,4 +1,7 @@
+import json
+
 import duckdb
+import numpy as np
 import pytest
 
 from engine import formats
@@ -51,3 +54,34 @@ def test_build_writes_one_row_per_series():
 
     assert rows == [("tt1", formats.DROP_IN), ("tt2", formats.IN_ORDER), ("tt4", formats.IN_ORDER)]
     assert counts == {formats.DROP_IN: 1, formats.IN_ORDER: 2}
+
+
+def test_load_labels_keeps_drop_in_and_in_order(tmp_path):
+    path = tmp_path / "format-labels.json"
+    path.write_text(json.dumps({
+        "tt1": {"format": "drop_in", "by": "alex"},
+        "tt2": {"format": "in_order", "by": "sam"},
+        "tt3": {"format": "unsure", "by": "alex"},
+    }))
+    assert formats.load_labels(path) == {"tt1": formats.DROP_IN, "tt2": formats.IN_ORDER}
+    assert formats.load_labels(tmp_path / "missing.json") == {}
+    assert formats.load_labels(None) == {}
+
+
+def test_labels_replace_the_rule_but_keep_anthologies():
+    rule = np.array([formats.DROP_IN, formats.IN_ORDER, formats.ANTHOLOGY, formats.ANTHOLOGY, ""], dtype=object)
+    labels = {"tt1": formats.IN_ORDER, "tt2": formats.DROP_IN, "tt3": formats.IN_ORDER, "tt4": formats.DROP_IN}
+    labelled = formats.apply_labels(rule, ["tt1", "tt2", "tt3", "tt4", "tt5"], labels)
+    assert list(labelled) == [formats.IN_ORDER, formats.DROP_IN, formats.ANTHOLOGY, formats.DROP_IN, ""]
+    assert rule[0] == formats.DROP_IN
+
+
+def test_agreement_counts_anthologies_as_in_order():
+    with duckdb.connect() as con:
+        con.execute("CREATE TABLE titles (title_id VARCHAR, name VARCHAR)")
+        con.execute("INSERT INTO titles VALUES ('tt1', 'Sitcom'), ('tt2', 'Anthology'), ('tt3', 'Damages')")
+        con.execute("CREATE TABLE series_format (title_id VARCHAR, format VARCHAR, score DOUBLE)")
+        con.execute(f"""INSERT INTO series_format VALUES
+            ('tt1', '{formats.DROP_IN}', 0.9), ('tt2', '{formats.ANTHOLOGY}', 0.2), ('tt3', '{formats.DROP_IN}', 0.7)""")
+        report = formats.agreement(con, {"tt1": formats.DROP_IN, "tt2": formats.IN_ORDER, "tt3": formats.IN_ORDER})
+    assert report == {"labels": 3, "agree": 2, "misses": [("Damages", formats.IN_ORDER, formats.DROP_IN)]}
