@@ -46,7 +46,7 @@ Call `mcp__ccd_session_mgmt__get_usage` (load it with ToolSearch if needed). Let
 
 ## 6. Show the work
 - Screenshots: when the change is visible, open `http://127.0.0.1:7070/rate` or `/live` in the built-in browser (mcp__Claude_Browser__*), take a screenshot, save it as a PNG if you can, and upload it with the Artifact tool (`url` = the Picks Lab URL, `asset: true`, `file_path`). Use the returned url in the run entry. Skip screenshots rather than spend many turns on them.
-- Run entry: `ArtifactData` set in collection `runs`, doc id `YYYY-MM-DD-HHMM`, fields: `at` (ISO with offset), `title` (short), `summary` (2-3 plain sentences: what changed for the user), `changes` (list of short strings), `metrics` (list of {name, before, after}, for example AUC), `deployed` (bool), `commit` (short hash and subject), `screenshots` (list of {url, caption}), `links` (list of {label, url}; use `http://10.0.0.229:7070/...` so they work from the user's devices).
+- Run entry: `ArtifactData` set in collection `runs`, doc id `YYYY-MM-DD-HHMM`, fields: `at` (ISO with offset), `title` (short), `summary` (2-3 plain sentences: what changed for the user), `changes` (list of short strings), `metrics` (list of {name, before, after}, for example AUC), `deployed` (bool), `commit` (short hash and subject), `screenshots` (list of {url, caption}), `links` (list of {label, url}; use `http://192.168.1.162:7070/...` so they work from the user's devices).
 - Status: `ArtifactData` update `meta/status` (read it first for `if_version`): `chunk` (what is next), `weekly_used`, `resets_at`, `auc` (latest production AUC), `updated_at`.
 
 ## 7. Ask questions

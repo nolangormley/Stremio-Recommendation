@@ -168,6 +168,7 @@ Tiff usually does not want movies that depict rape. The user wants to see this a
 - [ ] `content_warnings` table: one row per title and topic, source (`tmdb_keyword` or `ddd`), and evidence (keyword, or vote counts). The keyword pass needs no key, so it ships first.
 - [ ] Show it: a warning chip on `/live` cards and in the deck, and a "Warning: sexual assault" line in the Stremio description, with the source ("12 of 13 DDD voters"; "TMDB keyword: rape and revenge").
 - [ ] Per-profile setting: warn (default) or hide. Hide applies to that profile's catalogs and to any household blend that includes the profile. Ask the user which default Tiff wants before turning hide on.
+  Answered 2026-11-01: warn only, for Tiff too. The warn path ships first; hide is not needed now.
 - [ ] Lookup page `/check`: search any title by name and show its warnings, also titles outside the engine's pool (DDD search by name). This is the "easily see it for any movie" part.
 - [ ] DDD client once the key exists. Until then, ask for the key on Picks Lab and keep the keyword pass live.
 - Later, only if asked: more DDD topics (the API has many).
@@ -217,6 +218,7 @@ The user wants the rating site as an Amazon Fire TV (Firestick) app, installed b
 
 ## Notes
 - 2026-11-01: winnie answered on 192.168.1.162 (and tailscale 100.87.80.31), not on the reserved 10.0.0.229. Requests to 10.0.0.229:7070 hang about 75 s, so a Stremio install that uses the old address loads slowly or not at all. `winnie.local:7070` also works from winnie.
+  The user changed internet providers and chose the new address (2026-11-01): docs and worker links use 192.168.1.162. The TV still showed the old series row (Suits, The Blacklist) because Stremio uses the old URL; reinstall the addon from a computer.
 - `recommend.js` currently reads `ratings.householdRatings()`, the mean rating across profiles.
   This is temporary until chunk 5.
 - The rating API has no auth.
