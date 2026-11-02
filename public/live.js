@@ -187,7 +187,7 @@ function pickCard(pick, slot) {
 			el('div', { className: 'name', textContent: pick.name }),
 			el('div', { className: 'meta', textContent: meta.filter(Boolean).join(' · ') }),
 			el('p', { className: 'overview', textContent: pick.overview }),
-			vibeChips(pick),
+			cardChips(pick),
 			el('div', { className: 'why', textContent: describeWhy(pick) }),
 			media,
 			el('div', { className: 'row' }, [

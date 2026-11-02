@@ -15,12 +15,16 @@ document.head.append(Object.assign(document.createElement('style'), {
 		.vibes { display: flex; flex-wrap: wrap; gap: 6px; }
 		.vibes:empty { display: none; }
 		.vibe { font-size: 12px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; }
+		.warning { font-size: 12px; color: #e8a0ab; border: 1px solid #b5485a; border-radius: 999px; padding: 2px 10px; }
 	`
 }))
 
-// Mood words for a card, as small chips; nothing when the title has none.
-function vibeChips(card) {
-	return el('div', { className: 'vibes' }, (card.vibes || []).map((vibe) => el('span', { className: 'vibe', textContent: vibe })))
+// Content warnings first, then mood words, as small chips; nothing when the title has none.
+function cardChips(card) {
+	return el('div', { className: 'vibes' }, [
+		...(card.warnings || []).map((warning) => el('span', { className: 'warning', textContent: `⚠ ${warning.topic}`, title: warning.source })),
+		...(card.vibes || []).map((vibe) => el('span', { className: 'vibe', textContent: vibe }))
+	])
 }
 
 // Returns [controls, player]. The player is empty and hidden until the first open.

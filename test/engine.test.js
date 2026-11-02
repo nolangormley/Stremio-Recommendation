@@ -117,3 +117,12 @@ test('refreshPicks passes engine failures to the caller', async () => {
 	const exec = async () => { throw new Error('uv: command not found') }
 	await assert.rejects(engine.refreshPicks({ libraryItems: [], exec, log: () => {} }), /uv: command not found/)
 })
+
+test('metasFor leads the description with content warnings', () => {
+	const warning = { topic: 'sexual assault', source: 'TMDB keyword: rape and revenge' }
+	const picks = { profiles: { sam: { movie: [{ id: 'tt10', name: 'Ten', year: 2010, score: 1, because: ['Seed'], vibes: ['grim'], warnings: [warning] }], series: [] } } }
+	assert.equal(
+		engine.metasFor('graph-movie-profile-sam', picks)[0].description,
+		'Warning: sexual assault (TMDB keyword: rape and revenge). Because you liked Seed. Vibe: grim.'
+	)
+})
