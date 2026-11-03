@@ -16,13 +16,22 @@ document.head.append(Object.assign(document.createElement('style'), {
 		.vibes:empty { display: none; }
 		.vibe { font-size: 12px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; }
 		.warning { font-size: 12px; color: #e8a0ab; border: 1px solid #b5485a; border-radius: 999px; padding: 2px 10px; }
+		.format { font-size: 12px; color: var(--text); border: 1px solid var(--accent); border-radius: 999px; padding: 2px 10px; }
 	`
 }))
 
-// Content warnings first, then mood words, as small chips; nothing when the title has none.
+const FORMAT_CHIPS = {
+	drop_in: { label: 'Drop-in', title: 'Start from any episode' },
+	in_order: { label: 'In order', title: 'Watch from the first episode' },
+	anthology: { label: 'In order per season', title: 'Each season is its own story' }
+}
+
+// Content warnings first, then the series format, then mood words, as small chips; nothing when the title has none.
 function cardChips(card) {
+	const format = FORMAT_CHIPS[card.format]
 	return el('div', { className: 'vibes' }, [
 		...(card.warnings || []).map((warning) => el('span', { className: 'warning', textContent: `⚠ ${warning.topic}`, title: warning.source })),
+		...(format ? [el('span', { className: 'format', textContent: format.label, title: format.title })] : []),
 		...(card.vibes || []).map((vibe) => el('span', { className: 'vibe', textContent: vibe }))
 	])
 }

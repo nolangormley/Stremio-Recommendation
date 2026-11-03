@@ -187,6 +187,9 @@ def test_drop_in_filter_uses_the_household_labels(paths, tmp_path):
     engine = live.LiveEngine(db_path, ratings, watched, None, labels)
 
     assert ids(engine.recommend(live.Request(members=["alex"], kind="dropin", count=5))) == ["s2"]
+    series_cards = {pick["id"]: pick["format"] for pick in engine.recommend(live.Request(members=["alex"], kind="series", count=5))["picks"]}
+    assert series_cards == {"s1": "in_order", "s2": "drop_in", "s3": "in_order"}
+    assert all(pick["format"] is None for pick in engine.recommend(live.Request(members=["alex"], kind="movie", count=5))["picks"])
     assert set(ids(engine.recommend(live.Request(members=["alex"], kind="series", count=5)))) == {"s1", "s2", "s3"}
 
     labels.write_text(json.dumps({"s1": {"format": "drop_in", "by": "alex"}, "s3": {"format": "in_order", "by": "alex"}}))

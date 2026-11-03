@@ -192,7 +192,7 @@ The user's distinction: a drop-in show can be watched from any episode (Rick and
 - [x] Stremio rows (user, 2026-11-02): each profile and the household get three rows: movies, series (in order and anthology), and "Drop-in picks" (drop-in series). Same scores; the series candidates are only split, so no eval. ngormley's drop-in row starts with Kitchen Nightmares, The Good Doctor, Tenacious D, Love on the Spectrum, The Mentalist, Jon Benjamin Has a Van, How To with John Wilson.
 - [x] Use it on `/live`: a format filter (drop-in "put something on" vs. "start something new").
   Done 2026-11-02: "Drop-in show" is a fourth answer to "Movie or show?" (Any, Movie, Show, Drop-in show). The live engine applies the Drop-in tab labels and reloads them when they change.
-- [ ] A format chip on /live cards.
+- [x] A format chip on /live cards (2026-11-03): series cards show "Drop-in", "In order" or "In order per season" after any warning chip. The /live engine sends `format` per pick, with the Drop-in tab labels applied, so a household label shows at once. Movies get no chip. No ranking change, so no eval.
 - Naming (decided 2026-10-30): the interface says "Drop-in" and "In order". Internal names: `drop_in`, `in_order`, `anthology`.
 
 ### 13c. Reality TV recommendations

@@ -199,6 +199,7 @@ class LiveEngine:
             "becauseTonight": [str(names[seed]) for seed in dict.fromkeys(liked_in_session.get(index, []))][:2],
             "vibes": self.catalog.vibes[index],
             "warnings": self.catalog.warnings[index],
+            "format": str(self._series_formats()[index]) or None,
         }
 
     def options(self) -> dict:
