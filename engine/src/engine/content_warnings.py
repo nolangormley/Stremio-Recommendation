@@ -5,32 +5,27 @@ precision and low recall: a flag is good evidence, but a missing flag does not
 mean that a title is safe. Does The Dog Die votes are the planned second source.
 """
 
+import json
 import re
 from collections.abc import Iterable
+from pathlib import Path
 
 import duckdb
 
-SEXUAL_ASSAULT = "sexual assault"
+# The /check page (lib/contentWarnings.js) reads the same rules, so both flag the same keywords.
+RULES = json.loads((Path(__file__).parent / "content_warning_rules.json").read_text())
+SEXUAL_ASSAULT = RULES["topic"]
 TMDB_KEYWORD = "tmdb_keyword"
 
-# Any keyword with the whole word "rape" also counts ("rape and revenge",
+# Any keyword with a whole word from "whole_words" also counts ("rape and revenge",
 # "statutory rape"), but not "grape", "drape" or "skyscraper".
-RAPE_WORD = re.compile(r"\brape\b")
-SEXUAL_ASSAULT_KEYWORDS = frozenset({
-    "sexual assault",
-    "sexual abuse",
-    "sexual violence",
-    "child sexual abuse",
-    "childhood sexual abuse",
-    "child molestation",
-    "child molester",
-    "molestation",
-})
+WHOLE_WORDS = re.compile(r"\b(" + "|".join(map(re.escape, RULES["whole_words"])) + r")\b")
+SEXUAL_ASSAULT_KEYWORDS = frozenset(RULES["keywords"])
 
 
 def matching_keywords(keywords: Iterable[str]) -> list[str]:
     """The keywords that flag sexual assault, sorted."""
-    return sorted({keyword for keyword in keywords if keyword in SEXUAL_ASSAULT_KEYWORDS or RAPE_WORD.search(keyword)})
+    return sorted({keyword for keyword in keywords if keyword in SEXUAL_ASSAULT_KEYWORDS or WHOLE_WORDS.search(keyword)})
 
 
 def build(con: duckdb.DuckDBPyConnection) -> int:
