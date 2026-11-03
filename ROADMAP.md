@@ -236,7 +236,13 @@ The user wants the rating site as an Amazon Fire TV (Firestick) app, installed b
 
 ## 15. Stremio rows (2026-11-02)
 - [x] Removed the TMDB "Because You Watched" rows (user, 2026-11-02). They scored AUC 0.59 against 0.89 for the engine, did not rotate, and made half the API calls of each refresh. `lib/recommend.js` and `lib/genres.js` are gone; the addon serves only the "Picks for ..." rows.
-- [ ] Other lists: the user wants more rows, but not these. Ask which kinds before building any.
+- [x] Other lists: the user wants more rows, but not these. Ask which kinds before building any.
+  Answered 2026-11-02 (on /rate): "Because you liked <one title>". Not wanted for now: hidden gems, new releases, short movies.
+- [x] "Because <profile> liked" rows (2026-11-02): two per profile (movies, series), after the Picks rows; manifest 0.4.0. The engine writes a 20-title row for each of up to 30 favorites per kind (rated 1 SD or more above the profile mean, highest first, then newest), and the addon shows one favorite per day, walking through all of them before one repeats.
+  A row ranks the seed's 200 nearest unjudged titles by similarity to the seed (0-1) plus 0.5 times the profile's own score (priors included), one title per TMDB collection, 1990 and later only. Each description says "Because you liked <seed> (<link>)."
+  ngormley: 25 movie seeds and 30 series seeds. Examples: The Ballad of Buster Scruggs -> eight Coen films; Law Abiding Citizen -> The Equalizer, Fracture, The Lincoln Lawyer; The Midnight Gospel -> Bee and PuppyCat, TripTank, Love, Death & Robots.
+  The Picks rows are unchanged (same ids, scores and reasons on the same data; `catalogs()` moved to `picks_json.py`), so no eval. Stremio shows the new rows only after the addon is reinstalled (the catalog list is in the manifest), and the row name cannot name the seed, since Stremio caches the manifest.
+  Watch: weak links in some lines ("writer Dani Parker", "also about 2010s"), and network procedurals after The Pitt.
 
 ## Notes
 - winnie is at 192.168.1.162 since the internet provider change (2026-11-01; before: 10.0.0.229). The addon URL is `http://192.168.1.162:7070/manifest.json`. The old address hangs about 75 s, so a Stremio install that still uses it loads slowly or not at all.

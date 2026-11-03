@@ -7,7 +7,7 @@ const ratings = require('./lib/ratings')
 // profile needs a restart, and Stremio must reinstall the addon to see it.
 const manifest = {
 	id: 'community.dashboard',
-	version: '0.3.0',
+	version: '0.4.0',
 	name: 'Dashboard',
 	description: 'Personal picks from the household graph engine, one row per profile and kind',
 	// Local dev only — swap for a real logo before publishing.

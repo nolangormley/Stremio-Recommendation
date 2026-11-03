@@ -1,6 +1,6 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { rotateDaily, dayKey } = require('../lib/rotation')
+const { rotateDaily, pickDaily, dayKey } = require('../lib/rotation')
 
 const ranked = Array.from({ length: 50 }, (_, rank) => rank)
 const firstScreen = (order) => order.slice(0, 10)
@@ -34,4 +34,12 @@ test('rotateDaily favors the top of the ranking', () => {
 test('the day starts at 04:00 local time', () => {
 	assert.equal(dayKey(new Date(2026, 10, 2, 3, 59)), '2026-11-01')
 	assert.equal(dayKey(new Date(2026, 10, 2, 4, 0)), '2026-11-02')
+})
+
+test('pickDaily is stable within a day and shows every item before one comes back', () => {
+	const items = ['a', 'b', 'c', 'd', 'e']
+	assert.equal(pickDaily(items, 'row', new Date(2026, 10, 1, 9)), pickDaily(items, 'row', new Date(2026, 10, 1, 23)))
+	const week = Array.from({ length: items.length }, (_, day) => pickDaily(items, 'row', new Date(2026, 10, 1 + day, 12)))
+	assert.deepEqual([...week].sort(), items)
+	assert.equal(pickDaily([], 'row'), undefined)
 })

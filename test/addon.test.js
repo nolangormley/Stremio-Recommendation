@@ -14,8 +14,8 @@ const addon = require('../addon')
 
 test('the manifest has only the engine catalogs, for each profile and the household', () => {
 	const ids = addon.manifest.catalogs.map((catalog) => catalog.id)
-	assert.equal(ids.length, 9)
-	for (const id of ['graph-movie-profile-alex', 'graph-series-profile-sam', 'graph-movie-household']) assert.ok(ids.includes(id), id)
+	assert.equal(ids.length, 13)
+	for (const id of ['graph-movie-profile-alex', 'graph-series-profile-sam', 'graph-movie-household', 'graph-because-movie-profile-alex']) assert.ok(ids.includes(id), id)
 })
 
 test('engine catalogs serve the engine picks', async () => {

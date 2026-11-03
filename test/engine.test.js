@@ -44,12 +44,15 @@ test('catalogsFor adds a household catalog only for two or more profiles', () =>
 	assert.deepEqual(engine.catalogsFor(['Alex Q']).map((catalog) => catalog.id), [
 		'graph-movie-profile-alex-q',
 		'graph-series-profile-alex-q',
-		'graph-dropin-profile-alex-q'
+		'graph-dropin-profile-alex-q',
+		'graph-because-movie-profile-alex-q',
+		'graph-because-series-profile-alex-q'
 	])
 	const ids = engine.catalogsFor(['Alex Q', 'sam']).map((catalog) => catalog.id)
-	assert.equal(ids.length, 9)
+	assert.equal(ids.length, 13)
 	assert.ok(ids.includes('graph-movie-household'))
 	assert.ok(ids.includes('graph-dropin-household'))
+	assert.ok(!ids.some((id) => id.startsWith('graph-because') && id.endsWith('household')))
 	assert.equal(engine.catalogsFor(['sam'])[0].name, 'Picks for sam')
 	assert.deepEqual(engine.catalogsFor(['sam'])[2], { type: 'series', id: 'graph-dropin-profile-sam', name: 'Drop-in picks for sam' })
 })
@@ -83,6 +86,29 @@ test('metasFor names how the first seed links to the pick', () => {
 test('metasFor serves the drop-in row as series', () => {
 	assert.deepEqual(engine.metasFor('graph-dropin-profile-sam', PICKS).map((meta) => [meta.id, meta.type]), [['tt4', 'series']])
 	assert.deepEqual(engine.metasFor('graph-dropin-profile-alex-q', PICKS), [])
+})
+
+test('metasFor serves one favorite per day in a "Because ... liked" row', () => {
+	const favorite = (seed, ids) => ({ seed: { id: seed, name: seed }, picks: ids.map((id) => ({ id, name: id, year: 2020, score: 1, because: [seed], link: 'director X' })) })
+	const picks = {
+		profiles: {
+			sam: {
+				movie: [],
+				series: [],
+				because: { movie: [favorite('Heat', ['tt11', 'tt12']), favorite('Alien', ['tt13'])], series: [favorite('Lost', ['tt14'])] }
+			}
+		}
+	}
+	const day = (date) => engine.metasFor('graph-because-movie-profile-sam', picks, date)
+	const today = day(new Date(2026, 10, 1, 12))
+	assert.deepEqual(day(new Date(2026, 10, 1, 23)), today)
+	assert.equal(today[0].type, 'movie')
+	assert.match(today[0].description, /^Because you liked (Heat|Alien) \(director X\)\.$/)
+	// Two favorites alternate from day to day.
+	assert.notDeepEqual(day(new Date(2026, 10, 2, 12)).map((meta) => meta.id), today.map((meta) => meta.id))
+	assert.deepEqual(engine.metasFor('graph-because-series-profile-sam', picks).map((meta) => [meta.id, meta.type]), [['tt14', 'series']])
+	assert.deepEqual(engine.metasFor('graph-because-movie-profile-alex-q', PICKS), [])
+	assert.deepEqual(engine.metasFor('graph-because-movie-household', PICKS), [])
 })
 
 test('metasFor serves the household and handles missing data', () => {
