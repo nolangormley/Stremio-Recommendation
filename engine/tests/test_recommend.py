@@ -4,7 +4,7 @@ import duckdb
 import numpy as np
 import pytest
 
-from engine import graph, recommend
+from engine import graph, picks_json, recommend
 from engine.formats import DROP_IN
 
 # (title_id, kind, name, avg_rating)
@@ -151,7 +151,7 @@ def test_exclude_removes_titles(title_graph_and_catalog):
 def test_catalogs_describe_each_profile_and_the_household(title_graph_and_catalog):
     title_graph, catalog = title_graph_and_catalog
     profiles = {"alex": ALEX, "sam": {"m5": {"rating": 9}, "m6": {"rating": 3}}}
-    output = recommend.catalogs(title_graph, catalog, profiles, exclude=frozenset({"m2"}))
+    output = picks_json.catalogs(title_graph, catalog, profiles, exclude=frozenset({"m2"}))
 
     assert set(output) == {"profiles", "household"}
     assert set(output["profiles"]) == {"alex", "sam"}
@@ -162,7 +162,7 @@ def test_catalogs_describe_each_profile_and_the_household(title_graph_and_catalo
 
 def test_catalogs_skip_the_household_for_one_profile(title_graph_and_catalog):
     title_graph, catalog = title_graph_and_catalog
-    assert "household" not in recommend.catalogs(title_graph, catalog, {"alex": ALEX})
+    assert "household" not in picks_json.catalogs(title_graph, catalog, {"alex": ALEX})
 
 
 def test_drop_in_series_get_their_own_row(title_graph_and_catalog):
@@ -177,8 +177,8 @@ def test_drop_in_series_get_their_own_row(title_graph_and_catalog):
 
 def test_catalogs_handle_a_profile_without_judgements(title_graph_and_catalog):
     title_graph, catalog = title_graph_and_catalog
-    output = recommend.catalogs(title_graph, catalog, {"alex": ALEX, "new": {}})
-    assert output["profiles"]["new"] == {"movie": [], "series": [], "dropin": [], "explore": []}
+    output = picks_json.catalogs(title_graph, catalog, {"alex": ALEX, "new": {}})
+    assert output["profiles"]["new"] == {"movie": [], "series": [], "dropin": [], "explore": [], "because": {"movie": [], "series": []}}
 
 
 def test_dismissed_titles_carry_no_taste_signal():
@@ -360,7 +360,7 @@ def test_catalog_cards_carry_vibes(title_graph_and_catalog):
     title_graph, catalog = title_graph_and_catalog
     assert catalog.vibes == [[] for _ in title_graph.title_ids]  # No title_vibes table in the fixture.
     tagged = replace(catalog, vibes=[["tense"] if title_id == "s1" else [] for title_id in title_graph.title_ids])
-    output = recommend.catalogs(title_graph, tagged, {"alex": ALEX})
+    output = picks_json.catalogs(title_graph, tagged, {"alex": ALEX})
     assert output["profiles"]["alex"]["series"][0]["vibes"] == ["tense"]
 
 
@@ -369,7 +369,7 @@ def test_catalog_cards_carry_warnings(title_graph_and_catalog):
     assert catalog.warnings == [[] for _ in title_graph.title_ids]  # No content_warnings table in the fixture.
     warning = {"topic": "sexual assault", "source": "TMDB keyword: rape"}
     flagged = replace(catalog, warnings=[[warning] if title_id == "s1" else [] for title_id in title_graph.title_ids])
-    output = recommend.catalogs(title_graph, flagged, {"alex": ALEX})
+    output = picks_json.catalogs(title_graph, flagged, {"alex": ALEX})
     assert output["profiles"]["alex"]["series"][0]["warnings"] == [warning]
 
 

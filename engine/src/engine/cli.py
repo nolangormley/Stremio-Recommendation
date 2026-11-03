@@ -7,7 +7,7 @@ from pathlib import Path
 
 import duckdb
 
-from engine import content_warnings, evaluate, fit, formats, graph, imdb, live, movielens, recommend, tmdb, vibes
+from engine import content_warnings, evaluate, fit, formats, graph, imdb, live, movielens, picks_json, recommend, tmdb, vibes
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 RAW_DIR = DATA_DIR / "raw"
@@ -89,7 +89,7 @@ def write_catalog(
         title_graph = graph.load(con)
         catalog = recommend.load_catalog(con, title_graph)
     catalog = replace(catalog, formats=formats.apply_labels(catalog.formats, title_graph.title_ids, formats.load_labels(labels_path)))
-    picks = recommend.catalogs(title_graph, catalog, profiles, count, exclude, implicit)
+    picks = picks_json.catalogs(title_graph, catalog, profiles, count, exclude, implicit)
     partial = output.with_suffix(".part")
     partial.write_text(json.dumps(picks, indent=2))
     partial.replace(output)

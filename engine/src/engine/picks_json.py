@@ -1,0 +1,63 @@
+"""The picks file that the addon reads (`engine catalog`, `.cache/engine-picks.json`)."""
+
+from engine.graph import Graph
+from engine.recommend import Catalog, Recommendation, blend_profiles, explore_sample, recommend
+from engine.seed_rows import seed_rows
+
+
+def catalogs(
+    graph: Graph,
+    catalog: Catalog,
+    profiles: dict[str, dict[str, dict]],
+    count: int = 50,
+    exclude: frozenset[str] = frozenset(),
+    implicit: dict[str, float] | None = None,
+) -> dict:
+    """JSON-ready picks for each profile and, with two or more profiles, for the household.
+
+    Each profile also gets `because`: per kind, a short row for each of its
+    favorite titles (see `seed_rows`).
+    """
+    index_of = {title_id: index for index, title_id in enumerate(graph.title_ids)}
+
+    def card(index: int) -> dict:
+        return {
+            "id": str(graph.title_ids[index]),
+            "kind": str(catalog.kinds[index]),
+            "name": str(catalog.names[index]),
+            "year": int(catalog.years[index]) or None,
+            "vibes": catalog.vibes[index],
+            "warnings": catalog.warnings[index],
+        }
+
+    def pick(item: Recommendation) -> dict:
+        index = index_of[item.title_id]
+        return {
+            "id": item.title_id,
+            "name": str(catalog.names[index]),
+            "year": int(catalog.years[index]) or None,
+            "score": round(item.score, 4),
+            "because": [str(catalog.names[index_of[seed]]) for seed in item.because],
+            "link": item.link,
+            "vibes": catalog.vibes[index],
+            "warnings": catalog.warnings[index],
+        }
+
+    def describe(results: dict[str, list[Recommendation]]) -> dict[str, list[dict]]:
+        return {row: [pick(item) for item in items] for row, items in results.items()}
+
+    def profile_output(name: str) -> dict:
+        blend = blend_profiles(graph, catalog, profiles, [name], exclude, implicit)
+        return {
+            **describe(recommend(graph, catalog, profiles, [name], count, exclude, implicit, blend)),
+            "explore": [card(index) for index in explore_sample(graph, catalog, name, profiles[name])],
+            "because": {
+                kind: [{"seed": card(seed), "picks": [pick(item) for item in items]} for seed, items in rows]
+                for kind, rows in seed_rows(graph, catalog, profiles[name], blend).items()
+            },
+        }
+
+    output: dict = {"profiles": {name: profile_output(name) for name in profiles}}
+    if len(profiles) > 1:
+        output["household"] = describe(recommend(graph, catalog, profiles, list(profiles), count, exclude, implicit))
+    return output

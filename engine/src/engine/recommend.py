@@ -428,6 +428,7 @@ def recommend(
     count: int = 50,
     exclude: frozenset[str] = frozenset(),
     implicit: dict[str, float] | None = None,
+    blend: Blend | None = None,
 ) -> dict[str, list[Recommendation]]:
     """Top titles per row for one profile, or a blend of several.
 
@@ -437,9 +438,11 @@ def recommend(
     A title that any member judged is left out. The popularity prior only
     reorders titles with positive taste evidence from at least one member,
     so that every pick has a reason. The top `count` by score are then
-    re-ranked for diversity (see `diversify`).
+    re-ranked for diversity (see `diversify`). `blend` is the precomputed
+    `blend_profiles()` result for the same arguments, if the caller has it.
     """
-    blend = blend_profiles(graph, catalog, profiles, members, exclude, implicit)
+    if blend is None:
+        blend = blend_profiles(graph, catalog, profiles, members, exclude, implicit)
     blended = blend.scores
     allowed = blend.evidence & (blended > 0) & ~blend.judged
 
@@ -474,56 +477,3 @@ def recommend(
         among = blended_similarity(graph, indices)[indices] if len(picked) > 1 else np.zeros((len(picked), len(picked)))
         results[row] = diversify(picked, among)
     return results
-
-
-def catalogs(
-    graph: Graph,
-    catalog: Catalog,
-    profiles: dict[str, dict[str, dict]],
-    count: int = 50,
-    exclude: frozenset[str] = frozenset(),
-    implicit: dict[str, float] | None = None,
-) -> dict:
-    """JSON-ready picks for each profile and, with two or more profiles, for the household."""
-    index_of = {title_id: index for index, title_id in enumerate(graph.title_ids)}
-
-    def card(index: int) -> dict:
-        return {
-            "id": str(graph.title_ids[index]),
-            "kind": str(catalog.kinds[index]),
-            "name": str(catalog.names[index]),
-            "year": int(catalog.years[index]) or None,
-            "vibes": catalog.vibes[index],
-            "warnings": catalog.warnings[index],
-        }
-
-    def describe(results: dict[str, list[Recommendation]]) -> dict[str, list[dict]]:
-        return {
-            kind: [
-                {
-                    "id": item.title_id,
-                    "name": str(catalog.names[index_of[item.title_id]]),
-                    "year": int(catalog.years[index_of[item.title_id]]) or None,
-                    "score": round(item.score, 4),
-                    "because": [str(catalog.names[index_of[seed]]) for seed in item.because],
-                    "link": item.link,
-                    "vibes": catalog.vibes[index_of[item.title_id]],
-                    "warnings": catalog.warnings[index_of[item.title_id]],
-                }
-                for item in items
-            ]
-            for kind, items in results.items()
-        }
-
-    output: dict = {
-        "profiles": {
-            name: {
-                **describe(recommend(graph, catalog, profiles, [name], count, exclude, implicit)),
-                "explore": [card(index) for index in explore_sample(graph, catalog, name, profiles[name])],
-            }
-            for name in profiles
-        }
-    }
-    if len(profiles) > 1:
-        output["household"] = describe(recommend(graph, catalog, profiles, list(profiles), count, exclude, implicit))
-    return output
