@@ -172,7 +172,9 @@ Tiff usually does not want movies that depict rape. The user wants to see this a
   Flagged in the rows at deploy: ngormley movies 3 of 50 (Spotlight, Memories of Murder, Mystic River), series 3 (When They See Us, Big Little Lies, Bag of Bones); household movies 4, series 3. Not done: the Quick-fire deck (its cards come from TMDB, not the engine catalog).
 - [ ] Per-profile setting: warn (default) or hide. Hide applies to that profile's catalogs and to any household blend that includes the profile. Ask the user which default Tiff wants before turning hide on.
   Answered 2026-11-01: warn only, for Tiff too. The warn path ships first; hide is not needed now.
-- [ ] Lookup page `/check`: search any title by name and show its warnings, also titles outside the engine's pool (DDD search by name). This is the "easily see it for any movie" part.
+- [x] Lookup page `/check`: search any title by name and show its warnings, also titles outside the engine's pool (DDD search by name). This is the "easily see it for any movie" part.
+  Done 2026-11-03 with TMDB keywords (no DDD key yet): `/check` searches TMDB by name (movies and series, any year), fetches each result's keywords, and flags it with the engine's rules, now in one file (`content_warning_rules.json`) that Python and Node both read. Linked from /rate and /live. No ranking change, so no eval.
+  Smoke test: The Accused (1988) and 13 Reasons Why are flagged; A Clockwork Orange is not (26 keywords, none match), and Toddlers & Tiaras has no keywords ("unknown"). The page says that no flag is not a promise. DDD votes go into the same result card once the key exists.
 - [ ] DDD client once the key exists. Until then, ask for the key on Picks Lab and keep the keyword pass live.
 - Later, only if asked: more DDD topics (the API has many).
 

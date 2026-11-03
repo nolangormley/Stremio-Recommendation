@@ -7,7 +7,7 @@ See `ROADMAP.md` for the planned graph-based engine.
 - `addon.js`: the Stremio manifest and catalog handler. It serves the engine catalogs from `.cache/engine-picks.json`; an unknown catalog id gets no metas. The engine catalogs come from the profiles that exist at startup.
 - `lib/`: server, data, and recommendation modules.
 - `engine/`: the Python (uv) graph recommender, which is in progress.
-- `public/`: the static rating page.
+- `public/`: the static rating page, the /live page, and the /check content lookup.
 - `scripts/refresh.js`: runs one recommendation refresh from the CLI.
 - `dev/`: a local pf rule that forwards port 80 to 7000.
 - `deploy/`: the launchd service and the deploy notes for the Mac mini.
