@@ -58,6 +58,10 @@ def catalogs(
         }
 
     output: dict = {"profiles": {name: profile_output(name) for name in profiles}}
+    # Every flagged title in the pool, also titles that are not picks: the /rate deck shows them.
+    output["warnings"] = {
+        str(title_id): warnings for title_id, warnings in zip(graph.title_ids, catalog.warnings, strict=True) if warnings
+    }
     if len(profiles) > 1:
         output["household"] = describe(recommend(graph, catalog, profiles, list(profiles), count, exclude, implicit))
     return output
