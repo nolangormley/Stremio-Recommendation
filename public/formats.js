@@ -111,7 +111,7 @@ document.addEventListener('keydown', (event) => {
 	const key = event.key.toLowerCase()
 	const answer = FORMAT_ANSWERS.find((option) => option.key === key)
 	if (answer) decideFormat(answer)
-	else if (key === 's' || key === 'arrowright') skipFormat()
+	else if (key === 's') skipFormat()
 	else if (key === 'z' || key === 'backspace') undoFormat()
 	else return
 	event.preventDefault()

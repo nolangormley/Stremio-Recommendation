@@ -41,6 +41,7 @@
 		cursor: pointer;
 		touch-action: manipulation;
 	}
+	:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 	button:disabled { opacity: 0.5; cursor: default; }
 	button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
 
@@ -122,6 +123,7 @@
 	<div id="status"></div>
 	<div class="picks" id="picks"></div>
 </main>
+<script src="dpad.js"></script>
 <script src="media.js"></script>
 <script src="live.js"></script>
 </body>

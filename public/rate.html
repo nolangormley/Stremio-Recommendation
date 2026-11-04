@@ -38,6 +38,7 @@
 		cursor: pointer;
 		touch-action: manipulation;
 	}
+	:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 	button:disabled { opacity: 0.5; cursor: default; }
 	button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
 
@@ -461,7 +462,7 @@ document.addEventListener('keydown', (event) => {
 	else if (key === 'n') decide('unseen')
 	else if (key === 'x') decide('notInterested')
 	else if (key === 'd' && state.queue[0]?.watched) decide('dismissed')
-	else if (key === 's' || key === 'arrowright') decide('skip')
+	else if (key === 's') decide('skip')
 	else if (key === 'z' || key === 'backspace') undo()
 	else return
 	event.preventDefault()
@@ -564,6 +565,7 @@ document.getElementById('refreshBtn').onclick = async () => {
 }
 
 </script>
+<script src="dpad.js"></script>
 <script src="media.js"></script>
 <script src="feedback.js"></script>
 <script src="formats.js"></script>

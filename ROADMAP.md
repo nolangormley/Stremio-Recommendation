@@ -239,7 +239,8 @@ Measured 2026-10-30: ngormley has judged 36 reality titles and liked many (Night
 ## 14. Fire TV app (user request, 2026-11-01)
 The user wants the rating site as an Amazon Fire TV (Firestick) app, installed by sideloading an APK.
 - [ ] Android TV wrapper: a small WebView app (Kotlin, `android/` folder) that opens `/rate` on winnie, with a leanback launcher banner so it shows on the Fire TV home screen. No Play Store; build a debug or self-signed APK and sideload it (Downloader app or `adb install`).
-- [ ] D-pad support on `/rate` and `/live`: focus rings, arrow-key movement between buttons, and Select to tap. The keyboard shortcuts exist, but the remote sends only arrows, Select and Back.
+- [x] D-pad support on `/rate` and `/live`: focus rings, arrow-key movement between buttons, and Select to tap. The keyboard shortcuts exist, but the remote sends only arrows, Select and Back.
+  Done 2026-11-04: `public/dpad.js` on /rate, /live and /check. Arrows move focus to the nearest control in that direction (no wrap), Select clicks it, and after a card re-renders focus lands on the control at the same place, so Select on "Haven't seen" can be pressed again and again. White focus ring. The right arrow no longer skips in the decks (S still does). Not tested on a real Fire TV yet; the WebView wrapper is the next item. No ranking change, so no eval.
 - [ ] A stable address for winnie first (see Notes), or the app stops working when the IP changes.
 
 ## 15. Stremio rows (2026-11-02)

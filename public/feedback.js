@@ -146,7 +146,7 @@ document.addEventListener('keydown', (event) => {
 	const key = event.key.toLowerCase()
 	const verdict = VERDICTS.find((option) => option.key === key)
 	if (verdict) decideFeedback(verdict)
-	else if (key === 's' || key === 'arrowright') skipFeedback()
+	else if (key === 's') skipFeedback()
 	else if (key === 'z' || key === 'backspace') undoFeedback()
 	else return
 	event.preventDefault()
