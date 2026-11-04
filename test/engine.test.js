@@ -152,3 +152,14 @@ test('metasFor leads the description with content warnings', () => {
 		'Warning: sexual assault (TMDB keyword: rape and revenge). Because you liked Seed. Vibe: grim.'
 	)
 })
+
+test('withWarnings adds the engine warnings to cards by IMDb id', () => {
+	const warning = { topic: 'sexual assault', source: 'TMDB keyword: rape' }
+	const picks = { profiles: {}, warnings: { tt1: [warning] } }
+	const cards = [{ id: 'tt1', name: 'Flagged' }, { id: 'tt2', name: 'Clean' }]
+	assert.deepEqual(engine.withWarnings(cards, picks), [
+		{ id: 'tt1', name: 'Flagged', warnings: [warning] },
+		{ id: 'tt2', name: 'Clean', warnings: [] }
+	])
+	assert.deepEqual(engine.withWarnings(cards, null).map((card) => card.warnings), [[], []])
+})

@@ -401,6 +401,7 @@ async function showCard() {
 			...(card.watched ? [' · ', el('span', { className: 'watched', textContent: watchedLabel(card) })] : []),
 			...(card.seenBy ? [' · ', el('span', { className: 'watched', textContent: `Rated by ${card.seenBy}` })] : [])
 		]),
+		cardChips(card),
 		el('p', { className: 'overview', textContent: card.overview }),
 		scale,
 		el('div', { className: 'actions' }, [
