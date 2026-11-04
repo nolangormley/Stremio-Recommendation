@@ -31,6 +31,20 @@ KEYWORD_WEIGHT = 0.5
 # TMDB networks ("TLC", "HBO") of a series. Much of the taste for unscripted TV is a
 # taste for a network and its era, which credits and keywords do not show.
 NETWORK_WEIGHT = 0.5
+# Streamers and syndication carry every kind of show, so they say little about
+# taste. They are not network features. TMDB network ids.
+GENERIC_NETWORK_IDS = (
+    213,  # Netflix
+    1024,  # Prime Video
+    453,  # Hulu
+    2739,  # Disney+
+    2552,  # Apple TV
+    3186, 6783, 8304,  # HBO Max, Max
+    3353,  # Peacock
+    4330, 6100, 5506,  # Paramount+
+    247, 1436,  # YouTube, YouTube Premium
+    184,  # Syndication
+)
 # Multiplier per feature type on top of the build-time weights, applied when the
 # graph loads. 1.0 everywhere reproduces the build-time weights. Fitted by
 # `engine fit` on ngormley's judgements, 2026-10-09: who directed and wrote a
@@ -143,13 +157,17 @@ def build(con: duckdb.DuckDBPyConnection, role_features: bool = True, networks: 
     """
     keyword_edges = f"""
         UNION ALL
-        SELECT DISTINCT tmdb_keywords.title_id, 'keyword:' || tmdb_keywords.keyword_id, {KEYWORD_WEIGHT}
+        SELECT DISTINCT tmdb_keywords.title_id, 'keyword:' || tmdb_keywords.keyword_id, {KEYWORD_WEIGHT}, 'all'
         FROM tmdb_keywords SEMI JOIN titles USING (title_id)
     """ if _has_table(con, "tmdb_keywords") else ""
+    # Only series have networks, so the IDF of a network counts series only.
+    # Otherwise Netflix (1,600 of 12,900 series) looks as rare as a niche
+    # keyword among all 62,000 titles.
     network_edges = f"""
         UNION ALL
-        SELECT DISTINCT tmdb_networks.title_id, 'network:' || tmdb_networks.network_id, {NETWORK_WEIGHT}
+        SELECT DISTINCT tmdb_networks.title_id, 'network:' || tmdb_networks.network_id, {NETWORK_WEIGHT}, 'series'
         FROM tmdb_networks SEMI JOIN titles USING (title_id)
+        WHERE tmdb_networks.network_id NOT IN ({", ".join(map(str, GENERIC_NETWORK_IDS))})
     """ if networks and _has_table(con, "tmdb_networks") else ""
 
     # A person is one feature per role ("director:nm..."), so that a shared
@@ -159,22 +177,27 @@ def build(con: duckdb.DuckDBPyConnection, role_features: bool = True, networks: 
         WITH role_weights(role, weight) AS (VALUES {_values(ROLE_WEIGHTS)}),
         person_edges AS (
             SELECT credits.title_id, {"credits.role" if role_features else "'person'"} || ':' || credits.person_id AS feature_id,
-                max(CASE WHEN credits.role = 'actor' THEN {_actor_weight_sql()} ELSE role_weights.weight END) AS weight
+                max(CASE WHEN credits.role = 'actor' THEN {_actor_weight_sql()} ELSE role_weights.weight END) AS weight,
+                'all' AS idf_scope
             FROM credits JOIN role_weights USING (role)
             GROUP BY ALL
         ),
         genre_edges AS (
-            SELECT title_id, 'genre:' || unnest(genres) AS feature_id, {GENRE_WEIGHT} AS weight
+            SELECT title_id, 'genre:' || unnest(genres) AS feature_id, {GENRE_WEIGHT} AS weight, 'all' AS idf_scope
             FROM titles WHERE genres IS NOT NULL
         ),
         edges AS (SELECT * FROM person_edges UNION ALL SELECT * FROM genre_edges {keyword_edges} {network_edges}),
         document_frequency AS (
             SELECT feature_id, count(*) AS title_count FROM edges GROUP BY feature_id HAVING count(*) >= 2
         ),
-        total AS (SELECT count(*) AS title_count FROM titles)
+        total AS (
+            SELECT 'all' AS idf_scope, count(*) AS title_count FROM titles
+            UNION ALL
+            SELECT 'series', count(*) FROM titles WHERE kind = 'series'
+        )
         SELECT edges.title_id, edges.feature_id,
             edges.weight * ln(total.title_count / document_frequency.title_count) AS weight
-        FROM edges JOIN document_frequency USING (feature_id), total
+        FROM edges JOIN document_frequency USING (feature_id) JOIN total USING (idf_scope)
         WHERE document_frequency.title_count < total.title_count
     """)
     return con.execute("SELECT count(*) FROM graph_edges").fetchone()[0]

@@ -249,17 +249,20 @@ def test_link_phrase_names_a_behavioral_link_when_it_is_stronger(con):
 
 
 def test_networks_become_features_and_name_the_link(con):
+    con.executemany("INSERT INTO titles VALUES (?, 'series', ['Reality-TV'])", [("tt07",), ("tt08",), ("tt09",)])
     con.execute("CREATE TABLE tmdb_networks (title_id VARCHAR, network_id INTEGER, network VARCHAR)")
     con.executemany(
         "INSERT INTO tmdb_networks VALUES (?, ?, ?)",
-        [("tt03", 84, "TLC"), ("tt04", 84, "TLC"), ("tt04", 49, "HBO")],
+        [("tt07", 84, "TLC"), ("tt08", 84, "TLC"), ("tt08", 49, "HBO"), ("tt07", 213, "Netflix"), ("tt08", 213, "Netflix")],
     )
     graph.build(con)
-    assert edge_weight(con, "tt03", "network:84") is None
+    assert edge_weight(con, "tt07", "network:84") is None
     graph.build(con, networks=True)
 
-    assert edge_weight(con, "tt03", "network:84") == pytest.approx(graph.NETWORK_WEIGHT * math.log(TITLE_COUNT / 2))
-    assert edge_weight(con, "tt04", "network:49") is None
+    series_count = 4
+    assert edge_weight(con, "tt07", "network:84") == pytest.approx(graph.NETWORK_WEIGHT * math.log(series_count / 2))
+    assert edge_weight(con, "tt08", "network:49") is None
+    assert edge_weight(con, "tt07", "network:213") is None
     title_graph = graph.load(con)
-    third, fourth = (title_graph.title_index(title_id) for title_id in ("tt03", "tt04"))
-    assert graph.link_phrase(title_graph, third, fourth) == "also on TLC"
+    seventh, eighth = (title_graph.title_index(title_id) for title_id in ("tt07", "tt08"))
+    assert graph.link_phrase(title_graph, seventh, eighth) == "also on TLC"
