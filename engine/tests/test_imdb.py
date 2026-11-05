@@ -48,6 +48,8 @@ def raw_dir(tmp_path: Path) -> Path:
             ["tt01", "4", "nm04", "self", NULL, NULL],
             ["tt01", "5", "nm05", "cinematographer", "director of photography", NULL],
             ["tt02", "1", "nm01", "actress", NULL, NULL],
+            ["tt02", "2", "nm07", "writer", "created by", NULL],
+            ["tt02", "3", "nm08", "writer", "based on characters created by", NULL],
             ["tt04", "1", "nm06", "actor", NULL, NULL],
             ["tt07", "1", "nm09", "self", NULL, NULL],
         ],
@@ -96,6 +98,8 @@ def test_credits_merge_principals_and_crew(con, raw_dir):
         ("tt01", "nm07", "writer", None),
         ("tt01", "nm08", "writer", None),
         ("tt02", "nm01", "actor", 1),
+        ("tt02", "nm07", "writer", 2),
+        ("tt02", "nm08", "writer", 3),
         ("tt03", "nm09", "director", None),
         # "self" is kept for unscripted titles (the cast of a reality show), and dropped for tt01 (a drama).
         ("tt07", "nm09", "self", 1),
@@ -107,7 +111,7 @@ def test_people_cover_only_credited_people(con, raw_dir):
     people = [row[0] for row in con.execute("SELECT person_id FROM people ORDER BY person_id").fetchall()]
 
     assert people == ["nm01", "nm02", "nm03", "nm05", "nm07", "nm08", "nm09"]
-    assert counts == {"titles": 5, "credits": 9, "people": 7}
+    assert counts == {"titles": 5, "credits": 11, "people": 7, "creators": 1}
 
 
 def test_unscripted_floor_applies_only_to_series(con, raw_dir):
@@ -130,3 +134,10 @@ def test_download_skips_existing_files(tmp_path, monkeypatch):
     monkeypatch.setattr(imdb.urllib.request, "urlopen", lambda url: pytest.fail(f"fetched {url}"))
 
     assert imdb.download(tmp_path) == [tmp_path / name for name in imdb.FILES]
+
+
+def test_creators_keep_only_series_creator_credits(con, raw_dir):
+    imdb.ingest(con, raw_dir, min_votes=1000, unscripted_min_votes=200)
+    # nm08 on tt02 is a source credit ("based on characters created by"), not a creator.
+    assert con.execute("SELECT title_id, person_id FROM creators").fetchall() == [("tt02", "nm07")]
+    assert imdb.ingest_creators(con, raw_dir) == 1

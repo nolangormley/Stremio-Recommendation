@@ -157,6 +157,9 @@ The first worker question ("what bugs you most?") got two answers: "picks feel r
   Same data and folds (no history): AUC 0.882 -> 0.883, movies 0.885 -> 0.883, series 0.897 -> 0.903, rated-only 0.793 -> 0.794, recall@100 0.276 -> 0.296. Test set 0.694 -> 0.684 (interval 0.56-0.80). 0.3 and 0.15 give the same AUC and no more recall.
   The series row changes 22 of 50 titles (in: Chernobyl via Craig Mazin, Succession, Adolescence, Narcos, Dopesick; out: Third Watch, Suits, The Blacklist, Mythic Quest). The movie row changes 2.
   Watch: a few network procedurals came in through House writers (Grey's Anatomy, Chicago Med, New Amsterdam). The "because" line now often names a staff writer (Better Call Saul -> Pluribus "writer Gordon Smith"), not the creator; naming the creator is a next chunk.
+- [x] Name the creator in the "because" line (2026-11-04): a `creators` table (6,354 rows, 4,279 of 12,898 series) from IMDb writer credits with the job "creator", "created by", "created for television by", "series created by" or "series creator". Two series with a shared creator always get "creator <name>" (up to two names); otherwise the strongest link wins as before.
+  Before, ngormley's series rows named a writer 35 times of 100 picks and the "because" series rows 189 times. Now 39 lines changed, among them Pluribus "writer Gordon Smith" -> "creator Vince Gilligan", Feud "writer Tim Minear" -> "creator Ryan Murphy", Pose -> "creators Brad Falchuk and Ryan Murphy", FBI "often recommended together" -> "creator Dick Wolf". The rows are identical (0 id changes), so no eval.
+  Not done: a creator of only one of the two titles (Vince Gilligan wrote for The X-Files) still shows as "writer"; IMDb lists creators only for the top-billed people, so two thirds of series have none.
 
 ## 13. Household requests (2026-10-30)
 Both come from the user directly. No LLM or AI API in either; classic data and rules only.

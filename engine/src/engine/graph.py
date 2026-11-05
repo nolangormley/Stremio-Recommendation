@@ -4,7 +4,7 @@ The graph is a sparse matrix with one row per title and one column per
 feature. A feature is a person or a genre.
 """
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import duckdb
 import numpy as np
@@ -99,6 +99,8 @@ class Graph:
     # The feature matrix with each column multiplied by its type weight. Used
     # for similarity; `matrix` stays unweighted for learning the weights.
     matrix_weighted: sparse.csr_matrix | None = None
+    # Series row index -> {person_id: name} of its creators (the `creators` table).
+    creators: dict[int, dict[str, str]] = field(default_factory=dict)
 
     @property
     def feature_types(self) -> np.ndarray:
@@ -252,6 +254,7 @@ def load(
         corating=corating,
         co_raters=co_raters,
         tmdb_recs=_load_tmdb_recs(con, title_ids),
+        creators=_load_creators(con, title_ids),
     )
     title_graph = with_type_weights(title_graph, type_weights)
     return replace(title_graph, corating_scale=_corating_scale(title_graph))
@@ -305,6 +308,18 @@ def _load_corating(con: duckdb.DuckDBPyConnection, title_ids: np.ndarray) -> tup
     corating = sparse.csr_matrix((edges["similarity"], (rows, columns)), shape=shape)
     co_raters = sparse.csr_matrix((edges["co_raters"].astype(np.float64), (rows, columns)), shape=shape)
     return corating.maximum(corating.T).tocsr(), co_raters.maximum(co_raters.T).tocsr()
+
+
+def _load_creators(con: duckdb.DuckDBPyConnection, title_ids: np.ndarray) -> dict[int, dict[str, str]]:
+    if not _has_table(con, "creators"):
+        return {}
+    rows = con.execute("SELECT title_id, person_id, name FROM creators JOIN people USING (person_id)").fetchall()
+    creators: dict[int, dict[str, str]] = {}
+    for title_id, person_id, name in rows:
+        index = int(np.searchsorted(title_ids, title_id))
+        if index < len(title_ids) and title_ids[index] == title_id:
+            creators.setdefault(index, {})[person_id] = name
+    return creators
 
 
 def _load_tmdb_recs(con: duckdb.DuckDBPyConnection, title_ids: np.ndarray) -> sparse.csr_matrix:
@@ -389,15 +404,24 @@ LINK_PHRASES = {
 }
 CORATING_PHRASE = "liked by its fans"
 TMDB_RECS_PHRASE = "often recommended together"
+# The most people that a shared-creator phrase names.
+MAX_CREATORS_NAMED = 2
 
 
 def link_phrase(graph: Graph, seed: int, candidate: int) -> str | None:
     """A short phrase for the strongest single link between two titles, or None.
 
-    The parts compared are each nameable shared feature (shrunk as in
-    `blended_similarity`), the weighted co-rating similarity, and the
+    Two series with a shared creator always get "creator <name>": a staff
+    writer can be the strongest feature, but the creator explains the link.
+    Otherwise the parts compared are each nameable shared feature (shrunk as
+    in `blended_similarity`), the weighted co-rating similarity, and the
     weighted TMDB recommendation link. The largest part gives the phrase.
     """
+    seed_creators, candidate_creators = graph.creators.get(seed, {}), graph.creators.get(candidate, {})
+    shared = sorted(seed_creators[person_id] for person_id in seed_creators.keys() & candidate_creators.keys())
+    if shared:
+        names = shared[:MAX_CREATORS_NAMED]
+        return f"creator{'s' if len(names) > 1 else ''} {' and '.join(names)}"
     contributions = graph.matrix_weighted[seed].multiply(graph.matrix[candidate]).tocoo()
     shrink = contributions.nnz / (contributions.nnz + SHARED_SHRINKAGE)
     best_value, best_phrase = 0.0, None

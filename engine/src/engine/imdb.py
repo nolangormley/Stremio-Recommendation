@@ -32,6 +32,9 @@ PRINCIPAL_ROLES = {
     "self": "self",
 }
 UNSCRIPTED_GENRES = ("Reality-TV", "Talk-Show", "Game-Show", "Documentary")
+# IMDb "job" values of a writer credit that mean the person created the series.
+# Source credits such as "based on characters created by" are not creators.
+CREATOR_JOBS = ("creator", "created by", "created for television by", "series created by", "series creator")
 
 
 def download(raw_dir: Path, force: bool = False) -> list[Path]:
@@ -122,5 +125,21 @@ def ingest(con: duckdb.DuckDBPyConnection, raw_dir: Path, min_votes: int, unscri
         FROM {_read_tsv(raw_dir / "name.basics.tsv.gz")} AS names
         WHERE names.nconst IN (SELECT DISTINCT person_id FROM credits)
     """)
+    ingest_creators(con, raw_dir)
 
-    return {table: con.execute(f"SELECT count(*) FROM {table}").fetchone()[0] for table in ("titles", "credits", "people")}
+    return {table: con.execute(f"SELECT count(*) FROM {table}").fetchone()[0] for table in ("titles", "credits", "people", "creators")}
+
+
+def ingest_creators(con: duckdb.DuckDBPyConnection, raw_dir: Path) -> int:
+    """Build the `creators` table (title_id, person_id) for the series in `titles`.
+
+    It is for the "because" line only: the graph has no creator feature.
+    """
+    con.execute(f"""
+        CREATE OR REPLACE TABLE creators AS
+        SELECT DISTINCT principals.tconst AS title_id, principals.nconst AS person_id
+        FROM {_read_tsv(raw_dir / "title.principals.tsv.gz")} AS principals
+        WHERE principals.category = 'writer' AND lower(principals.job) IN {CREATOR_JOBS}
+            AND principals.tconst IN (SELECT title_id FROM titles WHERE kind = 'series')
+    """)
+    return con.execute("SELECT count(*) FROM creators").fetchone()[0]

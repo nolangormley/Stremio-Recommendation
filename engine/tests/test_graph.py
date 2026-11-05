@@ -266,3 +266,21 @@ def test_networks_become_features_and_name_the_link(con):
     title_graph = graph.load(con)
     seventh, eighth = (title_graph.title_index(title_id) for title_id in ("tt07", "tt08"))
     assert graph.link_phrase(title_graph, seventh, eighth) == "also on TLC"
+
+
+def test_link_phrase_names_a_shared_creator_before_a_stronger_feature(con):
+    con.execute("INSERT INTO titles VALUES ('tt07', 'series', ['Drama'])")
+    con.executemany("INSERT INTO credits VALUES (?, ?, 'writer', NULL)", [("tt05", "nm_creator"), ("tt07", "nm_creator"), ("tt07", "nm_both")])
+    con.execute("INSERT INTO people VALUES ('nm_creator', 'NM_CREATOR')")
+    graph.build(con)
+    title_graph = graph.load(con)
+    fifth, seventh = (title_graph.title_index(title_id) for title_id in ("tt05", "tt07"))
+    assert title_graph.creators == {}
+    assert graph.link_phrase(title_graph, fifth, seventh).startswith("writer ")
+
+    con.execute("CREATE TABLE creators (title_id VARCHAR, person_id VARCHAR)")
+    con.executemany("INSERT INTO creators VALUES (?, ?)", [("tt05", "nm_creator"), ("tt07", "nm_creator")])
+    assert graph.link_phrase(graph.load(con), fifth, seventh) == "creator NM_CREATOR"
+
+    con.executemany("INSERT INTO creators VALUES (?, ?)", [("tt05", "nm_both"), ("tt07", "nm_both")])
+    assert graph.link_phrase(graph.load(con), fifth, seventh) == "creators NM_BOTH and NM_CREATOR"

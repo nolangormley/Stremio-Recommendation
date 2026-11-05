@@ -176,6 +176,7 @@ def main() -> None:
     ingest = commands.add_parser("ingest", help="load the IMDb datasets into DuckDB")
     ingest.add_argument("--min-votes", type=int, default=1000)
     ingest.add_argument("--unscripted-min-votes", type=int, default=1000)
+    commands.add_parser("creators", help="rebuild only the series creators table from the IMDb files")
 
     enrich = commands.add_parser("tmdb", help="fetch TMDB keywords and collections (needs TMDB_API_KEY)")
     enrich.add_argument("--limit", type=int, help="fetch at most this many titles")
@@ -251,6 +252,9 @@ def main() -> None:
             counts = imdb.ingest(con, RAW_DIR, args.min_votes, args.unscripted_min_votes)
         for table, count in counts.items():
             print(f"{table}: {count:,} rows")
+    elif args.command == "creators":
+        with duckdb.connect(DB_PATH) as con:
+            print(f"creators: {imdb.ingest_creators(con, RAW_DIR):,} rows")
     elif args.command == "tmdb":
         api_key = os.environ.get("TMDB_API_KEY")
         if not api_key:
