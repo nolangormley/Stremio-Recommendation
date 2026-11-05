@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from scipy import sparse
 
-from engine import graph
+from engine import graph, links
 
 # (title_id, kind, genres)
 TITLES = [
@@ -233,19 +233,76 @@ def test_tmdb_recommendations_become_a_symmetric_similarity_signal(con):
 def test_link_phrase_names_the_strongest_shared_feature(con):
     title_graph = graph.load(con)
     first, second, third, fifth = (title_graph.title_index(title_id) for title_id in ("tt01", "tt02", "tt03", "tt05"))
-    assert graph.link_phrase(title_graph, first, second) == "director NM_DIRECTOR"
-    assert graph.link_phrase(title_graph, first, third) == "also stars NM_LEAD"
-    assert graph.link_phrase(title_graph, first, fifth) is None
+    assert links.link_phrase(title_graph, first, second) == "director NM_DIRECTOR"
+    assert links.link_phrase(title_graph, first, third) == "also stars NM_LEAD"
+    assert links.link_phrase(title_graph, first, fifth) is None
 
 
 def test_link_phrase_names_a_behavioral_link_when_it_is_stronger(con):
     add_corating(con, [("tt01", "tt04", 0.5, 400), ("tt02", "tt03", 0.5, 400)])
     title_graph = replace(graph.load(con), corating_scale=100.0)
     first, fourth, fifth = (title_graph.title_index(title_id) for title_id in ("tt01", "tt04", "tt05"))
-    assert graph.link_phrase(title_graph, first, fourth) == graph.CORATING_PHRASE
+    assert links.link_phrase(title_graph, first, fourth) == links.CORATING_PHRASE
 
     recs = sparse.csr_matrix(([1.0, 1.0], ([first, fifth], [fifth, first])), shape=title_graph.corating.shape)
-    assert graph.link_phrase(replace(title_graph, tmdb_recs=recs), first, fifth) == graph.TMDB_RECS_PHRASE
+    assert links.link_phrase(replace(title_graph, tmdb_recs=recs), first, fifth) == links.TMDB_RECS_PHRASE
+
+
+def shared_value(title_graph, seed, candidate):
+    contributions = title_graph.matrix_weighted[seed].multiply(title_graph.matrix[candidate])
+    return contributions.sum() * contributions.nnz / (contributions.nnz + graph.SHARED_SHRINKAGE)
+
+
+def with_recs_link(title_graph, seed, candidate, strength):
+    recs = sparse.csr_matrix(([strength] * 2, ([seed, candidate], [candidate, seed])), shape=title_graph.corating.shape)
+    return replace(title_graph, tmdb_recs=recs)
+
+
+def test_link_phrase_prefers_a_named_link_near_an_opaque_one(con):
+    title_graph = graph.load(con)
+    first, fourth = title_graph.title_index("tt01"), title_graph.title_index("tt04")
+    named = shared_value(title_graph, first, fourth)
+    near = named / (0.5 * graph.TMDB_RECS_WEIGHT)
+    far = named / (0.2 * graph.TMDB_RECS_WEIGHT)
+    assert links.link_phrase(with_recs_link(title_graph, first, fourth, near), first, fourth) == "also stars NM_EXTRA"
+    assert links.link_phrase(with_recs_link(title_graph, first, fourth, far), first, fourth) == links.TMDB_RECS_PHRASE
+
+
+def test_link_phrase_does_not_prefer_a_writer_over_an_opaque_link(con):
+    title_graph = graph.load(con)
+    second, fifth = title_graph.title_index("tt02"), title_graph.title_index("tt05")
+    near = shared_value(title_graph, second, fifth) / (0.5 * graph.TMDB_RECS_WEIGHT)
+    assert links.link_phrase(title_graph, second, fifth) == "writer NM_BOTH"
+    assert links.link_phrase(with_recs_link(title_graph, second, fifth, near), second, fifth) == links.TMDB_RECS_PHRASE
+
+
+def test_link_phrase_does_not_prefer_an_episode_director_over_an_opaque_link(con):
+    con.execute("INSERT INTO titles VALUES ('tt07', 'series', ['Drama'])")
+    con.executemany("INSERT INTO credits VALUES (?, 'nm_episodes', 'director', NULL)", [("tt05",), ("tt07",)])
+    con.execute("INSERT INTO people VALUES ('nm_episodes', 'NM_EPISODES')")
+    graph.build(con)
+    title_graph = graph.load(con)
+    fifth, seventh = title_graph.title_index("tt05"), title_graph.title_index("tt07")
+    near = shared_value(title_graph, fifth, seventh) / (0.5 * graph.TMDB_RECS_WEIGHT)
+    assert links.link_phrase(title_graph, fifth, seventh) == "director NM_EPISODES"
+    assert links.link_phrase(with_recs_link(title_graph, fifth, seventh, near), fifth, seventh) == links.TMDB_RECS_PHRASE
+
+
+def test_link_phrase_skips_tone_and_decade_keywords(con):
+    con.execute("CREATE TABLE tmdb_keywords (title_id VARCHAR, keyword_id INTEGER, keyword VARCHAR)")
+    keywords = [(1, "intense"), (2, "1980s"), (3, "woman director")]
+    con.executemany(
+        "INSERT INTO tmdb_keywords VALUES (?, ?, ?)",
+        [(title_id, *keyword) for title_id in ("tt03", "tt04") for keyword in keywords],
+    )
+    graph.build(con)
+    title_graph = graph.load(con)
+    third, fourth = title_graph.title_index("tt03"), title_graph.title_index("tt04")
+    assert links.link_phrase(title_graph, third, fourth) is None
+
+    con.executemany("INSERT INTO tmdb_keywords VALUES (?, 4, 'true crime')", [("tt03",), ("tt04",)])
+    graph.build(con)
+    assert links.link_phrase(graph.load(con), third, fourth) == "also about true crime"
 
 
 def test_networks_become_features_and_name_the_link(con):
@@ -265,7 +322,7 @@ def test_networks_become_features_and_name_the_link(con):
     assert edge_weight(con, "tt07", "network:213") is None
     title_graph = graph.load(con)
     seventh, eighth = (title_graph.title_index(title_id) for title_id in ("tt07", "tt08"))
-    assert graph.link_phrase(title_graph, seventh, eighth) == "also on TLC"
+    assert links.link_phrase(title_graph, seventh, eighth) == "also on TLC"
 
 
 def test_link_phrase_names_a_shared_creator_before_a_stronger_feature(con):
@@ -276,11 +333,11 @@ def test_link_phrase_names_a_shared_creator_before_a_stronger_feature(con):
     title_graph = graph.load(con)
     fifth, seventh = (title_graph.title_index(title_id) for title_id in ("tt05", "tt07"))
     assert title_graph.creators == {}
-    assert graph.link_phrase(title_graph, fifth, seventh).startswith("writer ")
+    assert links.link_phrase(title_graph, fifth, seventh).startswith("writer ")
 
     con.execute("CREATE TABLE creators (title_id VARCHAR, person_id VARCHAR)")
     con.executemany("INSERT INTO creators VALUES (?, ?)", [("tt05", "nm_creator"), ("tt07", "nm_creator")])
-    assert graph.link_phrase(graph.load(con), fifth, seventh) == "creator NM_CREATOR"
+    assert links.link_phrase(graph.load(con), fifth, seventh) == "creator NM_CREATOR"
 
     con.executemany("INSERT INTO creators VALUES (?, ?)", [("tt05", "nm_both"), ("tt07", "nm_both")])
-    assert graph.link_phrase(graph.load(con), fifth, seventh) == "creators NM_BOTH and NM_CREATOR"
+    assert links.link_phrase(graph.load(con), fifth, seventh) == "creators NM_BOTH and NM_CREATOR"

@@ -6,7 +6,8 @@ addon shows one seed per day (see `lib/rotation.js`).
 
 import numpy as np
 
-from engine.graph import Graph, blended_similarity, link_phrase
+from engine.graph import Graph, blended_similarity
+from engine.links import link_phrase
 from engine.recommend import Blend, Catalog, Recommendation, seed_weights, settled
 
 # A seed must be rated at least this many standard deviations above the profile mean.

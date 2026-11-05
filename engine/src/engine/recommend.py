@@ -26,7 +26,8 @@ import numpy as np
 
 from engine import content_warnings
 from engine.formats import DROP_IN
-from engine.graph import CORATING_WEIGHT, Graph, blended_similarity, link_phrase
+from engine.graph import CORATING_WEIGHT, Graph, blended_similarity
+from engine.links import link_phrase
 
 # NOT_INTERESTED_WEIGHT is in standard deviations of the profile's ratings
 # (tuned with `engine evaluate`, 2026-10-03). POPULARITY_PRIOR is added times
@@ -126,7 +127,7 @@ class Recommendation:
     kind: str
     score: float
     because: list[str]  # The liked seeds that contribute most, as title ids.
-    link: str | None = None  # How the first `because` seed links to the title (see `graph.link_phrase`).
+    link: str | None = None  # How the first `because` seed links to the title (see `links.link_phrase`).
 
 
 def load_profiles(ratings_path: Path) -> dict[str, dict[str, dict]]:

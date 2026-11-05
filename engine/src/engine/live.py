@@ -21,7 +21,7 @@ import numpy as np
 
 from engine import formats
 from engine import graph as graph_module
-from engine import recommend
+from engine import links, recommend
 
 # Score added at the nearest neighbor of a reacted title; others get less, in
 # proportion to their similarity. Blended base scores are scaled to about 0-1.
@@ -195,7 +195,7 @@ class LiveEngine:
             "rating": round(float(self.catalog.avg_ratings[index]), 1),
             "score": round(float(scores[index]), 4),
             "because": [str(names[self.index_of[seed]]) for seed in because],
-            "link": graph_module.link_phrase(self.graph, self.index_of[because[0]], index) if because else None,
+            "link": links.link_phrase(self.graph, self.index_of[because[0]], index) if because else None,
             "becauseTonight": [str(names[seed]) for seed in dict.fromkeys(liked_in_session.get(index, []))][:2],
             "vibes": self.catalog.vibes[index],
             "warnings": self.catalog.warnings[index],
