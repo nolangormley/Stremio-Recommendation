@@ -92,7 +92,11 @@ Each chunk is sized for about one evening.
 - [x] A fixed 60-title random test set per profile (holdout, never seeds), for measuring without popularity or selection bias.
 - [x] Fixed: titles marked "haven't seen" were never recommended (they counted as judged). Seen or refused titles are excluded; "haven't seen" and "want" titles are recommendable.
 - [x] Exploration and test-set sampling follow each profile's liked decades (`decade_weights()`, smoothed with 20 pseudo-titles). For ngormley this gives about x0.2 before 1980 and x0.4 for the 1980s; the new test set has 5 of 60 titles from before 1990 (17% before). The test set was reset on 2026-10-03 with 0 answers lost.
-- [ ] Try a release-year prior in the engine itself (from the same decade mix), and keep it only if the eval improves.
+- [x] Try a release-year prior in the engine itself (from the same decade mix), and keep it only if the eval improves.
+  Run 2026-11-05: rejected. `recommend.decade_prior()` is the log of `decade_weights()` over the whole pool (computed from the training judgements of each fold), added times `Params.decade` in `engine evaluate` only; production keeps `ERA_PRIOR` 2.0.
+  ngormley, same data and folds, era 2.0 with decade 0 / 0.25 / 0.5 / 1 / 2: AUC 0.880 -> 0.879 / 0.878 / 0.875 / 0.866, rated only 0.792 -> 0.789-0.767, movies/series 0.873/0.911 -> 0.874-0.863/0.911-0.895, recall@100 0.341 -> 0.328 / 0.334 / 0.317 / 0.265, test set 0.688 -> 0.683 / 0.673 / 0.647 / 0.611.
+  In place of the era prior (era 0): best at decade 0.5, AUC 0.876, recall 0.332, test set 0.646, all below era 2.0 alone. Era 1.0 with decade 0.5 ties on AUC (0.880) but loses recall and test set.
+  The shared era prior already does the job: none of ngormley's 150 row picks is from before 1990 (the oldest is 1997). A per-profile mix may matter for Tiff once she has ratings; retry then with `--sweep` (it now includes `decade`).
 - [x] Test set answered (2026-10-03): 23 yes, 35 not for me, 14 not sure, with 20 extra answers from a stale queue (still random titles).
   `engine evaluate --test-set`: popularity 0.73, TMDB recs 0.72, engine 0.65, but chance alone spans 0.37-0.63 at this size, so the methods cannot be told apart.
   On random, mostly unfamiliar titles, general appeal dominates; on familiar titles (cross-validation) the engine is far ahead (0.85 vs. 0.59). No settings changed.

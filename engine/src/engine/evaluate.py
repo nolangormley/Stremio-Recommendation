@@ -41,6 +41,8 @@ class Params:
     era: float = recommend.ERA_PRIOR
     quality: float = 0.0
     genre_quality: float = recommend.GENRE_QUALITY_PRIOR
+    # Times recommend.decade_prior(), the profile's own decade mix. Eval only: no gain over ERA_PRIOR (2026-11-05).
+    decade: float = 0.0
     hub_damping: float = recommend.HUB_DAMPING
     # Titles with an IMDb rating below this are never shown, so they rank last (0 turns it off).
     floor: float = 0.0
@@ -149,13 +151,14 @@ class NeighborCache:
         self.avg_ratings = catalog.avg_ratings
         self.quality = catalog.avg_ratings / 10
         self.genre_quality = catalog.genre_quality
+        self.catalog = catalog
 
     def neighbors(self, corating_weight: float) -> tuple[np.ndarray, np.ndarray]:
         if corating_weight not in self._by_weight:
             self._by_weight[corating_weight] = recommend.seed_neighbors(self.graph, self.indices, MAX_NEIGHBORS, corating_weight)
         return self._by_weight[corating_weight]
 
-    def score(self, weights: dict[str, float], params: Params) -> np.ndarray:
+    def score(self, weights: dict[str, float], params: Params, train: dict[str, dict]) -> np.ndarray:
         neighbors, similarities = self.neighbors(params.corating)
         rows = np.array([self.position[t] for t in weights if t in self.position], dtype=np.int64)
         seed_weight = np.array([weights[t] for t in weights if t in self.position])
@@ -165,6 +168,8 @@ class NeighborCache:
         np.add.at(scores, neighbors[rows, :params.keep], seed_weight[:, None] * kept)
         scores += params.popularity * self.popularity + params.era * self.era
         scores += params.quality * self.quality + params.genre_quality * self.genre_quality
+        if params.decade:
+            scores += params.decade * recommend.decade_prior(self.graph, self.catalog, train)
         scores[self.avg_ratings < params.floor] = -np.inf
         return scores
 
@@ -206,7 +211,7 @@ def evaluate(
 def params_label(params: Params) -> str:
     return (
         f"engine co={params.corating} k={params.keep} ni={params.not_interested} un={params.unseen} "
-        f"im={params.implicit} pop={params.popularity} era={params.era} q={params.quality} gq={params.genre_quality} "
+        f"im={params.implicit} pop={params.popularity} era={params.era} q={params.quality} gq={params.genre_quality} dec={params.decade} "
         f"hub={params.hub_damping} floor={params.floor}"
     )
 
@@ -223,6 +228,7 @@ def sweep(base: Params) -> list[Params]:
         "era": [0.0, 0.5, 1.0, 2.0],
         "quality": [0.0, 0.25, 0.5, 1.0, 2.0],
         "genre_quality": [0.0, 0.5, 1.0, 2.0],
+        "decade": [0.0, 0.25, 0.5, 1.0],
         "floor": [0.0, 3.0, 5.0, 6.0],
         "hub_damping": [0.0, 0.25, 0.5, 0.75, 1.0],
     }
@@ -255,7 +261,7 @@ def run(
         def score(fold: Fold) -> np.ndarray:
             implicit = recommend.implicit_weights(history, params.implicit)
             weights = recommend.seed_weights(fold.train, params.not_interested, params.unseen, implicit)
-            return cache.score(weights, params)
+            return cache.score(weights, params, fold.train)
         return score
 
     results = [
@@ -349,7 +355,7 @@ def run_holdout(
     for params in configs:
         implicit = recommend.implicit_weights(history, params.implicit)
         weights = recommend.seed_weights(train, params.not_interested, params.unseen, implicit)
-        results.append(result(params_label(params), cache.score(weights, params)))
+        results.append(result(params_label(params), cache.score(weights, params, train)))
     return results, positive.size, negative.size
 
 

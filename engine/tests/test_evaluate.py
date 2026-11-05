@@ -31,12 +31,12 @@ def test_folds_hide_each_labeled_title_once_per_repeat(title_graph_and_catalog):
 
 def test_eval_scoring_matches_production_scoring(title_graph_and_catalog):
     title_graph, catalog = title_graph_and_catalog
-    params = evaluate.Params(popularity=0.0, era=0.0, genre_quality=0.0, floor=0.0)
+    params = evaluate.Params(popularity=0.0, era=0.0, genre_quality=0.0, decade=0.0, floor=0.0)
     cache = evaluate.NeighborCache(title_graph, sorted(ALEX), catalog)
     weights = recommend.seed_weights(ALEX)
 
     production, _ = recommend.score_profile(title_graph, weights)
-    assert cache.score(weights, params) == pytest.approx(production)
+    assert cache.score(weights, params, ALEX) == pytest.approx(production)
 
 
 def test_holdout_labels_use_only_test_set_answers(title_graph_and_catalog):

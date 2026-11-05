@@ -261,6 +261,13 @@ def decade_weights(graph: Graph, catalog: Catalog, candidates: np.ndarray, judge
     }
 
 
+def decade_prior(graph: Graph, catalog: Catalog, judgements: dict[str, dict]) -> np.ndarray:
+    """Log of decade_weights() over the whole pool, per title. 0 for a decade the profile likes as much as the pool."""
+    weights = decade_weights(graph, catalog, np.arange(len(graph.title_ids)), judgements)
+    decades = catalog.years // 10 * 10
+    return np.log([weights[decade] for decade in decades.tolist()])
+
+
 def explore_sample(graph: Graph, catalog: Catalog, profile: str, judgements: dict[str, dict]) -> list[int]:
     """Title indices in a random order that is stable for each profile, for the test set and exploration.
 

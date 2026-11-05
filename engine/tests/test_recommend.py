@@ -294,6 +294,20 @@ def test_decade_weights_follow_the_profiles_liked_decades(title_graph_and_catalo
     assert weights[2010] > 1 > weights[1970]
 
 
+
+def test_decade_prior_is_the_log_of_the_decade_weights(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    years = np.array([1975, 1975, 1975, 1975, 2015, 2015, 2015, 2015])
+    dated = replace(catalog, years=years)
+    assert recommend.decade_prior(title_graph, dated, {}) == pytest.approx(np.zeros(8))
+
+    liked_recent = {title_graph.title_ids[index]: {"verdict": "loved"} for index in (4, 5, 6, 7)}
+    weights = recommend.decade_weights(title_graph, dated, np.arange(8), liked_recent)
+    prior = recommend.decade_prior(title_graph, dated, liked_recent)
+    assert prior[:4] == pytest.approx(np.full(4, np.log(weights[1970])))
+    assert prior[4:] == pytest.approx(np.full(4, np.log(weights[2010])))
+    assert prior[0] < 0 < prior[7]
+
 def test_explore_sample_undersamples_disliked_decades():
     rng = np.random.default_rng(0)
     count = 2000
