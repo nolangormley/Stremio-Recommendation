@@ -194,6 +194,7 @@ Tiff usually does not want movies that depict rape. The user wants to see this a
   Shown on /live, the deck, the Feedback tab, the detail panel and /check (emblem with "11 of 12 DDD voters", votes and a link to the DDD page; /check looks up uncached titles in a second request). In Stremio, a flagged title's poster comes through `/poster/<level>/<id>.jpg` with the emblem and level name drawn on the metahub poster (RPDB style, `sharp`), and the description starts with "Warning: rape or explicit sexual assault (11 of 12 DDD voters; ...)". A daily backfill (70 titles, titles in the rows first, then most IMDb votes) runs from `index.js`. No ranking change, so no eval.
   Key: `DDD_API_KEY` in `~/apps/stremio_fork/.env` only (local runs: `uv run --env-file ~/apps/stremio_fork/.env engine ddd ...`).
   Test backfill (60 titles, 116 requests, worktree database): 56 had votes; 30 flagged by DDD (12 rape: Game of Thrones, Euphoria, A Clockwork Orange, The Accused, Killing Eve; 4 sexual assault: The Witch, Good Time; 14 implied: Gone Girl, Get Out, Spotlight, Mystic River), and DDD voters cleared 3 TMDB keyword flags. A full pool backfill (62,071 titles) would take about 2.5 years at the quota; the 6,000 most-voted titles take about 3 months.
+  Answered 2026-11-06: DDD wins. A DDD clear (no >= 2 and no > yes) removes a TMDB keyword flag; keep this rule.
 - Later, only if asked: more DDD topics (the API has many).
 
 ### 13b. Drop-in vs. in-order series
