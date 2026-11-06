@@ -15,7 +15,7 @@ const FORMAT_CHIPS = {
 function cardChips(card) {
 	const format = FORMAT_CHIPS[card.format]
 	return el('div', { className: 'badges' }, [
-		...(card.warnings || []).map((warning) => el('span', { className: 'badge badge-warning', textContent: `⚠ ${warning.topic}`, title: warning.source })),
+		...(card.warnings || []).map(emblem),
 		...(format ? [el('span', { className: 'badge badge-accent', textContent: format.label, title: format.title })] : []),
 		...(card.vibes || []).map((vibe) => el('span', { className: 'badge', textContent: vibe }))
 	])

@@ -1,6 +1,8 @@
 // The content check page (/check): search any title by name and show its
-// content warnings from TMDB keywords. The query is kept in the URL (?q=),
-// so a check can be reloaded or shared.
+// content warnings from TMDB keywords and Does The Dog Die votes (emblems.js).
+// The TMDB answer shows first; titles without cached DDD votes are then looked
+// up in a second request. The query is kept in the URL (?q=), so a check can
+// be reloaded or shared.
 
 function el(tag, props = {}, children = []) {
 	const node = Object.assign(document.createElement(tag), props)
@@ -14,21 +16,37 @@ function setStatus(message, error = false) {
 	status.textContent = message
 }
 
-function verdict(result) {
+// "DDD: 11 yes, 1 no" with a link to the title's DDD page, or why there are no votes.
+function dddLine(result, pending) {
+	if (!result.id) return ''
+	const ddd = result.ddd
+	if (!ddd) return el('div', { className: 'source', textContent: pending ? 'Checking Does The Dog Die…' : 'Does The Dog Die: not checked.' })
+	if (!ddd.found) return el('div', { className: 'source', textContent: 'Not on Does The Dog Die.' })
+	return el('div', { className: 'source' }, [
+		`Does The Dog Die, "Is someone sexually assaulted?": ${ddd.yes} yes, ${ddd.no} no. `,
+		el('a', { href: ddd.url, target: '_blank', rel: 'noopener', textContent: 'DDD page ↗' })
+	])
+}
+
+function verdict(result, pending) {
 	if (result.warnings.length) {
-		return el('div', { className: 'verdict flagged' }, result.warnings.map((warning) =>
-			el('div', {}, [`⚠ ${warning.topic}`, el('span', { className: 'source', textContent: warning.source })])
-		))
+		return el('div', { className: 'verdict flagged' }, [
+			...result.warnings.map((warning) => el('div', { className: 'verdict-warning' }, [
+				emblem(warning),
+				el('span', { className: 'source', textContent: emblemTitle(warning) })
+			])),
+			dddLine(result, pending)
+		])
 	}
 	const text = result.keywordsChecked === null
 		? 'Not checked: TMDB did not answer. Search again.'
 		: result.keywordsChecked === 0
 			? 'Unknown: TMDB has no keywords for this title.'
 			: `No flag in ${result.keywordsChecked} TMDB keywords.`
-	return el('div', { className: 'verdict clear', textContent: text })
+	return el('div', { className: 'verdict clear' }, [text, dddLine(result, pending)])
 }
 
-function resultCard(result) {
+function resultCard(result, pending) {
 	const poster = result.poster
 		? el('img', { className: 'title-card-poster', src: result.poster, alt: '', loading: 'lazy' })
 		: el('div', { className: 'title-card-poster' })
@@ -44,7 +62,7 @@ function resultCard(result) {
 		el('div', { className: 'title-card-body' }, [
 			el('h2', { className: 'title-card-title', textContent: result.name }),
 			el('div', { className: 'title-card-meta', textContent: meta }),
-			verdict(result),
+			verdict(result, pending),
 			el('p', { className: 'title-card-overview', textContent: result.overview }),
 			links
 		])
@@ -61,11 +79,21 @@ async function search(query) {
 		const data = await res.json()
 		if (!res.ok) throw new Error(data.error || res.statusText)
 		setStatus(data.results.length ? '' : 'No movie or show with that name on TMDB.')
-		list.replaceChildren(...data.results.map(resultCard))
+		const pending = data.dddEnabled && data.results.some((result) => result.id && !result.ddd)
+		list.replaceChildren(...data.results.map((result) => resultCard(result, pending)))
+		if (pending) await lookUpDdd(query, list)
 	} catch (err) {
 		list.replaceChildren()
 		setStatus(`Search failed: ${err.message}`, true)
 	}
+}
+
+// The second request: the server fetches the missing DDD votes (a few seconds per title).
+async function lookUpDdd(query, list) {
+	const res = await fetch(`/api/check?q=${encodeURIComponent(query)}&ddd=1`)
+	const data = await res.json()
+	if (!res.ok) throw new Error(data.error || res.statusText)
+	if (new URLSearchParams(location.search).get('q') === query) list.replaceChildren(...data.results.map((result) => resultCard(result, false)))
 }
 
 const input = document.getElementById('q')

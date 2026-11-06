@@ -13,6 +13,9 @@
 .verdict.flagged { color: var(--warning-text); background: var(--warning-bg); border: 1px solid var(--warning-border); font-weight: 600; }
 .verdict.clear { color: var(--muted); background: var(--raised); }
 .verdict .source { display: block; font-size: var(--text-xs); font-weight: 400; opacity: 0.85; }
+.verdict .source a { color: inherit; }
+.verdict-warning { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-1); }
+.verdict-warning .source { display: inline; }
 .links { display: flex; gap: var(--space-4); font-size: var(--text-sm); }
 .links a { color: var(--muted); font-weight: 500; }
 .links a:hover { color: var(--text); }
