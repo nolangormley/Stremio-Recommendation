@@ -57,10 +57,22 @@ function renderStage(container, { card, eyebrow, prompt, controls, secondary = [
 	preloadStage(upNext.slice(0, 2))
 }
 
+// Up to two titles the profile gave this score, of the same type when it has any.
+// The title on screen is left out.
+function scoreAnchors(card, score) {
+	const anchors = state.anchors || {}
+	const pick = (type) => (anchors[type]?.[score] || []).filter((anchor) => anchor.id !== card.id)
+	const sameType = pick(card.type)
+	const list = sameType.length ? sameType : pick(card.type === 'movie' ? 'series' : 'movie')
+	return list.slice(0, 2)
+}
+
 // Ten joined segments from red to green. Pointing at a segment lights it and the ones
 // before it and names the score, so the scale reads as one bar, not ten buttons.
-function ratingStrip(onRate) {
+// With a card, it also names titles the profile already gave that score.
+function ratingStrip(onRate, card) {
 	const word = el('div', { className: 'rating-word', textContent: 'Rate it 1 to 10' })
+	const anchorLine = el('div', { className: 'rating-anchors' })
 	const segments = RATING_WORDS.map((label, index) => el('button', {
 		textContent: index + 1,
 		title: `${index + 1} · ${label}`,
@@ -70,6 +82,10 @@ function ratingStrip(onRate) {
 	const light = (count) => {
 		segments.forEach((segment, index) => segment.classList.toggle('lit', index < count))
 		word.textContent = count ? `${count} · ${RATING_WORDS[count - 1]}` : 'Rate it 1 to 10'
+		const anchors = count && card ? scoreAnchors(card, count) : []
+		anchorLine.textContent = anchors.length
+			? `Your other ${count}s: ${anchors.map((anchor) => anchor.name).join(', ')}`
+			: ''
 	}
 	segments.forEach((segment, index) => {
 		segment.onpointerenter = () => light(index + 1)
@@ -80,7 +96,7 @@ function ratingStrip(onRate) {
 	bar.addEventListener('focusout', (event) => {
 		if (!bar.contains(event.relatedTarget)) light(0)
 	})
-	return el('div', { className: 'rating-strip' }, [bar, word])
+	return el('div', { className: 'rating-strip' }, [bar, word, anchorLine])
 }
 
 // A row of answer buttons; each option is { label, className, onclick }.

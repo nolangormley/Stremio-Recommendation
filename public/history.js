@@ -31,7 +31,7 @@ function renderHistory() {
 		// The history API gives small posters.
 		card: { ...item, poster: item.poster?.replace('/poster/small/', '/poster/medium/') },
 		eyebrow: `Last watched ${item.lastWatched ? new Date(item.lastWatched).toLocaleDateString() : 'at an unknown date'}`,
-		controls: ratingStrip((rating) => resolveHistory({ rating }, `Rated ${item.name} ${rating}`)),
+		controls: ratingStrip((rating) => resolveHistory({ rating }, `Rated ${item.name} ${rating}`), item),
 		secondary: [
 			quietButton('Barely watched', () => resolveHistory({ dismissed: true }, `${item.name}: barely watched`), 'Played briefly, no rating'),
 			quietButton('Skip', skipHistory)

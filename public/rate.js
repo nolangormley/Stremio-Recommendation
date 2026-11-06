@@ -14,7 +14,8 @@ const state = {
 	undoStack: [],
 	ratedThisSession: 0,
 	fetching: null,
-	exhausted: false
+	exhausted: false,
+	anchors: {}
 }
 
 function loadSetting(key) {
@@ -67,8 +68,17 @@ async function renderProfiles() {
 		onclick: () => selectProfile(name)
 	}, [el('span', { className: 'person-initial', textContent: name[0].toUpperCase() }), el('span', { className: 'person-name', textContent: name })])))
 
+	if (state.profile) loadAnchors()
 	document.getElementById('setup').hidden = Boolean(state.profile)
 	document.getElementById('app').hidden = !state.profile
+}
+
+// Titles this profile already rated, per type and score, for the rating bar.
+function loadAnchors() {
+	const profile = state.profile
+	api(`/api/anchors?profile=${encodeURIComponent(profile)}`)
+		.then((anchors) => { if (state.profile === profile) state.anchors = anchors })
+		.catch(() => {})
 }
 
 async function selectProfile(name) {
@@ -177,7 +187,7 @@ async function showCard() {
 		card,
 		eyebrow: deckEyebrow(card),
 		media: true,
-		controls: ratingStrip((rating) => decide('rate', rating)),
+		controls: ratingStrip((rating) => decide('rate', rating), card),
 		secondary: [
 			quietButton("Haven't seen", () => decide('unseen')),
 			quietButton('Not interested', () => decide('notInterested')),

@@ -167,3 +167,21 @@ test('nextCards puts pool titles that another profile rated first', async () => 
 	assert.deepEqual(cards.map((card) => card.id), ['tt-movie-2', 'tt-movie-4', 'tt-movie-0', 'tt-movie-1'])
 	assert.equal(cards[0].seenBy, 'sam')
 })
+
+test('ratingAnchors lists rated pool titles per type and score, most-voted first', () => {
+	const item = (id, name) => ({ id, type: 'movie', name, year: '2001' })
+	fs.writeFileSync(path.join(cacheDir, 'deck-pool.json'), JSON.stringify({
+		movie: { pagesFetched: 1, items: [item('tt1', 'One'), item('tt2', 'Two'), item('tt3', 'Three'), item('tt4', 'Four'), item('tt5', 'Five')] },
+		series: { pagesFetched: 1, items: [{ id: 'tt9', type: 'series', name: 'Show', year: '2010' }] }
+	}))
+	for (const id of ['tt1', 'tt2', 'tt4']) ratings.judge('alex', id, { rating: 7 })
+	ratings.judge('alex', 'tt3', { rating: 3 })
+	ratings.judge('alex', 'tt5', { notInterested: true })
+	ratings.judge('alex', 'tt9', { rating: 7 })
+
+	const anchors = deck.ratingAnchors('alex', 2)
+	assert.deepEqual(anchors.movie[7].map((anchor) => anchor.name), ['One', 'Two'])
+	assert.deepEqual(anchors.movie[3], [{ id: 'tt3', name: 'Three', year: '2001' }])
+	assert.deepEqual(Object.keys(anchors.movie), ['3', '7'])
+	assert.deepEqual(anchors.series[7].map((anchor) => anchor.id), ['tt9'])
+})
