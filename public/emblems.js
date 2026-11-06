@@ -8,7 +8,7 @@
 const EMBLEMS = {
 	rape: {
 		name: 'Rape',
-		label: 'Rape or explicit sexual assault',
+		label: 'Rape',
 		shape: '<path d="M7.6 1h8.8L23 7.6v8.8L16.4 23H7.6L1 16.4V7.6z" fill="#c62828" stroke="#fff" stroke-width="1.5"/>',
 		mark: '#fff'
 	},
@@ -43,7 +43,7 @@ function warningLevel(warning) {
 	return EMBLEMS[warning.level] ? warning.level : 'sexual_assault'
 }
 
-// "Rape or explicit sexual assault: 11 of 12 DDD voters; severity votes: explicit 6"
+// "Rape: TMDB keyword: rape; 11 of 12 DDD voters; severity votes: explicit 6"
 function emblemTitle(warning) {
 	return `${EMBLEMS[warningLevel(warning)].label}: ${warning.source}`
 }
@@ -62,5 +62,36 @@ function emblem(warning) {
 	if (warning.url) Object.assign(node, { href: warning.url, target: '_blank', rel: 'noopener' })
 	else node.setAttribute('role', 'img')
 	node.innerHTML = emblemSvg(level) + `<span aria-hidden="true">${EMBLEMS[level].name}</span>`
+	return node
+}
+
+const LABEL_CHOICES = [['', 'Automatic (DDD and TMDB)'], ['rape', 'Rape'], ['sexual_assault', 'Sexual assault'], ['implied', 'Implied'], ['none', 'No warning']]
+
+// A select that sets the household label of a title (POST /api/warnings), which replaces the
+// DDD and TMDB warnings everywhere, Stremio posters included. `onSaved` runs after the save.
+function labelPicker(card, onSaved) {
+	const select = document.createElement('select')
+	select.ariaLabel = `Warning label for ${card.name}`
+	for (const [value, text] of LABEL_CHOICES) select.append(new Option(text, value, false, value === (card.label || '')))
+	select.onchange = async () => {
+		select.disabled = true
+		let profile = null
+		try { profile = localStorage.getItem('profile') } catch {}
+		try {
+			const res = await fetch('/api/warnings', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ id: card.id, level: select.value || null, profile })
+			})
+			if (!res.ok) throw new Error((await res.json()).error || res.statusText)
+			onSaved()
+		} catch (err) {
+			select.disabled = false
+			alert(`Could not save the label: ${err.message}`)
+		}
+	}
+	const node = document.createElement('label')
+	node.className = 'label-picker'
+	node.append(Object.assign(document.createElement('span'), { textContent: 'Warning label' }), select)
 	return node
 }

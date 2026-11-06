@@ -12,7 +12,7 @@
     "molestation"
   ],
   "levels": {
-    "rape": "Rape or explicit sexual assault",
+    "rape": "Rape",
     "sexual_assault": "Sexual assault",
     "implied": "Implied or mentioned rape or sexual assault"
   },
@@ -24,7 +24,7 @@
     "min_no": 2,
     "severity_share": 0.33,
     "severity_min_votes": 5,
-    "severity": [["Explicit", "rape"], ["Groping", "sexual_assault"], ["Implied", "implied"]],
+    "severity": [["Explicit", "sexual_assault"], ["Groping", "sexual_assault"], ["Implied", "implied"]],
     "refresh_days": 90
   }
 }

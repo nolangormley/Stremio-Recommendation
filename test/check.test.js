@@ -84,6 +84,7 @@ test('checkTitles flags movies and series from their TMDB keywords, and skips pe
 			imdb: 'https://www.imdb.com/title/tt0094608/',
 			rottenTomatoes: 'https://www.rottentomatoes.com/search?search=The%20Accused'
 		},
+		label: null,
 		ddd: null
 	})
 	assert.equal(show.type, 'series')
@@ -139,7 +140,7 @@ test('checkTitles lets decisive DDD votes replace the keywords, and looks up tit
 	assert.deepEqual(accused.warnings, [{
 		topic: 'sexual assault',
 		level: 'rape',
-		source: '11 of 12 DDD voters; severity votes: implied 1, explicit 6',
+		source: 'TMDB keyword: rape, rape and revenge; 11 of 12 DDD voters; severity votes: implied 1, explicit 6',
 		url: 'https://www.doesthedogdie.com/media/15814'
 	}])
 	assert.deepEqual(accused.ddd, { found: true, url: 'https://www.doesthedogdie.com/media/15814', yes: 11, no: 1 })

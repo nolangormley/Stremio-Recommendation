@@ -25,8 +25,8 @@ beforeEach(() => {
 })
 
 test('verdict matches the engine rule: two yes votes and no fewer yes than no flag; two no votes clear', () => {
-	assert.equal(ddd.verdict(record('tt1', 11, 0, { Implied: 0, Groping: 0, Explicit: 6 })).level, 'rape')
-	assert.equal(ddd.verdict(record('tt1', 9, 1, { Implied: 10, Groping: 0, Explicit: 5 })).level, 'rape')
+	assert.equal(ddd.verdict(record('tt1', 11, 0, { Implied: 0, Groping: 0, Explicit: 6 })).level, 'sexual_assault')
+	assert.equal(ddd.verdict(record('tt1', 9, 1, { Implied: 10, Groping: 0, Explicit: 5 })).level, 'sexual_assault')
 	assert.equal(ddd.verdict(record('tt1', 5, 1, { Implied: 5, Groping: 0, Explicit: 1 })).level, 'implied')
 	assert.equal(ddd.verdict(record('tt1', 3, 0, { Implied: 1, Groping: 5, Explicit: 0 })).level, 'sexual_assault')
 	assert.equal(ddd.verdict(record('tt1', 7, 2, { Implied: 1, Groping: 0, Explicit: 2 })).level, 'sexual_assault')
@@ -49,10 +49,20 @@ test('applyDdd replaces the keyword warning where DDD decides and keeps it other
 	assert.deepEqual(ddd.applyDdd([keywordWarning], null), [keywordWarning])
 })
 
+test('a keyword that names rape stays rape when DDD shows an assault, but not when DDD says implied', () => {
+	assert.deepEqual(ddd.applyDdd([keywordWarning], record('tt1', 9, 0, { Explicit: 6 })), [{
+		topic: 'sexual assault',
+		level: 'rape',
+		source: 'TMDB keyword: rape; 9 of 9 DDD voters; severity votes: explicit 6',
+		url: 'https://www.doesthedogdie.com/media/7'
+	}])
+	assert.equal(ddd.applyDdd([keywordWarning], record('tt1', 9, 0, { Implied: 6 }))[0].level, 'implied')
+})
+
 test('withDdd reads the cached record of each card', () => {
 	writeRecord(record('tt1', 9, 0, { Explicit: 6 }))
 	const cards = ddd.withDdd([{ id: 'tt1', warnings: [] }, { id: 'tt2', warnings: [keywordWarning] }, { id: 'tt3' }])
-	assert.deepEqual(cards.map((card) => card.warnings.map((warning) => warning.level)), [['rape'], ['rape'], []])
+	assert.deepEqual(cards.map((card) => card.warnings.map((warning) => warning.level)), [['sexual_assault'], ['rape'], []])
 	assert.equal(cards[0].warnings[0].source, '9 of 9 DDD voters; severity votes: explicit 6')
 })
 

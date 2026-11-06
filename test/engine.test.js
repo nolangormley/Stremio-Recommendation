@@ -168,8 +168,8 @@ test('metasFor names the warning level, applies cached DDD votes, and serves an 
 	})
 	assert.equal(metas.tt11.description, 'Warning: sexual assault (TMDB keyword: sexual abuse).')
 	assert.equal(metas.tt11.poster, 'http://192.168.1.162:7070/poster/sexual_assault/tt11.jpg')
-	assert.equal(metas.tt12.description, 'Warning: rape or explicit sexual assault (9 of 9 DDD voters; severity votes: explicit 6).')
-	assert.equal(metas.tt12.poster, 'http://192.168.1.162:7070/poster/rape/tt12.jpg')
+	assert.equal(metas.tt12.description, 'Warning: sexual assault (9 of 9 DDD voters; severity votes: explicit 6).')
+	assert.equal(metas.tt12.poster, 'http://192.168.1.162:7070/poster/sexual_assault/tt12.jpg')
 })
 
 test('withWarnings adds the engine warnings to cards by IMDb id', () => {

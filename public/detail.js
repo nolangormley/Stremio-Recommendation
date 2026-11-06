@@ -124,6 +124,11 @@ function renderDetail(opened, data) {
 				el('div', { className: 'detail-body' }, [
 					el('div', { className: 'title-card-meta', textContent: detailMeta(card) }),
 					cardChips(card),
+					// A new label reloads the title, so the badges show it.
+					labelPicker(card, () => {
+						detail.responses.delete(opened.id)
+						loadDetail(opened)
+					}),
 					el('p', { textContent: card.overview || '' }),
 					...(media ? [media, player] : []),
 					el('a', { href: `stremio:///detail/${kind}/${card.id}`, textContent: 'Open in Stremio' })

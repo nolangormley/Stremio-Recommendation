@@ -281,6 +281,17 @@ input:focus { border-color: var(--accent); }
 .emblem svg { flex: none; width: 1.1em; height: 1.1em; }
 a.emblem:hover { filter: brightness(1.15); }
 .title-tile-name .emblem { margin-right: var(--space-1); vertical-align: -0.15em; }
+.label-picker { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--text-xs); color: var(--muted); }
+.label-picker select {
+	font: inherit;
+	font-size: var(--text-sm);
+	min-height: 2.25rem;
+	padding: 0 var(--space-3);
+	color: var(--text);
+	background: var(--raised);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
+}
 
 /* Title card: poster plus details. Default is vertical; see the modifiers below. */
 

@@ -1,10 +1,11 @@
 """Content warnings per title, from TMDB keywords and Does The Dog Die votes.
 
-The topic is sexual assault (ROADMAP 13a), at one of three levels: `rape` (rape
-or explicit sexual assault), `sexual_assault`, or `implied` (implied or
-mentioned). TMDB keywords have high precision and low recall. DDD votes (see
-ddd.py) replace the keywords of a title where the votes decide, also when the
-voters say no.
+The topic is sexual assault (ROADMAP 13a), at one of three levels: `rape`,
+`sexual_assault`, or `implied` (implied or mentioned). TMDB keywords have high
+precision and low recall. DDD votes (see ddd.py) replace the keywords of a
+title where the votes decide, also when the voters say no. DDD has no topic for
+rape, so `rape` needs a TMDB keyword that names rape; DDD votes that confirm
+an assault on screen (not only implied) keep it.
 """
 
 import json
@@ -60,7 +61,10 @@ def build(con: duckdb.DuckDBPyConnection, ddd_records: dict[str, dict] | None = 
         result = verdicts.get(title_id)
         matches = keyword_matches.get(title_id)
         if result is not None:
-            if result.level:
+            if result.level == "sexual_assault" and matches and keyword_level(matches) == "rape":
+                evidence = f"TMDB keyword: {', '.join(matches)}; {ddd.evidence(result)}"
+                warnings.append((title_id, SEXUAL_ASSAULT, "rape", DDD_SOURCE, evidence, result.ddd_id))
+            elif result.level:
                 warnings.append((title_id, SEXUAL_ASSAULT, result.level, DDD_SOURCE, ddd.evidence(result), result.ddd_id))
         elif matches:
             warnings.append((title_id, SEXUAL_ASSAULT, keyword_level(matches), TMDB_KEYWORD, ", ".join(matches), None))

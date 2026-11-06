@@ -63,6 +63,7 @@ function resultCard(result, pending) {
 			el('h2', { className: 'title-card-title', textContent: result.name }),
 			el('div', { className: 'title-card-meta', textContent: meta }),
 			verdict(result, pending),
+			result.id ? labelPicker(result, () => search(new URLSearchParams(location.search).get('q'))) : '',
 			el('p', { className: 'title-card-overview', textContent: result.overview }),
 			links
 		])
