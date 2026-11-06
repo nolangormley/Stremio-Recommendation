@@ -19,5 +19,12 @@ function renderPair(container, card, onAnswer) {
 				quietButton('Skip', () => onAnswer('skip'))
 			])
 		])
+	]), pairKeys())
+}
+
+function pairKeys() {
+	const hints = [['1', 'left'], ['2', 'right'], ['E', 'about the same'], ['S', 'skip'], ['Z', 'undo']]
+	return el('p', { className: 'keys' }, hints.flatMap(([key, label], index) => [
+		...(index ? [' · '] : []), el('kbd', { textContent: key }), ` ${label}`
 	]))
 }

@@ -183,6 +183,7 @@ async function showCard() {
 		return
 	}
 
+	document.getElementById('deckKeys').hidden = Boolean(card.pair)
 	if (card.pair) {
 		renderPair(container, card, (outcome) => decide(outcome))
 		return
