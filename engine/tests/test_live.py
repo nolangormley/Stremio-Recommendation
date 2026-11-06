@@ -202,3 +202,59 @@ def test_drop_in_filter_uses_the_household_labels(paths, tmp_path):
 
 def test_parse_request_accepts_the_drop_in_kind():
     assert live.parse_request({"members": ["alex"], "kind": "dropin"}).kind == "dropin"
+
+
+def similar_ids(response):
+    return [card["id"] for card in response["similar"]]
+
+
+def test_similar_keeps_the_kind_and_names_the_link(engine):
+    response = engine.similar(live.SimilarRequest(title_id="a1"))
+    assert response["title"]["name"] == "Seed Thriller"
+    assert similar_ids(response) == ["a2", "a3"]  # Same kind only; the comedies share nothing with it.
+    assert response["similar"][0]["link"] == "director A"
+    assert similar_ids(engine.similar(live.SimilarRequest(title_id="s2"))) == ["s3"]
+    assert engine.similar(live.SimilarRequest(title_id="nope")) == {"title": None, "similar": []}
+
+
+def test_similar_leaves_out_what_the_members_judged_or_watched(engine, paths):
+    _, _, watched = paths
+    assert "a1" in similar_ids(engine.similar(live.SimilarRequest(title_id="a2")))
+    assert similar_ids(engine.similar(live.SimilarRequest(title_id="a2", members=["alex"]))) == ["a3"]
+    watched.write_text(json.dumps(["a3"]))
+    time.sleep(0.01)
+    assert similar_ids(engine.similar(live.SimilarRequest(title_id="a2", members=["alex"]))) == []
+    with pytest.raises(ValueError, match="unknown profile"):
+        engine.similar(live.SimilarRequest(title_id="a2", members=["ghost"]))
+
+
+def test_similar_finds_a_typed_name(engine):
+    assert engine.similar(live.SimilarRequest(query="seed THRILLER!"))["title"]["id"] == "a1"
+    assert engine.similar(live.SimilarRequest(query="thriller", kind="series"))["title"]["id"] == "s1"
+    assert engine.similar(live.SimilarRequest(query="comedy"))["title"]["id"] == "s2"  # A name that starts with it wins.
+    assert engine.similar(live.SimilarRequest(query="  "))["title"] is None
+
+
+def test_parse_similar_request_validates_input():
+    assert live.parse_similar_request({"id": "a1", "members": ["alex"], "count": 5}) == live.SimilarRequest(
+        title_id="a1", members=["alex"], count=5)
+    assert live.parse_similar_request({"query": "heat", "kind": "movie"}) == live.SimilarRequest(query="heat", kind="movie", members=[])
+    for bad in ({}, {"id": 3}, {"id": "a1", "members": "alex"}, {"id": "a1", "count": 0}):
+        with pytest.raises(ValueError):
+            live.parse_similar_request(bad)
+
+
+def test_similar_http_round_trip(engine):
+    server = ThreadingHTTPServer(("127.0.0.1", 0), live.make_handler(engine, lambda message: None))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        request = urllib.request.Request(f"{base}/similar", data=json.dumps({"id": "a1", "count": 1}).encode(),
+                                         headers={"content-type": "application/json"})
+        assert similar_ids(json.load(urllib.request.urlopen(request))) == ["a2"]
+        bad = urllib.request.Request(f"{base}/similar", data=b'{"id": 1}', headers={"content-type": "application/json"})
+        with pytest.raises(urllib.error.HTTPError) as error:
+            urllib.request.urlopen(bad)
+        assert error.value.code == 400
+    finally:
+        server.shutdown()
