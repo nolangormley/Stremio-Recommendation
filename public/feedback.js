@@ -58,7 +58,7 @@ async function loadFeedback() {
 	})
 	document.getElementById('feedbackNote').textContent = MODE_NOTES[feedback.mode]
 	resetFeedback()
-	document.getElementById('feedbackCard').replaceChildren(el('div', { className: 'empty', textContent: 'Loading…' }))
+	document.getElementById('feedbackCard').replaceChildren(el('div', { className: 'empty loading', textContent: 'Loading…' }))
 	await fetchFeedback()
 	renderFeedback()
 }
@@ -84,22 +84,24 @@ function renderFeedback() {
 		.filter((verdict) => verdict.group === group)
 		.map((verdict) => el('button', { textContent: verdict.label, className: verdict.className, onclick: () => decideFeedback(verdict) })))
 
-	container.replaceChildren(el('div', { className: 'card' }, [
-		progress ? el('div', { className: 'progress' }, [el('div', { style: `width: ${(100 * progress.done) / progress.total}%` })]) : '',
-		detailLink(card, el('img', { className: 'poster', src: card.poster, alt: '' }), () => [state.profile]),
-		detailName(el('div', { className: 'title', textContent: card.name }), card, () => [state.profile]),
-		el('div', { className: 'sub', textContent: [card.year, card.type === 'series' ? 'Show' : 'Movie'].filter(Boolean).join(' · ') }),
-		el('p', { className: 'overview', textContent: card.overview }),
-		cardChips(card),
-		media,
-		player,
-		el('div', { className: 'verdict-label', textContent: 'Seen it' }),
-		buttons('seen'),
-		el('div', { className: 'verdict-label', textContent: "Haven't seen it" }),
-		buttons('unseen'),
-		el('div', { className: 'actions', style: 'margin-top: 12px' }, [
-			el('button', { textContent: 'Skip', onclick: skipFeedback }),
-			el('button', { textContent: 'Undo', disabled: !feedback.undoStack.length, onclick: undoFeedback })
+	container.replaceChildren(el('article', { className: 'title-card title-card--hero compact' }, [
+		detailTrigger(el('img', { className: 'title-card-poster', src: card.poster, alt: '' }), card, () => [state.profile]),
+		el('div', { className: 'title-card-body' }, [
+			progress ? el('div', { className: 'progress' }, [el('div', { style: `width: ${(100 * progress.done) / progress.total}%` })]) : '',
+			detailTrigger(el('h2', { className: 'title-card-title', textContent: card.name }), card, () => [state.profile], { focus: false }),
+			el('div', { className: 'title-card-meta', textContent: [card.year, card.type === 'series' ? 'Show' : 'Movie'].filter(Boolean).join(' · ') }),
+			el('p', { className: 'title-card-overview', textContent: card.overview }),
+			cardChips(card),
+			media,
+			player,
+			el('div', { className: 'verdict-label eyebrow', textContent: 'Seen it' }),
+			buttons('seen'),
+			el('div', { className: 'verdict-label eyebrow', textContent: "Haven't seen it" }),
+			buttons('unseen'),
+			el('div', { className: 'actions' }, [
+				el('button', { textContent: 'Skip', onclick: skipFeedback }),
+				el('button', { textContent: 'Undo', disabled: !feedback.undoStack.length, onclick: undoFeedback })
+			])
 		])
 	]))
 }

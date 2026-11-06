@@ -157,7 +157,8 @@ async function showPicks() {
 	document.getElementById('filters').hidden = true
 	state.shown = []
 	state.history = []
-	setStatus('Finding something…')
+	setStatus('')
+	document.getElementById('picks').replaceChildren(el('div', { className: 'empty loading', textContent: 'Finding something…' }))
 	try {
 		state.slots = await fetchPicks(PICKS_SHOWN)
 		setStatus(state.slots.length ? '' : 'Nothing matches. Try fewer filters.')
@@ -182,20 +183,20 @@ function pickCard(pick, slot) {
 	const [media, player] = mediaControls(pick)
 	const runtime = pick.runtime && pick.kind === 'movie' ? `${Math.floor(pick.runtime / 60)}h ${pick.runtime % 60}m` : null
 	const meta = [pick.year, pick.kind === 'series' ? 'Show' : 'Movie', runtime, `IMDb ${pick.rating}`, pick.genres.join(', ')]
-	return el('div', { className: 'pick' }, [
-		detailLink(pick, el('img', { src: pick.poster, alt: '' }), () => [...state.members]),
-		el('div', { className: 'body' }, [
-			detailName(el('div', { className: 'name', textContent: pick.name }), pick, () => [...state.members]),
-			el('div', { className: 'meta', textContent: meta.filter(Boolean).join(' · ') }),
-			el('p', { className: 'overview', textContent: pick.overview }),
+	return el('article', { className: 'title-card title-card--row pick' }, [
+		detailTrigger(el('img', { className: 'title-card-poster', src: pick.poster, alt: '' }), pick, () => [...state.members]),
+		el('div', { className: 'title-card-body' }, [
+			detailTrigger(el('h2', { className: 'title-card-title', textContent: pick.name }), pick, () => [...state.members], { focus: false }),
+			el('div', { className: 'title-card-meta', textContent: meta.filter(Boolean).join(' · ') }),
+			el('p', { className: 'title-card-overview', textContent: pick.overview }),
 			cardChips(pick),
 			el('div', { className: 'why', textContent: describeWhy(pick) }),
 			media,
-			el('div', { className: 'row' }, [
-				el('button', { textContent: '👍', className: 'up', title: 'More like this', onclick: () => react(slot, 'up') }),
+			el('div', { className: 'pick-actions' }, [
+				el('button', { textContent: '👍', className: 'high', title: 'More like this', onclick: () => react(slot, 'up') }),
 				el('button', { textContent: '😐', title: 'Not this one', onclick: () => react(slot, 'neutral') }),
-				el('button', { textContent: '👎', className: 'down', title: 'Less like this', onclick: () => react(slot, 'down') }),
-				el('a', { href: `stremio:///detail/${pick.kind}/${pick.id}`, textContent: 'Open in Stremio' })
+				el('button', { textContent: '👎', className: 'low', title: 'Less like this', onclick: () => react(slot, 'down') }),
+				el('a', { className: 'btn btn-primary', href: `stremio:///detail/${pick.kind}/${pick.id}`, textContent: 'Open in Stremio' })
 			])
 		]),
 		player
