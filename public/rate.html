@@ -3,165 +3,40 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Rate</title>
-<style>
-	:root {
-		color-scheme: dark;
-		--bg: #14151a;
-		--surface: #1c1d24;
-		--raised: #2a2c36;
-		--border: #3a3c48;
-		--text: #e8e8ec;
-		--muted: #9a9aa5;
-		--faint: #7a7d8a;
-		--accent: #4f7cff;
-		--low: #b5485a;
-		--high: #3f9a6e;
-	}
-	* { box-sizing: border-box; }
-	body {
-		font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-		background: var(--bg);
-		color: var(--text);
-		margin: 0;
-		padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
-		-webkit-tap-highlight-color: transparent;
-	}
-	main { max-width: 720px; margin: 0 auto; }
-	button {
-		font: inherit;
-		background: var(--raised);
-		color: var(--text);
-		border: 1px solid var(--border);
-		border-radius: 8px;
-		padding: 8px 14px;
-		cursor: pointer;
-		touch-action: manipulation;
-	}
-	:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
-	button:disabled { opacity: 0.5; cursor: default; }
-	button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
-
-	header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
-	header h1 { font-size: 18px; margin: 0 8px 0 0; }
-	.chips { display: flex; flex-wrap: wrap; gap: 6px; }
-	.chips button { padding: 6px 12px; border-radius: 999px; font-size: 14px; }
-
-	.tabs, .types { display: flex; gap: 6px; margin-bottom: 14px; }
-	.tabs button, .types button { flex: 1; }
-	.types button { font-size: 13px; padding: 6px 10px; }
-
-	#setup { color: var(--muted); padding: 24px 0; }
-
-	.card { background: var(--surface); border-radius: 12px; padding: 14px; }
-	.card .poster {
-		display: block;
-		margin: 0 auto 12px;
-		height: min(40vh, 420px);
-		aspect-ratio: 2 / 3;
-		object-fit: cover;
-		border-radius: 8px;
-		background: var(--raised);
-	}
-	.card .title { font-size: 18px; font-weight: 600; }
-	.card .sub { font-size: 13px; color: var(--muted); margin: 2px 0 8px; }
-	.card .watched { color: var(--accent); }
-	.card .overview {
-		font-size: 13px;
-		color: var(--muted);
-		line-height: 1.4;
-		display: -webkit-box;
-		-webkit-line-clamp: 3;
-		-webkit-box-orient: vertical;
-		overflow: hidden;
-		margin: 0;
-	}
-
-	.scale { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 14px 0 10px; }
-	.scale button { height: 48px; font-size: 17px; font-weight: 600; padding: 0; }
-	.scale button.low { border-color: var(--low); }
-	.scale button.high { border-color: var(--high); }
-	.actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-	.actions button { height: 44px; padding: 0; }
-	.actions button.low { border-color: var(--low); }
-
-	.footer { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--faint); margin-top: 12px; }
-	@media (hover: none) { .keys { display: none; } }
-
-	#status {
-		position: sticky;
-		bottom: 0;
-		background: var(--bg);
-		font-size: 13px;
-		color: var(--muted);
-		min-height: 18px;
-		padding: 8px 0;
-	}
-	#status button { padding: 2px 10px; margin-left: 6px; font-size: 13px; }
-	#status.error { color: var(--low); }
-
-	.row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 10px 0; border-bottom: 1px solid #24252c; }
-	.row img { width: 42px; height: 63px; object-fit: cover; border-radius: 4px; background: var(--raised); flex-shrink: 0; }
-	.row .meta { flex: 1; min-width: 160px; }
-	.row .name { font-size: 14px; font-weight: 500; }
-	.row .sub { font-size: 12px; color: var(--muted); }
-	.row .mini { display: grid; grid-template-columns: repeat(11, 1fr); gap: 3px; flex: 1 1 320px; }
-	.row .mini button { height: 32px; padding: 0; font-size: 12px; border-radius: 5px; }
-	.type-tag {
-		font-size: 10px;
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
-		color: var(--faint);
-		border: 1px solid var(--border);
-		border-radius: 3px;
-		padding: 1px 5px;
-		margin-left: 6px;
-	}
-	.empty { color: var(--muted); padding: 20px 0; }
-	.note { font-size: 13px; color: var(--muted); margin: 0 0 12px; line-height: 1.4; }
-	.verdict-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--faint); margin: 12px 0 6px; }
-	#feedbackCard .poster, #formatCard .poster { height: min(28vh, 300px); }
-	#feedbackCard .media-row { margin: 8px 0; }
-	#feedbackCard .trailer { margin-bottom: 8px; }
-	.verdicts { display: grid; gap: 8px; }
-	.verdicts.seen { grid-template-columns: repeat(3, 1fr); }
-	.verdicts.unseen { grid-template-columns: repeat(3, 1fr); }
-	.verdicts.formats { grid-template-columns: repeat(3, 1fr); }
-	.verdicts button { height: 48px; padding: 0 4px; font-size: 14px; }
-	.verdicts button.low { border-color: var(--low); }
-	.verdicts button.high { border-color: var(--high); }
-	.progress { height: 4px; background: var(--raised); border-radius: 2px; overflow: hidden; margin-bottom: 12px; }
-	.progress div { height: 100%; background: var(--accent); }
-	.toolbar { margin-top: 20px; }
-
-	#questions:empty { display: none; }
-	#questions { display: grid; gap: 10px; margin-bottom: 14px; }
-	.question { background: var(--surface); border: 1px solid var(--accent); border-radius: 12px; padding: 12px 14px; }
-	.question-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--faint); }
-	.question-text { font-size: 15px; font-weight: 600; margin: 4px 0; }
-	.question-context { font-size: 13px; color: var(--muted); line-height: 1.4; margin: 0 0 10px; }
-	.question-options { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-	.question-options button { font-size: 14px; padding: 8px 12px; }
-	.question-free { display: flex; gap: 6px; }
-	.question-free input { flex: 1; min-width: 0; font: inherit; font-size: 14px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
-	.question-done { font-size: 14px; color: var(--muted); }
-</style>
+<title>Rate titles · Picks</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/rate.css">
 </head>
 <body>
-<main>
-	<header>
-		<h1>Rate</h1>
-		<a href="/check" style="color: var(--muted); font-size: 13px; margin-left: auto; order: 9">Content check</a>
-		<a href="/live" style="color: var(--muted); font-size: 13px; order: 9">What to watch →</a>
-		<div class="chips" id="profiles"></div>
-		<div class="chips"><button id="addProfile">+ person</button></div>
-	</header>
+<header class="site-header">
+	<div class="site-header-inner">
+		<span class="brand"><span class="brand-mark"><svg viewBox="0 0 10 12" aria-hidden="true"><path d="M0 0l10 6-10 6z"/></svg></span><span class="brand-name">Picks</span></span>
+		<nav class="site-nav" aria-label="Pages">
+			<a href="/live">Watch</a>
+			<a href="/rate" aria-current="page">Rate</a>
+			<a href="/check">Check</a>
+		</nav>
+	</div>
+</header>
 
-	<div id="setup" hidden>Add a person to start rating.</div>
+<main class="page page-narrow">
+	<div class="page-head rate-head">
+		<h1 class="page-title">Rate titles</h1>
+		<div class="profile-bar">
+			<span class="eyebrow">Rating as</span>
+			<div class="chips" id="profiles"></div>
+			<div class="chips"><button id="addProfile">+ Person</button></div>
+		</div>
+	</div>
+
+	<div id="setup" class="empty" hidden>Add a person to start rating.</div>
 
 	<div id="app" hidden>
 		<div id="questions"></div>
-		<div class="tabs">
+		<div class="tabs segmented">
 			<button data-tab="deck">Quick-fire</button>
 			<button data-tab="history">Watch history</button>
 			<button data-tab="feedback">Feedback</button>
@@ -169,7 +44,7 @@
 		</div>
 
 		<section id="deckView">
-			<div class="types">
+			<div class="types segmented">
 				<button data-type="">All</button>
 				<button data-type="movie">Movies</button>
 				<button data-type="series">Shows</button>
@@ -177,11 +52,12 @@
 			<div id="card"></div>
 			<div class="footer">
 				<span id="counter"></span>
-				<span class="keys">1–9, 0 = 10 · N haven't seen · X not interested · D barely watched · S skip · Z undo</span>
+				<span class="keys"><kbd>1</kbd>–<kbd>9</kbd>, <kbd>0</kbd> = 10 · <kbd>N</kbd> haven't seen · <kbd>X</kbd> not interested · <kbd>D</kbd> barely watched · <kbd>S</kbd> skip · <kbd>Z</kbd> undo</span>
 			</div>
 		</section>
 
 		<section id="historyView" hidden>
+			<p class="note">Titles from your Stremio history that you have not rated yet. Rate one, or dismiss it with ✕ if you only watched it briefly.</p>
 			<div id="list"></div>
 			<div class="toolbar">
 				<button id="refreshBtn">Rebuild recommendations now</button>
@@ -189,28 +65,28 @@
 		</section>
 
 		<section id="feedbackView" hidden>
-			<div class="types">
+			<div class="types segmented">
 				<button data-feedback-mode="picks">Picks</button>
 				<button data-feedback-mode="test">Test set</button>
 			</div>
-			<div id="feedbackNote" class="note"></div>
+			<p id="feedbackNote" class="note"></p>
 			<div id="feedbackCard"></div>
 			<div class="footer">
 				<span id="feedbackCounter"></span>
-				<span class="keys">1 loved · 2 fine · 3 didn't like · 4 yes · 5 not sure · 6 not for me · S skip · Z undo</span>
+				<span class="keys"><kbd>1</kbd> loved · <kbd>2</kbd> fine · <kbd>3</kbd> didn't like · <kbd>4</kbd> yes · <kbd>5</kbd> not sure · <kbd>6</kbd> not for me · <kbd>S</kbd> skip · <kbd>Z</kbd> undo</span>
 			</div>
 		</section>
 
 		<section id="formatsView" hidden>
-			<div class="note">Shows you know. Can you start on any episode, like a sitcom, or do you need to watch in order? The answers sort the Drop-in row in Stremio.</div>
+			<p class="note">Shows you know. Can you start on any episode, like a sitcom, or do you need to watch in order? The answers sort the Drop-in row in Stremio.</p>
 			<div id="formatCard"></div>
 			<div class="footer">
 				<span id="formatCounter"></span>
-				<span class="keys">1 drop in · 2 in order · 3 not sure · S skip · Z undo</span>
+				<span class="keys"><kbd>1</kbd> drop in · <kbd>2</kbd> in order · <kbd>3</kbd> not sure · <kbd>S</kbd> skip · <kbd>Z</kbd> undo</span>
 			</div>
 		</section>
 
-		<div id="status"></div>
+		<div id="status" class="status"></div>
 	</div>
 </main>
 
@@ -374,7 +250,7 @@ async function showCard() {
 	const container = document.getElementById('card')
 
 	if (!state.queue.length) {
-		container.replaceChildren(el('div', { className: 'empty', textContent: 'Loading…' }))
+		container.replaceChildren(el('div', { className: 'empty loading', textContent: 'Loading…' }))
 		await fetchCards()
 	}
 	if (state.queue.length < PREFETCH_BELOW) fetchCards()
@@ -394,23 +270,25 @@ async function showCard() {
 		}))
 	}
 
-	container.replaceChildren(el('div', { className: 'card' }, [
-		el('img', { className: 'poster', src: card.poster || '', alt: '' }),
-		el('div', { className: 'title', textContent: card.name }),
-		el('div', { className: 'sub' }, [
-			[card.year, card.type === 'series' ? 'Show' : 'Movie'].filter(Boolean).join(' · '),
-			...(card.watched ? [' · ', el('span', { className: 'watched', textContent: watchedLabel(card) })] : []),
-			...(card.seenBy ? [' · ', el('span', { className: 'watched', textContent: `Rated by ${card.seenBy}` })] : [])
-		]),
-		cardChips(card),
-		el('p', { className: 'overview', textContent: card.overview }),
-		scale,
-		el('div', { className: 'actions' }, [
-			el('button', { textContent: "Haven't seen", onclick: () => decide('unseen') }),
-			el('button', { textContent: 'Not interested', className: 'low', onclick: () => decide('notInterested') }),
-			...(card.watched ? [el('button', { textContent: 'Barely watched', title: 'Played briefly, no rating', onclick: () => decide('dismissed') })] : []),
-			el('button', { textContent: 'Skip', onclick: () => decide('skip') }),
-			el('button', { textContent: 'Undo', disabled: !state.undoStack.length, onclick: undo })
+	container.replaceChildren(el('article', { className: 'title-card title-card--hero' }, [
+		el('img', { className: 'title-card-poster', src: card.poster || '', alt: '' }),
+		el('div', { className: 'title-card-body' }, [
+			el('h2', { className: 'title-card-title', textContent: card.name }),
+			el('div', { className: 'title-card-meta' }, [
+				[card.year, card.type === 'series' ? 'Show' : 'Movie'].filter(Boolean).join(' · '),
+				...(card.watched ? [' · ', el('span', { className: 'watched', textContent: watchedLabel(card) })] : []),
+				...(card.seenBy ? [' · ', el('span', { className: 'watched', textContent: `Rated by ${card.seenBy}` })] : [])
+			]),
+			cardChips(card),
+			el('p', { className: 'title-card-overview', textContent: card.overview }),
+			scale,
+			el('div', { className: 'actions' }, [
+				el('button', { textContent: "Haven't seen", onclick: () => decide('unseen') }),
+				el('button', { textContent: 'Not interested', className: 'low', onclick: () => decide('notInterested') }),
+				...(card.watched ? [el('button', { textContent: 'Barely watched', title: 'Played briefly, no rating', onclick: () => decide('dismissed') })] : []),
+				el('button', { textContent: 'Skip', onclick: () => decide('skip') }),
+				el('button', { textContent: 'Undo', disabled: !state.undoStack.length, onclick: undo })
+			])
 		])
 	]))
 }
@@ -472,7 +350,7 @@ document.addEventListener('keydown', (event) => {
 
 async function loadHistory() {
 	const list = document.getElementById('list')
-	list.replaceChildren(el('div', { className: 'empty', textContent: 'Loading…' }))
+	list.replaceChildren(el('div', { className: 'empty loading', textContent: 'Loading…' }))
 	let items
 	try {
 		items = await api(`/api/watched?${new URLSearchParams({ profile: state.profile })}`)
@@ -531,7 +409,7 @@ function historyRow(item) {
 	const row = el('div', { className: 'row' }, [
 		el('img', { src: item.poster || '', alt: '' }),
 		el('div', { className: 'meta' }, [
-			el('div', { className: 'name' }, [item.name, el('span', { className: 'type-tag', textContent: item.type })]),
+			el('div', { className: 'name' }, [item.name, el('span', { className: 'badge', textContent: item.type === 'series' ? 'Show' : 'Movie' })]),
 			el('div', {
 				className: 'sub',
 				textContent: `last watched ${item.lastWatched ? new Date(item.lastWatched).toLocaleDateString() : 'unknown'}`
