@@ -30,8 +30,8 @@ function verdict(result) {
 
 function resultCard(result) {
 	const poster = result.poster
-		? el('img', { src: result.poster, alt: '', loading: 'lazy' })
-		: el('div', { className: 'noposter' })
+		? el('img', { className: 'title-card-poster', src: result.poster, alt: '', loading: 'lazy' })
+		: el('div', { className: 'title-card-poster' })
 	const meta = [result.year, result.type === 'series' ? 'Series' : 'Movie'].filter(Boolean).join(' · ')
 	const links = result.links
 		? el('div', { className: 'links' }, [
@@ -39,13 +39,13 @@ function resultCard(result) {
 			el('a', { href: result.links.rottenTomatoes, target: '_blank', rel: 'noopener', textContent: 'Rotten Tomatoes ↗' })
 		])
 		: ''
-	return el('div', { className: 'result' }, [
+	return el('article', { className: 'title-card title-card--row result' }, [
 		poster,
-		el('div', { className: 'body' }, [
-			el('div', { className: 'name', textContent: result.name }),
-			el('div', { className: 'meta', textContent: meta }),
+		el('div', { className: 'title-card-body' }, [
+			el('h2', { className: 'title-card-title', textContent: result.name }),
+			el('div', { className: 'title-card-meta', textContent: meta }),
 			verdict(result),
-			el('div', { className: 'overview', textContent: result.overview }),
+			el('p', { className: 'title-card-overview', textContent: result.overview }),
 			links
 		])
 	])
@@ -53,8 +53,8 @@ function resultCard(result) {
 
 async function search(query) {
 	const list = document.getElementById('results')
-	list.replaceChildren()
-	setStatus('Checking…')
+	list.replaceChildren(el('div', { className: 'empty loading', textContent: 'Checking…' }))
+	setStatus('')
 	history.replaceState(null, '', `?q=${encodeURIComponent(query)}`)
 	try {
 		const res = await fetch(`/api/check?q=${encodeURIComponent(query)}`)
@@ -63,6 +63,7 @@ async function search(query) {
 		setStatus(data.results.length ? '' : 'No movie or show with that name on TMDB.')
 		list.replaceChildren(...data.results.map(resultCard))
 	} catch (err) {
+		list.replaceChildren()
 		setStatus(`Search failed: ${err.message}`, true)
 	}
 }
