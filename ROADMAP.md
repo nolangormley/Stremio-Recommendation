@@ -189,6 +189,7 @@ Tiff usually does not want movies that depict rape. The user wants to see this a
   Done 2026-11-03 with TMDB keywords (no DDD key yet): `/check` searches TMDB by name (movies and series, any year), fetches each result's keywords, and flags it with the engine's rules, now in one file (`content_warning_rules.json`) that Python and Node both read. Linked from /rate and /live. No ranking change, so no eval.
   Smoke test: The Accused (1988) and 13 Reasons Why are flagged; A Clockwork Orange is not (26 keywords, none match), and Toddlers & Tiaras has no keywords ("unknown"). The page says that no flag is not a promise. DDD votes go into the same result card once the key exists.
 - [ ] DDD client once the key exists. Until then, ask for the key on Picks Lab and keep the keyword pass live.
+  In progress 2026-11-06 on branch `ddd` (interactive session agent). Scheduled worker: do not start this item; also leave `public/` styling and a "similar to this" view alone, branches `frontend-refresh` and `similar` own them.
   Key added 2026-11-06: `DDD_API_KEY` in `~/apps/stremio_fork/.env` only (for local runs, use `--env-file ~/apps/stremio_fork/.env` or ask before copying it). The addon was not restarted after the key was added; the deploy that ships the client restarts it.
 - Later, only if asked: more DDD topics (the API has many).
 
