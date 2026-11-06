@@ -191,11 +191,11 @@ class Verdict:
 
 
 def severity_level(severity: dict[str, int]) -> str:
-    """The most severe level with at least `severity_share` of the severity votes."""
+    """The most severe level with at least `severity_min_votes` votes and `severity_share` of the severity votes."""
     total = sum(severity.values())
     for name, level in DDD["severity"]:
         count = severity.get(name, 0)
-        if count and count >= DDD["severity_share"] * total:
+        if count >= DDD["severity_min_votes"] and count >= DDD["severity_share"] * total:
             return level
     # Assault confirmed, severity unknown.
     return "sexual_assault"

@@ -23,6 +23,7 @@
     "min_yes": 2,
     "min_no": 2,
     "severity_share": 0.33,
+    "severity_min_votes": 5,
     "severity": [["Explicit", "rape"], ["Groping", "sexual_assault"], ["Implied", "implied"]],
     "refresh_days": 90
   }

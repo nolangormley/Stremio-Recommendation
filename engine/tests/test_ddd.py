@@ -120,12 +120,13 @@ def test_make_fetch_retries_429_and_stops_when_the_month_is_used_up(monkeypatch)
 
 @pytest.mark.parametrize(("yes", "no", "severity", "level"), [
     (11, 0, {"Implied": 0, "Groping": 0, "Explicit": 6}, "rape"),
-    (5, 1, {"Implied": 4, "Groping": 0, "Explicit": 2}, "rape"),  # 2 of 6 severity votes is a third.
+    (9, 1, {"Implied": 10, "Groping": 0, "Explicit": 5}, "rape"),  # 5 of 15 severity votes is a third.
     (5, 1, {"Implied": 5, "Groping": 0, "Explicit": 1}, "implied"),
-    (3, 0, {"Implied": 1, "Groping": 2, "Explicit": 0}, "sexual_assault"),
+    (3, 0, {"Implied": 1, "Groping": 5, "Explicit": 0}, "sexual_assault"),
+    (7, 2, {"Implied": 1, "Groping": 0, "Explicit": 2}, "sexual_assault"),  # Too few severity votes to pick a level.
     (2, 2, None, "sexual_assault"),  # A tie warns; no severity votes.
 ])
-def test_verdict_flags_with_the_most_severe_level_that_has_a_third_of_the_votes(yes, no, severity, level):
+def test_verdict_flags_with_the_most_severe_level_that_has_enough_votes(yes, no, severity, level):
     assert ddd.verdict(record(yes, no, severity)).level == level
 
 
