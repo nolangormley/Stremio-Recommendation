@@ -44,7 +44,7 @@ async function loadFormats() {
 	formatDeck.queue = []
 	formatDeck.handled = new Set()
 	formatDeck.undoStack = []
-	document.getElementById('formatCard').replaceChildren(el('div', { className: 'empty', textContent: 'Loading…' }))
+	document.getElementById('formatCard').replaceChildren(el('div', { className: 'empty loading', textContent: 'Loading…' }))
 	await fetchFormats()
 	renderFormats()
 }
@@ -61,20 +61,22 @@ function renderFormats() {
 	if (formatDeck.queue.length < FORMAT_REFILL_BELOW) fetchFormats()
 
 	const [media, player] = mediaControls(card)
-	container.replaceChildren(el('div', { className: 'card' }, [
-		progress ? el('div', { className: 'progress' }, [el('div', { style: `width: ${Math.min(100, (100 * progress.done) / progress.target)}%` })]) : '',
-		el('img', { className: 'poster', src: card.poster, alt: '' }),
-		el('div', { className: 'title', textContent: card.name }),
-		el('div', { className: 'sub', textContent: [card.year, 'Show'].filter(Boolean).join(' · ') }),
-		el('p', { className: 'overview', textContent: card.overview }),
-		media,
-		player,
-		el('div', { className: 'verdict-label', textContent: 'Can you start on any episode?' }),
-		el('div', { className: 'verdicts formats' }, FORMAT_ANSWERS.map((answer) =>
-			el('button', { textContent: answer.label, onclick: () => decideFormat(answer) }))),
-		el('div', { className: 'actions', style: 'margin-top: 12px' }, [
-			el('button', { textContent: 'Skip', onclick: skipFormat }),
-			el('button', { textContent: 'Undo', disabled: !formatDeck.undoStack.length, onclick: undoFormat })
+	container.replaceChildren(el('article', { className: 'title-card title-card--hero compact' }, [
+		el('img', { className: 'title-card-poster', src: card.poster, alt: '' }),
+		el('div', { className: 'title-card-body' }, [
+			progress ? el('div', { className: 'progress' }, [el('div', { style: `width: ${Math.min(100, (100 * progress.done) / progress.target)}%` })]) : '',
+			el('h2', { className: 'title-card-title', textContent: card.name }),
+			el('div', { className: 'title-card-meta', textContent: [card.year, 'Show'].filter(Boolean).join(' · ') }),
+			el('p', { className: 'title-card-overview', textContent: card.overview }),
+			media,
+			player,
+			el('div', { className: 'verdict-label eyebrow', textContent: 'Can you start on any episode?' }),
+			el('div', { className: 'verdicts formats' }, FORMAT_ANSWERS.map((answer) =>
+				el('button', { textContent: answer.label, onclick: () => decideFormat(answer) }))),
+			el('div', { className: 'actions' }, [
+				el('button', { textContent: 'Skip', onclick: skipFormat }),
+				el('button', { textContent: 'Undo', disabled: !formatDeck.undoStack.length, onclick: undoFormat })
+			])
 		])
 	]))
 }

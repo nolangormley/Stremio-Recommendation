@@ -1,0 +1,32 @@
+/* /live page layout. Shared components are in app.css. */
+
+#filters {
+	display: grid;
+	gap: var(--space-5);
+	padding: var(--space-5);
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-lg);
+	margin-bottom: var(--space-5);
+}
+.question { display: grid; gap: var(--space-3); }
+.question .hint { text-transform: none; letter-spacing: 0; font-weight: 400; margin-left: var(--space-1); }
+#go { min-height: 3.25rem; font-size: var(--text-base); }
+#editFilters { display: none; margin-bottom: var(--space-4); }
+#filters[hidden] + #editFilters { display: flex; }
+#status { margin-bottom: var(--space-3); }
+
+.picks { display: grid; gap: var(--space-4); }
+.why { font-size: var(--text-xs); color: var(--faint); }
+.pick .trailer { flex-basis: 100%; }
+.pick-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: auto; padding-top: var(--space-2); }
+.pick-actions button { min-width: 3.25rem; padding: 0 var(--space-3); font-size: var(--text-lg); }
+.pick-actions .btn { margin-left: auto; }
+
+/* Three picks side by side, each with a cropped poster banner on top. */
+@media (min-width: 1024px) {
+	.picks { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+	.picks .title-card { flex-direction: column; }
+	.picks .title-card-poster { width: 100%; aspect-ratio: 16 / 10; object-position: center 25%; }
+	.pick-actions .btn { margin-left: 0; flex-basis: 100%; }
+}
