@@ -47,6 +47,7 @@ class Params:
     tone: float = TONE_WEIGHT
     rating_scale: str = recommend.RATING_SCALE
     mid_weight: float = recommend.MID_RATING_WEIGHT
+    pair_spread: float = recommend.PAIR_SPREAD
     # Titles with an IMDb rating below this are never shown, so they rank last (0 turns it off).
     floor: float = 0.0
 
@@ -216,7 +217,7 @@ def params_label(params: Params) -> str:
     return (
         f"engine co={params.corating} k={params.keep} ni={params.not_interested} un={params.unseen} "
         f"im={params.implicit} pop={params.popularity} era={params.era} q={params.quality} gq={params.genre_quality} dec={params.decade} "
-        f"hub={params.hub_damping} floor={params.floor} tone={params.tone} rs={params.rating_scale} mid={params.mid_weight}"
+        f"hub={params.hub_damping} floor={params.floor} tone={params.tone} rs={params.rating_scale} mid={params.mid_weight} pair={params.pair_spread}"
     )
 
 
@@ -238,6 +239,7 @@ def sweep(base: Params) -> list[Params]:
         "tone": [0.0, 0.25, 0.5, 1.0],
         "rating_scale": ["z", "rank"],
         "mid_weight": [0.25, 0.5, 0.75, 1.0],
+        "pair_spread": [0.0, 0.2, 0.4, 0.6],
     }
     configs = [base]
     for name, values in options.items():
@@ -267,7 +269,7 @@ def run(
     def engine_score(params: Params) -> Callable[[Fold], np.ndarray]:
         def score(fold: Fold) -> np.ndarray:
             implicit = recommend.implicit_weights(history, params.implicit)
-            weights = recommend.seed_weights(fold.train, params.not_interested, params.unseen, implicit, params.rating_scale, params.mid_weight)
+            weights = recommend.seed_weights(fold.train, params.not_interested, params.unseen, implicit, params.rating_scale, params.mid_weight, params.pair_spread)
             return cache.score(weights, params, fold.train)
         return score
 
@@ -361,7 +363,7 @@ def run_holdout(
     ]
     for params in configs:
         implicit = recommend.implicit_weights(history, params.implicit)
-        weights = recommend.seed_weights(train, params.not_interested, params.unseen, implicit, params.rating_scale, params.mid_weight)
+        weights = recommend.seed_weights(train, params.not_interested, params.unseen, implicit, params.rating_scale, params.mid_weight, params.pair_spread)
         results.append(result(params_label(params), cache.score(weights, params, train)))
     return results, positive.size, negative.size
 

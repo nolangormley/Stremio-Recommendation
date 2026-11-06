@@ -103,3 +103,21 @@ test('rerate adds a second rating next to the first, and null removes the last o
 	assert.deepEqual(ratings.forProfile('rerater').tt1.rating, 7)
 	assert.equal(ratings.forProfile('rerater').tt1.rerates, undefined)
 })
+
+test('compare stores the winner, a tie, and removes an answer on undo', () => {
+	ratings.createProfile('pairs')
+	ratings.judge('pairs', 'tt1', { rating: 7 })
+	assert.ok(ratings.compare('pairs', 'tt1', 'tt2', 'first').error)
+	ratings.judge('pairs', 'tt2', { rating: 7 })
+	assert.ok(ratings.compare('pairs', 'tt1', 'tt2', 'best').error)
+	assert.ok(ratings.compare('pairs', 'tt1', 'tt1', 'first').error)
+
+	ratings.compare('pairs', 'tt1', 'tt2', 'second')
+	assert.deepEqual(ratings.forProfile('pairs').tt2.beats, ['tt1'])
+	ratings.compare('pairs', 'tt1', 'tt2', 'tie')
+	assert.equal(ratings.forProfile('pairs').tt2.beats, undefined)
+	assert.deepEqual(ratings.forProfile('pairs').tt1.ties, ['tt2'])
+	ratings.compare('pairs', 'tt1', 'tt2', null)
+	assert.equal(ratings.forProfile('pairs').tt1.ties, undefined)
+	assert.equal(ratings.forProfile('pairs').tt1.rating, 7)
+})

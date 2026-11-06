@@ -206,3 +206,24 @@ test('rerateCard picks the oldest mid rating of a pool title that was never rate
 	assert.equal(deck.rerateCard(pool, ['movie'], judgements, now).id, 'old')
 	assert.equal(deck.rerateCard(pool, ['series'], judgements, now), null)
 })
+
+test('pairCard pairs same-rated titles of one type that were never compared', () => {
+	const item = (id, type = 'movie') => ({ id, type, name: id, year: '2001' })
+	const pool = {
+		movie: { items: ['a', 'b', 'c', 'd', 'e'].map((id) => item(id)) },
+		series: { items: [item('s1', 'series'), item('s2', 'series')] }
+	}
+	const judgements = {
+		a: { rating: 7 }, b: { rating: 7 }, c: { rating: 7 }, d: { rating: 6 }, e: { rating: 6, holdout: true },
+		s1: { rating: 7 }, s2: { rating: 8 }
+	}
+	const first = deck.pairCard(pool, ['movie', 'series'], judgements)
+	assert.equal(first.id, 'pair:a:b')
+	assert.deepEqual(first.pair.map((card) => card.id), ['a', 'b'])
+
+	judgements.a.beats = ['b']
+	assert.equal(deck.pairCard(pool, ['movie'], judgements).id, 'pair:c:a')
+	judgements.c.ties = ['a', 'b']
+	assert.equal(deck.pairCard(pool, ['movie'], judgements), null)
+	assert.equal(deck.pairCard(pool, ['series'], judgements), null)
+})

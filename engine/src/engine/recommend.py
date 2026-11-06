@@ -25,7 +25,7 @@ import duckdb
 import numpy as np
 from scipy.stats import norm
 
-from engine import content_warnings
+from engine import content_warnings, pairwise
 from engine.formats import DROP_IN
 from engine.graph import CORATING_WEIGHT, TONE_WEIGHT, Graph, blended_similarity
 from engine.links import link_phrase
@@ -44,6 +44,8 @@ RATING_SCALE = "z"
 # Mid ratings are the least repeatable (Amatriain 2009).
 MID_RATING_WEIGHT = 1.0
 MID_BAND = 1.0
+# Largest rating offset from "which did you like more?" answers (see pairwise.py).
+PAIR_SPREAD = 0.4
 POPULARITY_PRIOR = 3.0
 # ERA_PRIOR is added times each title's era (0 for releases up to ERA_START,
 # rising to 1 by ERA_START + ERA_SPAN, 0.5 when the year is unknown). Swept and
@@ -238,10 +240,13 @@ def seed_weights(
     implicit: dict[str, float] | None = None,
     rating_scale: str = RATING_SCALE,
     mid_weight: float = MID_RATING_WEIGHT,
+    pair_spread: float = PAIR_SPREAD,
 ) -> dict[str, float]:
     """Seed weight per title. `implicit` weights apply to titles without a judgement."""
     rated = [title_id for title_id, judgement in judgements.items() if judgement.get("rating") is not None]
-    rating_weight = dict(zip(rated, rating_weights(np.array([rating_of(judgements[title_id]) for title_id in rated], dtype=float), rating_scale, mid_weight)))
+    nudge = pairwise.offsets(judgements, pair_spread)
+    values = np.array([rating_of(judgements[title_id]) + nudge.get(title_id, 0.0) for title_id in rated], dtype=float)
+    rating_weight = dict(zip(rated, rating_weights(values, rating_scale, mid_weight)))
 
     weights = {title_id: weight for title_id, weight in (implicit or {}).items() if title_id not in judgements}
     for title_id, judgement in judgements.items():

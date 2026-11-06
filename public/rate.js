@@ -183,12 +183,15 @@ async function showCard() {
 		return
 	}
 
+	if (card.pair) {
+		renderPair(container, card, (outcome) => decide(outcome))
+		return
+	}
 	renderStage(container, {
 		card,
 		eyebrow: deckEyebrow(card),
 		media: true,
 		controls: ratingStrip((rating) => decide('rate', rating), card),
-		// A re-rate card is already rated, so only a new rating or a skip makes sense.
 		secondary: card.rerate ? [quietButton('Skip', () => decide('skip'))] : [
 			quietButton("Haven't seen", () => decide('unseen')),
 			quietButton('Not interested', () => decide('notInterested')),
@@ -217,14 +220,31 @@ const DECK_TOASTS = {
 	unseen: (card) => `${card.name}: haven't seen`,
 	notInterested: (card) => `${card.name}: not interested`,
 	dismissed: (card) => `${card.name}: barely watched`,
-	skip: (card) => `Skipped ${card.name}`
+	skip: (card) => `Skipped ${card.name || 'the pair'}`,
+	first: (card) => `${card.pair[0].name} over ${card.pair[1].name}`,
+	second: (card) => `${card.pair[1].name} over ${card.pair[0].name}`,
+	tie: (card) => `${card.pair[0].name} and ${card.pair[1].name}: about the same`
+}
+
+// A re-rate card is already rated, so only a new rating or a skip makes sense.
+function cardActions(card) {
+	if (card.pair) return ['first', 'second', 'tie', 'skip']
+	if (card.rerate) return ['rate', 'skip']
+	return ['rate', 'unseen', 'notInterested', 'dismissed', 'skip']
 }
 
 function decide(action, rating) {
 	const card = state.queue[0]
-	if (!card || (card.rerate && !['rate', 'skip'].includes(action))) return
+	if (!card || !cardActions(card).includes(action)) return
 	state.queue.shift()
 	state.undoStack.push({ card, action })
+
+	if (card.pair && action !== 'skip') {
+		comparePair(card, action)
+		actionToast(DECK_TOASTS[action](card), undo)
+		showCard()
+		return
+	}
 
 	if (action === 'rate') {
 		state.ratedThisSession += 1
@@ -242,11 +262,18 @@ function decide(action, rating) {
 	showCard()
 }
 
+function comparePair(card, outcome) {
+	const [first, second] = card.pair
+	api('/api/comparisons', { profile: state.profile, first: first.id, second: second.id, outcome })
+		.catch((err) => setStatus(`Could not save: ${err.message}`, true))
+}
+
 function undo() {
 	const last = state.undoStack.pop()
 	if (!last) return
 	setStatus('')
 	if (last.action === 'skip') state.skipped.delete(last.card.id)
+	else if (last.card.pair) comparePair(last.card, null)
 	else saveJudgement(last.card.id, { rating: null, ...(last.card.rerate ? { rerate: true } : {}) })
 	if (last.action === 'rate') state.ratedThisSession -= 1
 	state.queue.unshift(last.card)
@@ -256,6 +283,14 @@ function undo() {
 document.addEventListener('keydown', (event) => {
 	if (state.tab !== 'deck' || !state.profile || event.metaKey || event.ctrlKey || event.altKey) return
 	const key = event.key.toLowerCase()
+	if (state.queue[0]?.pair) {
+		const action = { 1: 'first', 2: 'second', e: 'tie', s: 'skip' }[key]
+		if (action) decide(action)
+		else if (key === 'z' || key === 'backspace') undo()
+		else return
+		event.preventDefault()
+		return
+	}
 	if (/^[0-9]$/.test(key)) decide('rate', key === '0' ? 10 : Number(key))
 	else if (key === 'n') decide('unseen')
 	else if (key === 'x') decide('notInterested')
