@@ -276,6 +276,11 @@ input:focus { border-color: var(--accent); }
 .badge-accent { color: var(--text); background: var(--accent-soft); border-color: rgb(124 92 255 / 0.55); }
 .badge-warning { color: var(--warning-text); background: var(--warning-bg); border-color: var(--warning-border); font-weight: 600; }
 .badge-caution { color: var(--caution-text); background: var(--caution-bg); border-color: var(--caution-border); font-weight: 600; }
+/* Content warning emblems (emblems.js): a badge with the level's shape in front. */
+.emblem { display: inline-flex; align-items: center; gap: var(--space-1); text-decoration: none; }
+.emblem svg { flex: none; width: 1.1em; height: 1.1em; }
+a.emblem:hover { filter: brightness(1.15); }
+.title-tile-name .emblem { margin-right: var(--space-1); vertical-align: -0.15em; }
 
 /* Title card: poster plus details. Default is vertical; see the modifiers below. */
 

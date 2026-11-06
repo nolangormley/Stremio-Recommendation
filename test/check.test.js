@@ -40,13 +40,22 @@ const DETAILS = {
 	'movie:3': { imdb_id: null, keywords: { keywords: [] } }
 }
 
-beforeEach(() => fs.rmSync(path.join(cacheDir, 'check-details.json'), { force: true }))
+beforeEach(() => {
+	fs.rmSync(path.join(cacheDir, 'check-details.json'), { force: true })
+	fs.rmSync(path.join(cacheDir, 'ddd'), { recursive: true, force: true })
+})
+
+function writeDdd(record) {
+	fs.mkdirSync(path.join(cacheDir, 'ddd'), { recursive: true })
+	fs.writeFileSync(path.join(cacheDir, 'ddd', `${record.imdb_id}.json`), JSON.stringify(record))
+}
 
 test('matchingKeywords uses the engine rules: whole words and the keyword list', () => {
 	const input = ['rape and revenge', 'grape', 'drape', 'skyscraper', 'sexual abuse', 'sexual humor', 'statutory rape', 'rape']
 	assert.deepEqual(matchingKeywords(input), ['rape', 'rape and revenge', 'sexual abuse', 'statutory rape'])
 	assert.deepEqual(matchingKeywords(['sexuality', 'incest', 'revenge']), [])
-	assert.deepEqual(keywordWarnings(['sexual abuse', 'rape']), [{ topic: 'sexual assault', source: 'TMDB keyword: rape, sexual abuse' }])
+	assert.deepEqual(keywordWarnings(['sexual abuse', 'rape']), [{ topic: 'sexual assault', level: 'rape', source: 'TMDB keyword: rape, sexual abuse' }])
+	assert.deepEqual(keywordWarnings(['attempted rape']).map((warning) => warning.level), ['sexual_assault'])
 	assert.deepEqual(keywordWarnings(['heist']), [])
 })
 
@@ -70,11 +79,12 @@ test('checkTitles flags movies and series from their TMDB keywords, and skips pe
 		overview: 'A trial.',
 		poster: 'https://image.tmdb.org/t/p/w185/a.jpg',
 		keywordsChecked: 3,
-		warnings: [{ topic: 'sexual assault', source: 'TMDB keyword: rape, rape and revenge' }],
+		warnings: [{ topic: 'sexual assault', level: 'rape', source: 'TMDB keyword: rape, rape and revenge' }],
 		links: {
 			imdb: 'https://www.imdb.com/title/tt0094608/',
 			rottenTomatoes: 'https://www.rottentomatoes.com/search?search=The%20Accused'
-		}
+		},
+		ddd: null
 	})
 	assert.equal(show.type, 'series')
 	assert.equal(show.id, 'tt200')
@@ -91,11 +101,11 @@ test('checkTitles flags movies and series from their TMDB keywords, and skips pe
 test('checkTitles caches details and fetches them again after 30 days', async () => {
 	const tmdbClient = fakeTmdb({ results: SEARCH, details: DETAILS })
 	const now = Date.now()
-	await checkTitles('accused', tmdbClient, now)
-	await checkTitles('accused', tmdbClient, now + DAY_MS)
+	await checkTitles('accused', tmdbClient, { now })
+	await checkTitles('accused', tmdbClient, { now: now + DAY_MS })
 	assert.equal(tmdbClient.calls.filter((call) => call.startsWith('details:')).length, 3)
 
-	await checkTitles('accused', tmdbClient, now + 31 * DAY_MS)
+	await checkTitles('accused', tmdbClient, { now: now + 31 * DAY_MS })
 	assert.equal(tmdbClient.calls.filter((call) => call.startsWith('details:')).length, 6)
 })
 
@@ -108,4 +118,30 @@ test('a TMDB failure for one title marks it not checked and keeps the others', a
 	const retry = fakeTmdb({ results: SEARCH, details: DETAILS })
 	await checkTitles('accused', retry)
 	assert.deepEqual(retry.calls, ['search:accused', 'details:tv/2'])
+})
+
+test('checkTitles lets decisive DDD votes replace the keywords, and looks up titles on request', async () => {
+	const fetched = []
+	const fetchDdd = async (titles) => {
+		fetched.push(...titles)
+		writeDdd({ imdb_id: 'tt0094608', ddd_id: 15814, fetched_at: new Date().toISOString(),
+			topics: { 182: { yes: 11, no: 1, severity: { Implied: 1, Groping: 0, Explicit: 6 } } } })
+		writeDdd({ imdb_id: 'tt200', ddd_id: null, fetched_at: new Date().toISOString() })
+	}
+	const tmdbClient = fakeTmdb({ results: SEARCH, details: DETAILS })
+	const first = await checkTitles('accused', tmdbClient, { fetchDdd })
+	assert.deepEqual(fetched, [])
+	assert.equal(first[0].ddd, null)
+
+	const [accused, show] = await checkTitles('accused', tmdbClient, { lookUpDdd: true, fetchDdd })
+	assert.deepEqual(fetched.map((title) => title.id), ['tt0094608', 'tt200'])
+	assert.deepEqual(fetched[0], { id: 'tt0094608', name: 'The Accused', year: 1988, kind: 'movie' })
+	assert.deepEqual(accused.warnings, [{
+		topic: 'sexual assault',
+		level: 'rape',
+		source: '11 of 12 DDD voters; severity votes: implied 1, explicit 6',
+		url: 'https://www.doesthedogdie.com/media/15814'
+	}])
+	assert.deepEqual(accused.ddd, { found: true, url: 'https://www.doesthedogdie.com/media/15814', yes: 11, no: 1 })
+	assert.deepEqual(show.ddd, { found: false })
 })

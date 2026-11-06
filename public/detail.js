@@ -77,15 +77,24 @@ function detailMeta(card) {
 	return [card.year, kind, runtime, card.rating ? `IMDb ${card.rating}` : null, (card.genres || []).join(', ')].filter(Boolean).join(' · ')
 }
 
+// A flagged tile shows the warning emblem (emblems.js) in front of the name; the tile is a button, so the emblem is not a link.
+function tileEmblem(warning) {
+	const node = el('span', { className: 'emblem', title: emblemTitle(warning) })
+	node.setAttribute('role', 'img')
+	node.setAttribute('aria-label', emblemTitle(warning))
+	node.innerHTML = emblemSvg(warningLevel(warning))
+	return node
+}
+
 function similarTile(card) {
-	const warnings = (card.warnings || []).map((warning) => `Warning: ${warning.topic}`)
+	const warnings = card.warnings || []
 	return el('button', {
 		className: 'title-tile',
-		title: [card.link, ...warnings].filter(Boolean).join(' · '),
+		title: [card.link, ...warnings.map(emblemTitle)].filter(Boolean).join(' · '),
 		onclick: () => openDetail(card, detail.members)
 	}, [
 		el('img', { src: card.poster, alt: '', loading: 'lazy' }),
-		el('span', { className: 'title-tile-name', textContent: `${warnings.length ? '⚠ ' : ''}${card.name}` }),
+		el('span', { className: 'title-tile-name' }, [...warnings.map(tileEmblem), card.name]),
 		el('span', { className: 'title-tile-meta', textContent: [card.year, card.link].filter(Boolean).join(' · ') })
 	])
 }

@@ -6,6 +6,7 @@ const { useTempCache } = require('./tempCache')
 
 const cacheDir = useTempCache()
 const engine = require('../lib/engine')
+const { trackOrigin } = require('../lib/poster')
 
 const watchedItem = (id, state) => ({ _id: id, type: 'movie', state: { lastWatched: '2015-01-01T00:00:00Z', ...state } })
 
@@ -151,6 +152,24 @@ test('metasFor leads the description with content warnings', () => {
 		engine.metasFor('graph-movie-profile-sam', picks)[0].description,
 		'Warning: sexual assault (TMDB keyword: rape and revenge). Because you liked Seed. Vibe: grim.'
 	)
+})
+
+test('metasFor names the warning level, applies cached DDD votes, and serves an emblem poster during a request', () => {
+	const warning = { topic: 'sexual assault', level: 'sexual_assault', source: 'TMDB keyword: sexual abuse' }
+	const pick = (id) => ({ id, name: id, year: 2010, score: 1, because: [], vibes: [], warnings: [warning] })
+	const picks = { profiles: { sam: { movie: [pick('tt11'), pick('tt12')], series: [] } } }
+	fs.mkdirSync(path.join(cacheDir, 'ddd'), { recursive: true })
+	fs.writeFileSync(path.join(cacheDir, 'ddd', 'tt12.json'), JSON.stringify({
+		imdb_id: 'tt12', ddd_id: 5, fetched_at: new Date().toISOString(), topics: { 182: { yes: 9, no: 0, severity: { Explicit: 4 } } }
+	}))
+	let metas
+	trackOrigin({ protocol: 'http', get: () => '192.168.1.162:7070' }, {}, () => {
+		metas = Object.fromEntries(engine.metasFor('graph-movie-profile-sam', picks).map((meta) => [meta.id, meta]))
+	})
+	assert.equal(metas.tt11.description, 'Warning: sexual assault (TMDB keyword: sexual abuse).')
+	assert.equal(metas.tt11.poster, 'http://192.168.1.162:7070/poster/sexual_assault/tt11.jpg')
+	assert.equal(metas.tt12.description, 'Warning: rape or explicit sexual assault (9 of 9 DDD voters; severity votes: explicit 4).')
+	assert.equal(metas.tt12.poster, 'http://192.168.1.162:7070/poster/rape/tt12.jpg')
 })
 
 test('withWarnings adds the engine warnings to cards by IMDb id', () => {

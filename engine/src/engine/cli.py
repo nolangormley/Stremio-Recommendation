@@ -3,11 +3,12 @@ import functools
 import json
 import os
 from dataclasses import asdict, replace
+from datetime import UTC, datetime
 from pathlib import Path
 
 import duckdb
 
-from engine import content_warnings, evaluate, fit, formats, graph, imdb, live, movielens, picks_json, recommend, tmdb, vibes
+from engine import content_warnings, ddd, evaluate, fit, formats, graph, imdb, live, movielens, picks_json, recommend, tmdb, vibes
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 RAW_DIR = DATA_DIR / "raw"
@@ -17,6 +18,8 @@ RATINGS_PATH = DATA_DIR.parents[1] / ".cache" / "ratings.json"
 WATCHED_PATH = DATA_DIR.parents[1] / ".cache" / "engine-exclude.json"
 HISTORY_PATH = DATA_DIR.parents[1] / ".cache" / "engine-history.json"
 FORMAT_LABELS_PATH = DATA_DIR.parents[1] / ".cache" / "format-labels.json"
+DDD_CACHE_PATH = DATA_DIR.parents[1] / ".cache" / "ddd"
+PICKS_PATH = DATA_DIR.parents[1] / ".cache" / "engine-picks.json"
 
 
 def load_history(path: Path | None) -> list[dict]:
@@ -166,6 +169,48 @@ def run_fit(ratings_path: Path, profile: str, watched_path: Path | None, repeats
             print(f"test set ({positive.size} yes, {negative.size} no) with {label} weights: auc {evaluate.auc(scores[positive], scores[negative]):.3f}")
 
 
+def ddd_session(pause: float, reserve: int) -> ddd.Session:
+    api_key = os.environ.get("DDD_API_KEY")
+    if not api_key:
+        raise SystemExit("set DDD_API_KEY, for example: uv run --env-file ../.env engine ddd")
+    return ddd.Session(ddd.make_fetch(api_key), pause=pause, reserve=reserve)
+
+
+def build_warnings(cache_dir: Path) -> None:
+    with duckdb.connect(DB_PATH) as con:
+        counts = content_warnings.build(con, ddd.read_records(cache_dir))
+    print(f"content_warnings: {counts[content_warnings.TMDB_KEYWORD]:,} titles flagged by TMDB keywords, "
+          f"{counts[content_warnings.DDD_SOURCE]:,} by DDD votes")
+
+
+def run_ddd_backfill(cache_dir: Path, limit: int, picks_path: Path | None, pause: float, reserve: int) -> None:
+    """Fetch DDD votes for the pool (shown titles first), then rebuild content_warnings."""
+    session = ddd_session(pause, reserve)
+    first = ddd.shown_ids(json.loads(picks_path.read_text())) if picks_path and picks_path.exists() else []
+    now = datetime.now(UTC)
+    with duckdb.connect(DB_PATH, read_only=True) as con:
+        queue = ddd.backfill_order(con, ddd.read_records(cache_dir), first, now)
+    print(f"{len(queue):,} titles to fetch; this run fetches at most {limit:,}", flush=True)
+    counts = ddd.fetch_titles(session, cache_dir, queue, limit, log=functools.partial(print, flush=True))
+    print(f"ddd: {counts}, {session.requests} requests, {session.remaining} left this month")
+    if counts["fetched"]:
+        try:
+            build_warnings(cache_dir)
+        except duckdb.IOException as error:
+            # The addon's catalog run holds the database for a few seconds; the next run rebuilds the rows.
+            print(f"content_warnings not rebuilt: {error}")
+
+
+def run_ddd_fetch(cache_dir: Path, titles_json: str, pause: float, reserve: int) -> None:
+    """Fetch the given titles that have no fresh record (the addon's lazy lookup)."""
+    now = datetime.now(UTC)
+    titles = [ddd.Title(item["id"], item.get("name"), item.get("year"), item.get("kind")) for item in json.loads(titles_json)]
+    missing = [title for title in titles if not ddd.is_fresh(ddd.read_record(cache_dir, title.imdb_id), now)]
+    if missing:
+        counts = ddd.fetch_titles(ddd_session(pause, reserve), cache_dir, missing, len(missing))
+        print(f"ddd: {counts}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="engine")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -198,7 +243,21 @@ def main() -> None:
     commands.add_parser("vibes", help="tag every title with one or two mood words from its TMDB text")
     classify = commands.add_parser("formats", help="classify each series as drop-in, in order, or anthology")
     classify.add_argument("--labels", type=Path, default=FORMAT_LABELS_PATH, help="compare the rule with these Drop-in tab answers")
-    commands.add_parser("warnings", help="flag content warnings (sexual assault) from TMDB keywords")
+    flag = commands.add_parser("warnings", help="flag content warnings (sexual assault) from TMDB keywords and cached DDD votes")
+    flag.add_argument("--ddd-cache", type=Path, default=DDD_CACHE_PATH)
+
+    backfill = commands.add_parser("ddd", help="fetch Does The Dog Die votes for the pool, slowly (needs DDD_API_KEY)")
+    backfill.add_argument("--cache-dir", type=Path, default=DDD_CACHE_PATH)
+    backfill.add_argument("--limit", type=int, default=120, help="titles per run")
+    backfill.add_argument("--picks", type=Path, default=PICKS_PATH, help="fetch the titles in these rows first")
+    backfill.add_argument("--pause", type=float, default=5.0, help="seconds between requests (the API allows 30 per minute)")
+    backfill.add_argument("--reserve", type=int, default=1000, help="stop when this many requests are left this month")
+
+    lookup = commands.add_parser("ddd-fetch", help="fetch Does The Dog Die votes for some titles (needs DDD_API_KEY)")
+    lookup.add_argument("--cache-dir", type=Path, default=DDD_CACHE_PATH)
+    lookup.add_argument("--titles", required=True, help='JSON list of {"id", "name", "year", "kind"}')
+    lookup.add_argument("--pause", type=float, default=0.5)
+    lookup.add_argument("--reserve", type=int, default=50)
 
     build_graph = commands.add_parser("graph", help="build the weighted title-feature graph")
     build_graph.add_argument("--no-networks", dest="networks", action="store_false", help="leave out the TV network features")
@@ -305,8 +364,11 @@ def main() -> None:
                 for name, label, rule in report["misses"]:
                     print(f"  {name}: labelled {label}, classified {rule}")
     elif args.command == "warnings":
-        with duckdb.connect(DB_PATH) as con:
-            print(f"content_warnings: {content_warnings.build(con):,} titles flagged")
+        build_warnings(args.ddd_cache)
+    elif args.command == "ddd":
+        run_ddd_backfill(args.cache_dir, args.limit, args.picks, args.pause, args.reserve)
+    elif args.command == "ddd-fetch":
+        run_ddd_fetch(args.cache_dir, args.titles, args.pause, args.reserve)
     elif args.command == "graph":
         with duckdb.connect(DB_PATH) as con:
             print(f"graph_edges: {graph.build(con, networks=args.networks):,} rows")
