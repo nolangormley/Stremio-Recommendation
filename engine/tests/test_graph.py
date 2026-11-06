@@ -356,3 +356,19 @@ def test_tone_weight_scales_similarity_by_tone_agreement(con):
     assert with_tone[third] == pytest.approx(0.5 * without[third])
     assert with_tone[title_graph.title_index("tt04")] == pytest.approx(without[title_graph.title_index("tt04")])
     assert graph.blended_similarity(title_graph, np.array([first]), tone_weight=2.0)[third, 0] == 0.0
+
+
+def test_link_phrase_names_a_creator_of_one_series(con):
+    con.execute("INSERT INTO titles VALUES ('tt07', 'series', ['Drama'])")
+    con.executemany("INSERT INTO credits VALUES (?, 'nm_creator', 'writer', NULL)", [("tt05",), ("tt07",)])
+    con.execute("INSERT INTO people VALUES ('nm_creator', 'NM_CREATOR')")
+    con.execute("CREATE TABLE creators (title_id VARCHAR, person_id VARCHAR)")
+    con.execute("INSERT INTO creators VALUES ('tt05', 'nm_creator')")
+    graph.build(con)
+    title_graph = graph.load(con)
+    fifth, seventh = (title_graph.title_index(title_id) for title_id in ("tt05", "tt07"))
+    assert links.link_phrase(title_graph, fifth, seventh) == "creator NM_CREATOR"
+    assert links.link_phrase(title_graph, seventh, fifth) == "NM_CREATOR, who created this show"
+
+    near = shared_value(title_graph, fifth, seventh) / (0.5 * graph.TMDB_RECS_WEIGHT)
+    assert links.link_phrase(with_recs_link(title_graph, fifth, seventh, near), fifth, seventh) == "creator NM_CREATOR"

@@ -21,6 +21,11 @@ LINK_PHRASES = {
 }
 CORATING_PHRASE = "liked by its fans"
 TMDB_RECS_PHRASE = "often recommended together"
+# A shared person who created only one of the two series. The phrase follows the
+# seed title ("Because you liked <seed> (<phrase>)").
+SEED_CREATOR_PHRASE = "creator {}"
+CANDIDATE_CREATOR_PHRASE = "{}, who created this show"
+NON_PERSON_TYPES = frozenset({"keyword", "network"})
 # The most people that a shared-creator phrase names.
 MAX_CREATORS_NAMED = 2
 # A named link replaces an opaque one (co-ratings, TMDB recs) when it is at least
@@ -75,7 +80,9 @@ def link_phrase(graph: Graph, seed: int, candidate: int) -> str | None:
     in `blended_similarity`), the weighted co-rating similarity, and the
     weighted TMDB recommendation link. The largest part gives the phrase,
     but a preferred named feature at `NAMED_LINK_SHARE` of an opaque link or
-    more wins over it, since it says more to the viewer.
+    more wins over it, since it says more to the viewer. A shared person who
+    created one of the two series is named as its creator, in any role, and
+    is preferred.
     """
     seed_creators, candidate_creators = graph.creators.get(seed, {}), graph.creators.get(candidate, {})
     shared = sorted(seed_creators[person_id] for person_id in seed_creators.keys() & candidate_creators.keys())
@@ -92,10 +99,16 @@ def link_phrase(graph: Graph, seed: int, candidate: int) -> str | None:
         label = graph.feature_labels.get(feature_id, feature_id).removeprefix("#")
         if not _nameable(feature_type, label):
             continue
-        phrase = LINK_PHRASES[feature_type].format(label)
+        phrase, preferred = LINK_PHRASES[feature_type].format(label), feature_type in preferred_types
+        if feature_type not in NON_PERSON_TYPES:
+            person_id = feature_id.split(":", 1)[1]
+            if person_id in seed_creators:
+                phrase, preferred = SEED_CREATOR_PHRASE.format(label), True
+            elif person_id in candidate_creators:
+                phrase, preferred = CANDIDATE_CREATOR_PHRASE.format(label), True
         if value * shrink > named_value:
             named_value, named_phrase = value * shrink, phrase
-        if feature_type in preferred_types and value * shrink > preferred_value:
+        if preferred and value * shrink > preferred_value:
             preferred_value, preferred_phrase = value * shrink, phrase
     opaque_value, opaque_phrase = 0.0, None
     if graph.has_corating[seed] and graph.has_corating[candidate]:
