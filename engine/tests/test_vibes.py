@@ -107,3 +107,26 @@ def test_tmdb_mood_keywords_override_the_lexicon(monkeypatch):
     assert rows["happy"] == ["feel-good"]  # No mood keyword: the lexicon decides.
     assert rows["plain"] == []  # "heist" is not a mood keyword.
     assert rows["untexted"] == ["melancholy"]  # Keywords tag a title even without text.
+
+
+def test_tone_vectors_are_unit_z_scores_and_zero_without_evidence():
+    with duckdb.connect() as con:
+        columns = ", ".join(f"{emotion} DOUBLE" for emotion in vibes.EMOTIONS)
+        con.execute(f"CREATE TABLE title_vibes (title_id VARCHAR, tokens INTEGER, {columns}, tags VARCHAR[])")
+        rows = [
+            ("tt1", 50, 0.0, 0.0, 0.0, 0.3, 0.0, 0.0, 0.0, 0.0),
+            ("tt2", 50, 0.0, 0.0, 0.0, 0.0, 0.3, 0.0, 0.0, 0.0),
+            ("tt3", 50, 0.0, 0.0, 0.0, 0.2, 0.1, 0.0, 0.0, 0.0),
+            ("tt4", 5, 0.0, 0.0, 0.0, 0.9, 0.0, 0.0, 0.0, 0.0),
+        ]
+        con.executemany(f"INSERT INTO title_vibes VALUES (?, ?, {', '.join('?' * len(vibes.EMOTIONS))}, [])", rows)
+        tone = vibes.tone_vectors(con, np.array(["tt1", "tt2", "tt3", "tt4", "tt5"]))
+    assert tone.shape == (5, len(vibes.TONE_EMOTIONS))
+    assert np.linalg.norm(tone[:3], axis=1) == pytest.approx([1.0, 1.0, 1.0])
+    assert tone[0] @ tone[1] < 0  # Fear only vs. joy only.
+    assert not tone[3].any() and not tone[4].any()  # Too few tokens; no row.
+
+
+def test_tone_vectors_are_zero_without_the_table():
+    with duckdb.connect() as con:
+        assert not vibes.tone_vectors(con, np.array(["tt1"])).any()

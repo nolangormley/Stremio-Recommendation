@@ -26,7 +26,7 @@ import numpy as np
 
 from engine import content_warnings
 from engine.formats import DROP_IN
-from engine.graph import CORATING_WEIGHT, Graph, blended_similarity
+from engine.graph import CORATING_WEIGHT, TONE_WEIGHT, Graph, blended_similarity
 from engine.links import link_phrase
 
 # NOT_INTERESTED_WEIGHT is in standard deviations of the profile's ratings
@@ -286,7 +286,11 @@ def explore_sample(graph: Graph, catalog: Catalog, profile: str, judgements: dic
 
 
 def seed_neighbors(
-    graph: Graph, seeds: np.ndarray, keep: int = NEIGHBORS_PER_SEED, corating_weight: float = CORATING_WEIGHT
+    graph: Graph,
+    seeds: np.ndarray,
+    keep: int = NEIGHBORS_PER_SEED,
+    corating_weight: float = CORATING_WEIGHT,
+    tone_weight: float = TONE_WEIGHT,
 ) -> tuple[np.ndarray, np.ndarray]:
     """The `keep` nearest titles of each seed, as (seeds, keep) index and similarity arrays, nearest first."""
     keep = min(keep, len(graph.title_ids) - 1)
@@ -294,7 +298,7 @@ def seed_neighbors(
     similarities = np.empty((len(seeds), keep))
     for start in range(0, len(seeds), SEED_BLOCK):
         block = seeds[start:start + SEED_BLOCK]
-        similarity = blended_similarity(graph, block, corating_weight)
+        similarity = blended_similarity(graph, block, corating_weight, tone_weight=tone_weight)
         nearest = np.argpartition(-similarity, keep - 1, axis=0)[:keep]
         nearest_similarity = np.take_along_axis(similarity, nearest, axis=0)
         order = np.argsort(-nearest_similarity, axis=0)

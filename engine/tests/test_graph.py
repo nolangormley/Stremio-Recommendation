@@ -341,3 +341,18 @@ def test_link_phrase_names_a_shared_creator_before_a_stronger_feature(con):
 
     con.executemany("INSERT INTO creators VALUES (?, ?)", [("tt05", "nm_both"), ("tt07", "nm_both")])
     assert links.link_phrase(graph.load(con), fifth, seventh) == "creators NM_BOTH and NM_CREATOR"
+
+
+def test_tone_weight_scales_similarity_by_tone_agreement(con):
+    title_graph = graph.load(con)
+    first, second, third = (title_graph.title_index(title_id) for title_id in ("tt01", "tt02", "tt03"))
+    tone = np.zeros((TITLE_COUNT, 2))
+    tone[first], tone[second], tone[third] = [1.0, 0.0], [1.0, 0.0], [-1.0, 0.0]
+    title_graph = replace(title_graph, tone=tone)
+
+    without = graph.blended_similarity(title_graph, np.array([first]), tone_weight=0.0)[:, 0]
+    with_tone = graph.blended_similarity(title_graph, np.array([first]), tone_weight=0.5)[:, 0]
+    assert with_tone[second] == pytest.approx(1.5 * without[second])
+    assert with_tone[third] == pytest.approx(0.5 * without[third])
+    assert with_tone[title_graph.title_index("tt04")] == pytest.approx(without[title_graph.title_index("tt04")])
+    assert graph.blended_similarity(title_graph, np.array([first]), tone_weight=2.0)[third, 0] == 0.0

@@ -18,7 +18,7 @@ import duckdb
 import numpy as np
 
 from engine import recommend
-from engine.graph import CORATING_WEIGHT, Graph
+from engine.graph import CORATING_WEIGHT, TONE_WEIGHT, Graph
 
 LIKED = 0.5  # In SDs above the profile mean.
 DISLIKED = -0.5
@@ -44,6 +44,7 @@ class Params:
     # Times recommend.decade_prior(), the profile's own decade mix. Eval only: no gain over ERA_PRIOR (2026-11-05).
     decade: float = 0.0
     hub_damping: float = recommend.HUB_DAMPING
+    tone: float = TONE_WEIGHT
     # Titles with an IMDb rating below this are never shown, so they rank last (0 turns it off).
     floor: float = 0.0
 
@@ -137,7 +138,7 @@ def recall_at_depth(scores: np.ndarray, fold: Fold, train_mask: np.ndarray, kind
 
 
 class NeighborCache:
-    """Nearest titles for every possible seed, computed once per co-rating weight, so that a sweep only re-weights."""
+    """Nearest titles for every possible seed, computed once per co-rating and tone weight, so that a sweep only re-weights."""
 
     def __init__(self, graph: Graph, seeds: list[str], catalog: recommend.Catalog):
         index_of = {title_id: index for index, title_id in enumerate(graph.title_ids)}
@@ -145,7 +146,7 @@ class NeighborCache:
         self.seed_ids = [title_id for title_id in seeds if title_id in index_of]
         self.position = {title_id: position for position, title_id in enumerate(self.seed_ids)}
         self.indices = np.array([index_of[title_id] for title_id in self.seed_ids])
-        self._by_weight: dict[float, tuple[np.ndarray, np.ndarray]] = {}
+        self._by_weight: dict[tuple[float, float], tuple[np.ndarray, np.ndarray]] = {}
         self.popularity = catalog.popularity
         self.era = catalog.era
         self.avg_ratings = catalog.avg_ratings
@@ -153,13 +154,14 @@ class NeighborCache:
         self.genre_quality = catalog.genre_quality
         self.catalog = catalog
 
-    def neighbors(self, corating_weight: float) -> tuple[np.ndarray, np.ndarray]:
-        if corating_weight not in self._by_weight:
-            self._by_weight[corating_weight] = recommend.seed_neighbors(self.graph, self.indices, MAX_NEIGHBORS, corating_weight)
-        return self._by_weight[corating_weight]
+    def neighbors(self, corating_weight: float, tone_weight: float) -> tuple[np.ndarray, np.ndarray]:
+        key = (corating_weight, tone_weight)
+        if key not in self._by_weight:
+            self._by_weight[key] = recommend.seed_neighbors(self.graph, self.indices, MAX_NEIGHBORS, corating_weight, tone_weight)
+        return self._by_weight[key]
 
     def score(self, weights: dict[str, float], params: Params, train: dict[str, dict]) -> np.ndarray:
-        neighbors, similarities = self.neighbors(params.corating)
+        neighbors, similarities = self.neighbors(params.corating, params.tone)
         rows = np.array([self.position[t] for t in weights if t in self.position], dtype=np.int64)
         seed_weight = np.array([weights[t] for t in weights if t in self.position])
         scores = np.zeros(len(self.graph.title_ids))
@@ -212,7 +214,7 @@ def params_label(params: Params) -> str:
     return (
         f"engine co={params.corating} k={params.keep} ni={params.not_interested} un={params.unseen} "
         f"im={params.implicit} pop={params.popularity} era={params.era} q={params.quality} gq={params.genre_quality} dec={params.decade} "
-        f"hub={params.hub_damping} floor={params.floor}"
+        f"hub={params.hub_damping} floor={params.floor} tone={params.tone}"
     )
 
 
@@ -231,6 +233,7 @@ def sweep(base: Params) -> list[Params]:
         "decade": [0.0, 0.25, 0.5, 1.0],
         "floor": [0.0, 3.0, 5.0, 6.0],
         "hub_damping": [0.0, 0.25, 0.5, 0.75, 1.0],
+        "tone": [0.0, 0.25, 0.5, 1.0],
     }
     configs = [base]
     for name, values in options.items():

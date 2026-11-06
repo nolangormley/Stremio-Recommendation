@@ -20,6 +20,8 @@ import duckdb
 import numpy as np
 
 EMOTIONS = ("anger", "anticipation", "disgust", "fear", "joy", "sadness", "surprise", "trust")
+# The emotions that describe the tone of a plot (see TAGS), as tone_vectors() uses them.
+TONE_EMOTIONS = ("anger", "disgust", "fear", "joy", "sadness", "surprise")
 # Tag -> the emotions it averages. "trust" and "anticipation" fire on plot nouns
 # (police, father, team, young, time), so they are not tagged.
 TAGS = {
@@ -169,3 +171,29 @@ def build(con: duckdb.DuckDBPyConnection) -> int:
     con.execute(f"CREATE OR REPLACE TABLE title_vibes (title_id VARCHAR, tokens INTEGER, {columns}, tags VARCHAR[])")
     con.executemany(f"INSERT INTO title_vibes VALUES (?, ?, {', '.join('?' * len(EMOTIONS))}, ?)", records)
     return sum(1 for record in records if record[-1])
+
+
+def tone_vectors(con: duckdb.DuckDBPyConnection, title_ids: np.ndarray) -> np.ndarray:
+    """Unit-length z-scores of the TONE_EMOTIONS rates per title, in `title_ids` order.
+
+    A title with no row in title_vibes, or with fewer than MIN_TOKENS tokens, gets a zero vector.
+    """
+    tone = np.zeros((len(title_ids), len(TONE_EMOTIONS)))
+    if not con.execute("SELECT count(*) FROM duckdb_tables() WHERE table_name = 'title_vibes'").fetchone()[0]:
+        return tone
+    rows = con.execute(
+        f"SELECT title_id, {', '.join(TONE_EMOTIONS)} FROM title_vibes WHERE tokens >= {MIN_TOKENS}"
+    ).fetchall()
+    if not rows:
+        return tone
+    rates = np.array([row[1:] for row in rows], dtype=float)
+    spread = rates.std(axis=0)
+    spread[spread == 0] = 1
+    z_scores = (rates - rates.mean(axis=0)) / spread
+    norms = np.linalg.norm(z_scores, axis=1, keepdims=True)
+    z_scores = np.divide(z_scores, norms, out=np.zeros_like(z_scores), where=norms > 0)
+    index_of = {title_id: index for index, title_id in enumerate(title_ids)}
+    for row, z_score in zip(rows, z_scores):
+        if row[0] in index_of:
+            tone[index_of[row[0]]] = z_score
+    return tone

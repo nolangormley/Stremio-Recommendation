@@ -8,7 +8,7 @@ from http.server import ThreadingHTTPServer
 import duckdb
 import pytest
 
-from engine import graph, live
+from engine import graph, live, vibes
 
 # (title_id, kind, name, genres, year, runtime, avg_rating)
 TITLES = [
@@ -39,8 +39,11 @@ def paths(tmp_path):
         con.executemany("INSERT INTO credits VALUES (?, ?, ?, NULL)", CREDITS)
         con.execute("CREATE TABLE people (person_id VARCHAR, name VARCHAR)")
         con.executemany("INSERT INTO people VALUES (?, ?)", [("director_a", "A"), ("director_b", "B")])
-        con.execute("CREATE TABLE title_vibes (title_id VARCHAR, tokens INTEGER, tags VARCHAR[])")
-        con.executemany("INSERT INTO title_vibes VALUES (?, 50, ?)", [("a2", ["tense"]), ("a3", ["tense", "grim"]), ("b2", ["joyful"])])
+        con.execute(f"CREATE TABLE title_vibes (title_id VARCHAR, tokens INTEGER, {', '.join(f'{emotion} DOUBLE' for emotion in vibes.EMOTIONS)}, tags VARCHAR[])")
+        con.executemany(
+            f"INSERT INTO title_vibes VALUES (?, 50, {', '.join('0' for _ in vibes.EMOTIONS)}, ?)",
+            [("a2", ["tense"]), ("a3", ["tense", "grim"]), ("b2", ["joyful"])],
+        )
         graph.build(con)
     ratings = tmp_path / "ratings.json"
     ratings.write_text(json.dumps({"profiles": {

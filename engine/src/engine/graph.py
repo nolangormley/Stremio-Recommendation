@@ -10,6 +10,8 @@ import duckdb
 import numpy as np
 from scipy import sparse
 
+from engine import vibes
+
 # Crew roles say more about how a title feels than the cast does.
 ROLE_WEIGHTS = {
     "director": 1.0,
@@ -74,6 +76,10 @@ CORATING_WEIGHT = 0.177
 # the other). TMDB's own collaborative signal, and the only one that covers TV.
 # Swept on 2026-10-09: 0.1 lifts every metric; heavier weights cost recall.
 TMDB_RECS_WEIGHT = 0.1
+# Tone agreement scales a similarity by 1 + TONE_WEIGHT * cos(tone of both titles),
+# where tone is the z-scored emotion mix of the synopsis (vibes.tone_vectors). It only
+# reorders titles that are already linked. 0 turns it off.
+TONE_WEIGHT = 0.0
 # Feature similarity is multiplied by shared / (shared + this). One shared
 # person between two sparsely credited titles is weak evidence.
 SHARED_SHRINKAGE = 2.0
@@ -103,6 +109,8 @@ class Graph:
     matrix_weighted: sparse.csr_matrix | None = None
     # Series row index -> {person_id: name} of its creators (the `creators` table).
     creators: dict[int, dict[str, str]] = field(default_factory=dict)
+    # Unit tone vector per title (zeros where unknown), or None.
+    tone: np.ndarray | None = None
 
     @property
     def feature_types(self) -> np.ndarray:
@@ -258,6 +266,7 @@ def load(
         tmdb_recs=_load_tmdb_recs(con, title_ids),
         is_series=is_series,
         creators=_load_creators(con, title_ids),
+        tone=vibes.tone_vectors(con, title_ids),
     )
     title_graph = with_type_weights(title_graph, type_weights)
     return replace(title_graph, corating_scale=_corating_scale(title_graph))
@@ -341,7 +350,11 @@ def _load_tmdb_recs(con: duckdb.DuckDBPyConnection, title_ids: np.ndarray) -> sp
 
 
 def blended_similarity(
-    graph: Graph, indices: np.ndarray, corating_weight: float = CORATING_WEIGHT, tmdb_weight: float = TMDB_RECS_WEIGHT
+    graph: Graph,
+    indices: np.ndarray,
+    corating_weight: float = CORATING_WEIGHT,
+    tmdb_weight: float = TMDB_RECS_WEIGHT,
+    tone_weight: float = TONE_WEIGHT,
 ) -> np.ndarray:
     """Similarity of every title to each title in `indices`, as a (titles, len(indices)) array.
 
@@ -349,8 +362,9 @@ def blended_similarity(
     across seeds. The feature similarity is the weighted sum of the per-type
     cosines. The scaled co-rating similarity, times `corating_weight`, is
     added only where both titles have co-rating data. A series, or a title
-    newer than the MovieLens data, uses features only. A title is never
-    similar to itself.
+    newer than the MovieLens data, uses features only. With `tone_weight`, the
+    sum is scaled by the tone agreement of the two titles (see TONE_WEIGHT).
+    A title is never similar to itself.
     """
     content = _content_similarity(graph, indices)
     corating = graph.corating[indices].T.toarray() * graph.corating_scale
@@ -360,6 +374,8 @@ def blended_similarity(
     similarity = np.where(both, content + corating_weight * corating, content)
     if tmdb_weight and graph.tmdb_recs.nnz:
         similarity += tmdb_weight * graph.tmdb_recs[indices].T.toarray()
+    if tone_weight and graph.tone is not None:
+        similarity *= np.maximum(1 + tone_weight * (graph.tone @ graph.tone[indices].T), 0)
     return similarity
 
 
