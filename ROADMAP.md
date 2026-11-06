@@ -103,6 +103,7 @@ Each chunk is sized for about one evening.
 - [x] Live A/B: each Feedback pick records `source` (engine or explore); `engine evaluate --picks` compares their "yes" rates. This is the main quality measure from now on.
 - [ ] Revisit the popularity prior (0.5 -> 1.0) once the A/B has data; both offline evals lean slightly toward 1.0.
 - [ ] After the test set is answered: add test-set AUC to `engine evaluate`, and tune VERDICT_WEIGHTS (want +0.5, loved +1.5, disliked -1.5 are guesses).
+  Checked 2026-11-06: test-set AUC exists (`--test-set`). Outside the test set ngormley has 45 want, 14 pass, 10 maybe, 5 fine, 4 loved and 0 disliked verdicts; only want has enough to tune, and section 10 already swept it (1.0). Wait for about 30 loved and disliked answers.
 - [ ] Optional, from the research: A-vs-B comparisons in the 6-8 pile, and a re-rate check on another day for a noise ceiling.
 
 ## 9. Live page
