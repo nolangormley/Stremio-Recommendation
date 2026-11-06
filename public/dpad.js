@@ -68,8 +68,10 @@ if (typeof module !== 'undefined') {
 function installDpad() {
 	const dpad = { active: false, element: null, center: null }
 
+	// An open dialog (.modal) keeps focus inside it.
 	function visibleControls() {
-		return [...document.querySelectorAll(DPAD_FOCUSABLE)].filter((node) => {
+		const root = document.querySelector('dialog[open]') || document
+		return [...root.querySelectorAll(DPAD_FOCUSABLE)].filter((node) => {
 			const rect = node.getBoundingClientRect()
 			return rect.width > 0 && rect.height > 0 && !node.closest('[hidden]')
 		})
