@@ -297,8 +297,11 @@ ngormley feels his ratings have a strong positive bias (they bunch at 6-8).
 Research write-up: https://claude.ai/artifact/L9FtLoWGaCunPFTc96WHbo. Mid ratings are the least repeatable and the extremes the most (Amatriain 2009); a shown prediction pulls a rating toward it (Cosley 2003); choosing what to watch skews ratings up (Hu, Pavlou and Zhang 2009).
 Ship each item only if `engine evaluate` holds or improves (ranking changes) or it is a rating-flow change only.
 - [x] Center ratings per profile before similarity and training. Already done: section 5 centers in standard deviations per profile.
-- [ ] Ratings as ranks: map each rating to its percentile in the profile's own history, and compare with the z-score on the eval.
-- [ ] Reliability weights: 1-2 and 9-10 at full weight, mid ratings at about half; tune the mid weight on the eval.
+- [x] Ratings as ranks (2026-11-06): rejected. `recommend.rating_weights(scale="rank")` maps each rating to its mid-rank percentile in the profile, then to the normal scale (`Params.rating_scale`).
+  ngormley (561 ratings, mean 6.86, SD 1.44; 77% within 1 SD), same data and folds: AUC 0.888 -> 0.886, rated only 0.798 -> 0.795, movies/series 0.879/0.920 -> 0.876/0.921, recall@100 0.357 -> 0.351, test set 0.682 -> 0.680. The z-score already spreads the 6-8 bunch; ranks add nothing.
+- [x] Reliability weights (2026-11-06): rejected. `mid_weight` scales ratings within 1 SD of the mean (`MID_BAND`, `Params.mid_weight`).
+  Same data and folds, mid 1.0 -> 0.75 / 0.5 / 0.25: AUC 0.888 -> 0.888 / 0.887 / 0.884, rated only 0.798 -> 0.800 / 0.799 / 0.799, recall@100 0.357 -> 0.339 / 0.330 / 0.314, test set 0.682 -> 0.688 / 0.687 / 0.696 (interval 0.56-0.81). Rank with mid 0.5: 0.886, recall 0.333.
+  The other way (1.25 / 1.5) gains recall (0.363 / 0.373) but loses rated only (0.796 / 0.794) and test set (0.680 / 0.673). Mid ratings are mostly popular titles, so their weight trades recall for taste; no setting wins beyond noise. Production stays at z and 1.0; both options are in `engine evaluate --sweep`.
 - [ ] Implicit signals: abandons (quit after 1-2 episodes or early in a movie) as negatives, completion and rewatches as positives. Partly done: section 10 has the completion signal (abandoned -0.75, finished +0.5); rewatches are not used yet.
 - [ ] Pairwise prompts on /rate: "which did you like more?" for two titles with the same rating; fit Bradley-Terry or use a pairwise loss. Same idea as the optional item in section 8.
 - [x] No predicted score on the rating screens. Already true: Quick-fire, History and Feedback never show an engine score (section 8). The detail panel shows the IMDb rating, but only when opened.

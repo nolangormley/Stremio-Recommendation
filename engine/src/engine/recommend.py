@@ -23,6 +23,7 @@ from pathlib import Path
 
 import duckdb
 import numpy as np
+from scipy.stats import norm
 
 from engine import content_warnings
 from engine.formats import DROP_IN
@@ -35,6 +36,14 @@ from engine.links import link_phrase
 # (fitted by `engine fit`, 2026-10-09; raised to 3.0 with HUB_DAMPING on
 # 2026-10-28, which keeps recall at the level it had before the damping).
 NOT_INTERESTED_WEIGHT = -0.75
+# How a rating becomes a seed weight. "z": distance from the profile mean in
+# standard deviations. "rank": the rating's mid-rank percentile in the
+# profile's history, mapped to the normal scale, so ties in a 6-8 bunch spread out.
+RATING_SCALE = "z"
+# Times the weight of a rating within MID_BAND standard deviations of the mean.
+# Mid ratings are the least repeatable (Amatriain 2009).
+MID_RATING_WEIGHT = 1.0
+MID_BAND = 1.0
 POPULARITY_PRIOR = 3.0
 # ERA_PRIOR is added times each title's era (0 for releases up to ERA_START,
 # rising to 1 by ERA_START + ERA_SPAN, 0.5 when the year is unknown). Swept and
@@ -199,24 +208,39 @@ def implicit_weights(history: list[dict], scale: float = 1.0) -> dict[str, float
     return weights
 
 
+def rating_weights(ratings: np.ndarray, scale: str = RATING_SCALE, mid_weight: float = MID_RATING_WEIGHT) -> np.ndarray:
+    """Seed weight per rating, relative to the other ratings of the same profile."""
+    if not ratings.size:
+        return ratings
+    spread = ratings.std() or 1.0
+    z = (ratings - ratings.mean()) / spread
+    if scale == "rank":
+        below = (ratings[None, :] < ratings[:, None]).sum(axis=1)
+        equal = (ratings[None, :] == ratings[:, None]).sum(axis=1)
+        weights = norm.ppf((below + 0.5 * equal) / ratings.size)
+    else:
+        weights = z
+    return np.where(np.abs(z) < MID_BAND, mid_weight * weights, weights)
+
+
 def seed_weights(
     judgements: dict[str, dict],
     not_interested: float = NOT_INTERESTED_WEIGHT,
     unseen: float = 0.0,
     implicit: dict[str, float] | None = None,
+    rating_scale: str = RATING_SCALE,
+    mid_weight: float = MID_RATING_WEIGHT,
 ) -> dict[str, float]:
     """Seed weight per title. `implicit` weights apply to titles without a judgement."""
-    ratings = np.array([judgement["rating"] for judgement in judgements.values() if judgement.get("rating") is not None])
-    mean = ratings.mean() if ratings.size else 0.0
-    spread = ratings.std() if ratings.size > 1 else 0.0
-    spread = spread or 1.0
+    rated = [title_id for title_id, judgement in judgements.items() if judgement.get("rating") is not None]
+    rating_weight = dict(zip(rated, rating_weights(np.array([judgements[title_id]["rating"] for title_id in rated], dtype=float), rating_scale, mid_weight)))
 
     weights = {title_id: weight for title_id, weight in (implicit or {}).items() if title_id not in judgements}
     for title_id, judgement in judgements.items():
         if judgement.get("holdout"):
             weights.pop(title_id, None)
         elif judgement.get("rating") is not None:
-            weights[title_id] = (judgement["rating"] - mean) / spread
+            weights[title_id] = rating_weight[title_id]
         elif judgement.get("notInterested"):
             weights[title_id] = not_interested
         elif judgement.get("unseen"):

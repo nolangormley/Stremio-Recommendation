@@ -3,6 +3,7 @@ from dataclasses import replace
 import duckdb
 import numpy as np
 import pytest
+from scipy.stats import norm
 
 from engine import graph, picks_json, recommend
 from engine.formats import DROP_IN
@@ -412,3 +413,20 @@ def test_score_profile_applies_hub_factors_to_each_seed(title_graph_and_catalog)
     damped, _ = recommend.score_profile(title_graph, weights, hub_damping=1.0)
     assert damped == pytest.approx(expected)
     assert factors.min() < 1.0  # The fixture has a hub, so the check is not trivial.
+
+
+def test_rating_weights_rank_scale_spreads_ties_by_mid_rank():
+    weights = recommend.rating_weights(np.array([6.0, 7.0, 7.0, 7.0, 8.0]), scale="rank")
+    assert weights[1] == weights[2] == weights[3] == pytest.approx(0.0)
+    assert weights[0] == pytest.approx(-weights[4])
+    assert weights[0] == pytest.approx(norm.ppf(0.1))
+
+
+def test_rating_weights_shrink_mid_ratings_only():
+    ratings = np.array([2.0, 6.0, 7.0, 7.0, 8.0, 10.0])
+    full = recommend.rating_weights(ratings)
+    shrunk = recommend.rating_weights(ratings, mid_weight=0.5)
+    mid = np.abs(full) < recommend.MID_BAND
+    assert mid.any() and (~mid).any()
+    assert shrunk[mid] == pytest.approx(0.5 * full[mid])
+    assert shrunk[~mid] == pytest.approx(full[~mid])
