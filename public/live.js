@@ -183,9 +183,9 @@ function pickCard(pick, slot) {
 	const runtime = pick.runtime && pick.kind === 'movie' ? `${Math.floor(pick.runtime / 60)}h ${pick.runtime % 60}m` : null
 	const meta = [pick.year, pick.kind === 'series' ? 'Show' : 'Movie', runtime, `IMDb ${pick.rating}`, pick.genres.join(', ')]
 	return el('div', { className: 'pick' }, [
-		el('img', { src: pick.poster, alt: '' }),
+		detailLink(pick, el('img', { src: pick.poster, alt: '' }), () => [...state.members]),
 		el('div', { className: 'body' }, [
-			el('div', { className: 'name', textContent: pick.name }),
+			detailName(el('div', { className: 'name', textContent: pick.name }), pick, () => [...state.members]),
 			el('div', { className: 'meta', textContent: meta.filter(Boolean).join(' · ') }),
 			el('p', { className: 'overview', textContent: pick.overview }),
 			cardChips(pick),

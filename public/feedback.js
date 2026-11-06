@@ -86,8 +86,8 @@ function renderFeedback() {
 
 	container.replaceChildren(el('div', { className: 'card' }, [
 		progress ? el('div', { className: 'progress' }, [el('div', { style: `width: ${(100 * progress.done) / progress.total}%` })]) : '',
-		el('img', { className: 'poster', src: card.poster, alt: '' }),
-		el('div', { className: 'title', textContent: card.name }),
+		detailLink(card, el('img', { className: 'poster', src: card.poster, alt: '' }), () => [state.profile]),
+		detailName(el('div', { className: 'title', textContent: card.name }), card, () => [state.profile]),
 		el('div', { className: 'sub', textContent: [card.year, card.type === 'series' ? 'Show' : 'Movie'].filter(Boolean).join(' · ') }),
 		el('p', { className: 'overview', textContent: card.overview }),
 		cardChips(card),

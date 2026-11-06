@@ -395,8 +395,8 @@ async function showCard() {
 	}
 
 	container.replaceChildren(el('div', { className: 'card' }, [
-		el('img', { className: 'poster', src: card.poster || '', alt: '' }),
-		el('div', { className: 'title', textContent: card.name }),
+		detailLink(card, el('img', { className: 'poster', src: card.poster || '', alt: '' }), () => [state.profile]),
+		detailName(el('div', { className: 'title', textContent: card.name }), card, () => [state.profile]),
 		el('div', { className: 'sub' }, [
 			[card.year, card.type === 'series' ? 'Show' : 'Movie'].filter(Boolean).join(' · '),
 			...(card.watched ? [' · ', el('span', { className: 'watched', textContent: watchedLabel(card) })] : []),
@@ -567,6 +567,7 @@ document.getElementById('refreshBtn').onclick = async () => {
 </script>
 <script src="dpad.js"></script>
 <script src="media.js"></script>
+<script src="detail.js"></script>
 <script src="feedback.js"></script>
 <script src="formats.js"></script>
 <script src="questions.js"></script>
