@@ -249,7 +249,8 @@ Measured 2026-10-30: ngormley has judged 36 reality titles and liked many (Night
   Not adopted: offline it is a wash, and whether A&E-style picks beat the Discovery and Netflix ones they replace is a taste call. Asked on Picks Lab (q-2026-11-03-network-picks). If yes: set `TYPE_WEIGHTS["network"]`, build with `--networks` by default, and deploy the rebuilt `engine.duckdb`.
   Adopted 2026-11-06 (user: "Yes, turn it on"): `TYPE_WEIGHTS["network"]` 6.0, the weight whose rows the question described; `engine graph` adds networks by default (`--no-networks` leaves them out). Same data and folds, before -> after: AUC 0.888 -> 0.888, rated only 0.797 -> 0.798, movies/series 0.879/0.917 -> 0.879/0.920, recall@100 0.357 -> 0.357 (weight 3: 0.888, 0.797, 0.879/0.919, 0.353).
   ngormley rows: the drop-in row changes 10 of 50 (in: 60 Days In, Storage Wars, Live PD, Shipping Wars, all "also on A&E" <- Beyond Scared Straight; Departures "also on OLN" <- Survivorman; American Restoration, Rob Dyrdek's Fantasy Factory, Crashing; out: Dirty Jobs, Life Below Zero, Queer Eye: Germany, Instant Hotel, Blue Bloods, Cold Justice), the series row 4 (in: The First 48 "also on A&E", The Night Manager, Halt and Catch Fire, Bag of Bones; out: Peaky Blinders, The Diplomat, True Detective, Marianne), the movie row 1.
-- [ ] A "because" line that can name the network ("TLC, like Hoarders").
+- [x] A "because" line that can name the network ("TLC, like Hoarders").
+  Done 2026-11-06 with the network features: `links.link_phrase()` already names a network link, so the Stremio description and /live cards say "Beyond Scared Straight (also on A&E)". 6 of ngormley's 100 series picks carry one.
 - Check after each step: reality titles in the series row, and the "yes" rate of reality picks in the Feedback A/B.
 
 ## 14. Fire TV app (user request, 2026-11-01)
