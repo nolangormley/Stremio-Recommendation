@@ -46,7 +46,8 @@ test('matchingKeywords uses the engine rules: whole words and the keyword list',
 	const input = ['rape and revenge', 'grape', 'drape', 'skyscraper', 'sexual abuse', 'sexual humor', 'statutory rape', 'rape']
 	assert.deepEqual(matchingKeywords(input), ['rape', 'rape and revenge', 'sexual abuse', 'statutory rape'])
 	assert.deepEqual(matchingKeywords(['sexuality', 'incest', 'revenge']), [])
-	assert.deepEqual(keywordWarnings(['sexual abuse', 'rape']), [{ topic: 'sexual assault', source: 'TMDB keyword: rape, sexual abuse' }])
+	assert.deepEqual(keywordWarnings(['sexual abuse', 'rape']), [{ topic: 'sexual assault', level: 'rape', source: 'TMDB keyword: rape, sexual abuse' }])
+	assert.deepEqual(keywordWarnings(['attempted rape']).map((warning) => warning.level), ['sexual_assault'])
 	assert.deepEqual(keywordWarnings(['heist']), [])
 })
 
@@ -70,7 +71,7 @@ test('checkTitles flags movies and series from their TMDB keywords, and skips pe
 		overview: 'A trial.',
 		poster: 'https://image.tmdb.org/t/p/w185/a.jpg',
 		keywordsChecked: 3,
-		warnings: [{ topic: 'sexual assault', source: 'TMDB keyword: rape, rape and revenge' }],
+		warnings: [{ topic: 'sexual assault', level: 'rape', source: 'TMDB keyword: rape, rape and revenge' }],
 		links: {
 			imdb: 'https://www.imdb.com/title/tt0094608/',
 			rottenTomatoes: 'https://www.rottentomatoes.com/search?search=The%20Accused'

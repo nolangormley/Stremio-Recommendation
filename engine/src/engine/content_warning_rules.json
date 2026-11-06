@@ -10,5 +10,20 @@
     "child molestation",
     "child molester",
     "molestation"
-  ]
+  ],
+  "levels": {
+    "rape": "Rape or explicit sexual assault",
+    "sexual_assault": "Sexual assault",
+    "implied": "Implied or mentioned rape or sexual assault"
+  },
+  "not_rape_keywords": ["attempted rape"],
+  "ddd": {
+    "topic_id": 182,
+    "category_id": 50,
+    "min_yes": 2,
+    "min_no": 2,
+    "severity_share": 0.33,
+    "severity": [["Explicit", "rape"], ["Groping", "sexual_assault"], ["Implied", "implied"]],
+    "refresh_days": 90
+  }
 }

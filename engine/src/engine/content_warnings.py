@@ -1,8 +1,10 @@
-"""Content warnings per title, from TMDB keywords.
+"""Content warnings per title, from TMDB keywords and Does The Dog Die votes.
 
-The first topic is sexual assault (ROADMAP 13a). TMDB keywords have high
-precision and low recall: a flag is good evidence, but a missing flag does not
-mean that a title is safe. Does The Dog Die votes are the planned second source.
+The topic is sexual assault (ROADMAP 13a), at one of three levels: `rape` (rape
+or explicit sexual assault), `sexual_assault`, or `implied` (implied or
+mentioned). TMDB keywords have high precision and low recall. DDD votes (see
+ddd.py) replace the keywords of a title where the votes decide, also when the
+voters say no.
 """
 
 import json
@@ -12,15 +14,19 @@ from pathlib import Path
 
 import duckdb
 
-# The /check page (lib/contentWarnings.js) reads the same rules, so both flag the same keywords.
+from engine import ddd
+
+# The addon (lib/contentWarnings.js) reads the same rules, so both flag the same titles.
 RULES = json.loads((Path(__file__).parent / "content_warning_rules.json").read_text())
 SEXUAL_ASSAULT = RULES["topic"]
 TMDB_KEYWORD = "tmdb_keyword"
+DDD_SOURCE = "ddd"
 
 # Any keyword with a whole word from "whole_words" also counts ("rape and revenge",
 # "statutory rape"), but not "grape", "drape" or "skyscraper".
 WHOLE_WORDS = re.compile(r"\b(" + "|".join(map(re.escape, RULES["whole_words"])) + r")\b")
 SEXUAL_ASSAULT_KEYWORDS = frozenset(RULES["keywords"])
+NOT_RAPE_KEYWORDS = frozenset(RULES["not_rape_keywords"])
 
 
 def matching_keywords(keywords: Iterable[str]) -> list[str]:
@@ -28,22 +34,40 @@ def matching_keywords(keywords: Iterable[str]) -> list[str]:
     return sorted({keyword for keyword in keywords if keyword in SEXUAL_ASSAULT_KEYWORDS or WHOLE_WORDS.search(keyword)})
 
 
-def build(con: duckdb.DuckDBPyConnection) -> int:
-    """Write content_warnings (title_id, topic, source, evidence). Returns the number of flagged titles."""
-    rows = con.execute("""
+def keyword_level(matches: Iterable[str]) -> str:
+    """`rape` when a keyword names rape ("rape", "gang rape"; not "attempted rape"), else `sexual_assault`."""
+    names_rape = any(WHOLE_WORDS.search(keyword) and keyword not in NOT_RAPE_KEYWORDS for keyword in matches)
+    return "rape" if names_rape else "sexual_assault"
+
+
+def build(con: duckdb.DuckDBPyConnection, ddd_records: dict[str, dict] | None = None) -> dict[str, int]:
+    """Write content_warnings (title_id, topic, level, source, evidence, ddd_id) for the pool titles.
+
+    Returns the number of flagged titles per source.
+    """
+    keyword_rows = con.execute("""
         SELECT title_id, list(keyword)
         FROM titles JOIN tmdb_keywords USING (title_id)
         WHERE keyword IS NOT NULL
         GROUP BY title_id
     """).fetchall()
+    keyword_matches = {title_id: matching_keywords(keywords) for title_id, keywords in keyword_rows}
+    pool = {title_id for (title_id,) in con.execute("SELECT title_id FROM titles").fetchall()}
+    verdicts = {title_id: ddd.verdict(record) for title_id, record in (ddd_records or {}).items() if title_id in pool}
+
     warnings = []
-    for title_id, keywords in rows:
-        matches = matching_keywords(keywords)
-        if matches:
-            warnings.append((title_id, SEXUAL_ASSAULT, TMDB_KEYWORD, ", ".join(matches)))
-    con.execute("CREATE OR REPLACE TABLE content_warnings (title_id VARCHAR, topic VARCHAR, source VARCHAR, evidence VARCHAR)")
-    con.executemany("INSERT INTO content_warnings VALUES (?, ?, ?, ?)", warnings)
-    return len(warnings)
+    for title_id in sorted(pool):
+        result = verdicts.get(title_id)
+        matches = keyword_matches.get(title_id)
+        if result is not None:
+            if result.level:
+                warnings.append((title_id, SEXUAL_ASSAULT, result.level, DDD_SOURCE, ddd.evidence(result), result.ddd_id))
+        elif matches:
+            warnings.append((title_id, SEXUAL_ASSAULT, keyword_level(matches), TMDB_KEYWORD, ", ".join(matches), None))
+    con.execute("""CREATE OR REPLACE TABLE content_warnings
+        (title_id VARCHAR, topic VARCHAR, level VARCHAR, source VARCHAR, evidence VARCHAR, ddd_id INTEGER)""")
+    con.executemany("INSERT INTO content_warnings VALUES (?, ?, ?, ?, ?, ?)", warnings)
+    return {source: sum(row[3] == source for row in warnings) for source in (TMDB_KEYWORD, DDD_SOURCE)}
 
 
 def describe_source(source: str, evidence: str) -> str:
@@ -51,13 +75,16 @@ def describe_source(source: str, evidence: str) -> str:
 
 
 def load(con: duckdb.DuckDBPyConnection) -> dict[str, list[dict]]:
-    """title id -> [{"topic", "source"}], for the cards and the Stremio descriptions. Empty without the table."""
+    """title id -> [{"topic", "level", "source", "url"?}], for the cards and the Stremio rows. Empty without the table."""
     has_table = con.execute("SELECT count(*) FROM duckdb_tables() WHERE table_name = 'content_warnings'").fetchone()[0]
     if not has_table:
         return {}
     warnings: dict[str, list[dict]] = {}
-    for title_id, topic, source, evidence in con.execute(
-        "SELECT title_id, topic, source, evidence FROM content_warnings ORDER BY title_id, topic"
+    for title_id, topic, level, source, evidence, ddd_id in con.execute(
+        "SELECT title_id, topic, level, source, evidence, ddd_id FROM content_warnings ORDER BY title_id, topic"
     ).fetchall():
-        warnings.setdefault(title_id, []).append({"topic": topic, "source": describe_source(source, evidence)})
+        warning = {"topic": topic, "level": level, "source": describe_source(source, evidence)}
+        if ddd_id is not None:
+            warning["url"] = ddd.media_url(ddd_id)
+        warnings.setdefault(title_id, []).append(warning)
     return warnings
