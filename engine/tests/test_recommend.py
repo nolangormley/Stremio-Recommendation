@@ -430,3 +430,9 @@ def test_rating_weights_shrink_mid_ratings_only():
     assert mid.any() and (~mid).any()
     assert shrunk[mid] == pytest.approx(0.5 * full[mid])
     assert shrunk[~mid] == pytest.approx(full[~mid])
+
+
+def test_rating_of_averages_the_first_rating_and_rerates():
+    assert recommend.rating_of({"verdict": "loved"}) is None
+    assert recommend.rating_of({"rating": 7}) == 7
+    assert recommend.rating_of({"rating": 7, "rerates": [{"rating": 5}, {"rating": 6}]}) == 6

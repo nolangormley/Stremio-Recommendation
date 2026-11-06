@@ -188,7 +188,8 @@ async function showCard() {
 		eyebrow: deckEyebrow(card),
 		media: true,
 		controls: ratingStrip((rating) => decide('rate', rating), card),
-		secondary: [
+		// A re-rate card is already rated, so only a new rating or a skip makes sense.
+		secondary: card.rerate ? [quietButton('Skip', () => decide('skip'))] : [
 			quietButton("Haven't seen", () => decide('unseen')),
 			quietButton('Not interested', () => decide('notInterested')),
 			...(card.watched ? [quietButton('Barely watched', () => decide('dismissed'), 'Played briefly, no rating')] : []),
@@ -199,6 +200,7 @@ async function showCard() {
 }
 
 function deckEyebrow(card) {
+	if (card.rerate) return 'Rate it again · you rated this a while ago'
 	if (card.watched) return `In your Stremio history · ${new Date(card.lastWatched).toLocaleDateString()}`
 	if (card.seenBy) return `Rated by ${card.seenBy}`
 	return ''
@@ -211,7 +213,7 @@ function updateCounter() {
 }
 
 const DECK_TOASTS = {
-	rate: (card, rating) => `Rated ${card.name} ${rating}`,
+	rate: (card, rating) => `${card.rerate ? 'Rated again' : 'Rated'} ${card.name} ${rating}`,
 	unseen: (card) => `${card.name}: haven't seen`,
 	notInterested: (card) => `${card.name}: not interested`,
 	dismissed: (card) => `${card.name}: barely watched`,
@@ -219,13 +221,14 @@ const DECK_TOASTS = {
 }
 
 function decide(action, rating) {
-	const card = state.queue.shift()
-	if (!card) return
+	const card = state.queue[0]
+	if (!card || (card.rerate && !['rate', 'skip'].includes(action))) return
+	state.queue.shift()
 	state.undoStack.push({ card, action })
 
 	if (action === 'rate') {
 		state.ratedThisSession += 1
-		saveJudgement(card.id, { rating })
+		saveJudgement(card.id, { rating, ...(card.rerate ? { rerate: true } : {}) })
 	} else if (action === 'unseen') {
 		saveJudgement(card.id, { unseen: true })
 	} else if (action === 'notInterested') {
@@ -244,7 +247,7 @@ function undo() {
 	if (!last) return
 	setStatus('')
 	if (last.action === 'skip') state.skipped.delete(last.card.id)
-	else saveJudgement(last.card.id, { rating: null })
+	else saveJudgement(last.card.id, { rating: null, ...(last.card.rerate ? { rerate: true } : {}) })
 	if (last.action === 'rate') state.ratedThisSession -= 1
 	state.queue.unshift(last.card)
 	showCard()

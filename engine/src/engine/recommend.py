@@ -208,6 +208,14 @@ def implicit_weights(history: list[dict], scale: float = 1.0) -> dict[str, float
     return weights
 
 
+def rating_of(judgement: dict) -> float | None:
+    """The mean of the first rating and any later re-rates, or None for no rating."""
+    if judgement.get("rating") is None:
+        return None
+    values = [judgement["rating"], *(entry["rating"] for entry in judgement.get("rerates", []))]
+    return sum(values) / len(values)
+
+
 def rating_weights(ratings: np.ndarray, scale: str = RATING_SCALE, mid_weight: float = MID_RATING_WEIGHT) -> np.ndarray:
     """Seed weight per rating, relative to the other ratings of the same profile."""
     if not ratings.size:
@@ -233,7 +241,7 @@ def seed_weights(
 ) -> dict[str, float]:
     """Seed weight per title. `implicit` weights apply to titles without a judgement."""
     rated = [title_id for title_id, judgement in judgements.items() if judgement.get("rating") is not None]
-    rating_weight = dict(zip(rated, rating_weights(np.array([judgements[title_id]["rating"] for title_id in rated], dtype=float), rating_scale, mid_weight)))
+    rating_weight = dict(zip(rated, rating_weights(np.array([rating_of(judgements[title_id]) for title_id in rated], dtype=float), rating_scale, mid_weight)))
 
     weights = {title_id: weight for title_id, weight in (implicit or {}).items() if title_id not in judgements}
     for title_id, judgement in judgements.items():

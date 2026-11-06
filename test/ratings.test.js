@@ -86,3 +86,20 @@ test('parseJudgement keeps the source of a Feedback pick', () => {
 	assert.deepEqual(ratings.parseJudgement({ notInterested: true, source: 'engine' }), { judgement: { notInterested: true, source: 'engine' } })
 	assert.match(ratings.parseJudgement({ verdict: 'want', source: 'tv' }).error, /source must be one of/)
 })
+
+test('rerate adds a second rating next to the first, and null removes the last one', () => {
+	ratings.createProfile('rerater')
+	assert.ok(ratings.rerate('rerater', 'tt1', 7).error)
+	ratings.judge('rerater', 'tt1', { rating: 7 })
+	assert.ok(ratings.rerate('rerater', 'tt1', 11).error)
+
+	ratings.rerate('rerater', 'tt1', 5)
+	const { judgement } = ratings.rerate('rerater', 'tt1', 6)
+	assert.equal(judgement.rating, 7)
+	assert.deepEqual(judgement.rerates.map((entry) => entry.rating), [5, 6])
+
+	ratings.rerate('rerater', 'tt1', null)
+	ratings.rerate('rerater', 'tt1', null)
+	assert.deepEqual(ratings.forProfile('rerater').tt1.rating, 7)
+	assert.equal(ratings.forProfile('rerater').tt1.rerates, undefined)
+})

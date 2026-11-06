@@ -100,10 +100,21 @@ def write_catalog(
 
 
 def run_evaluation(
-    ratings_path: Path, profile: str, watched_path: Path | None, sweep: bool, test_set: bool, picks: bool, history_path: Path | None
+    ratings_path: Path, profile: str, watched_path: Path | None, sweep: bool, test_set: bool, picks: bool, history_path: Path | None,
+    rerates: bool = False,
 ) -> None:
     judgements = recommend.load_profiles(ratings_path)[profile]
     history = load_history(history_path)
+    if rerates:
+        report = evaluate.rerate_report(judgements)
+        if report is None:
+            print("no re-rates yet")
+        else:
+            print(
+                f"{report['count']} re-rates | same score {report['same']:.0%} | drift {report['drift']:+.2f} | "
+                f"MAE {report['mae']:.2f} | RMSE {report['rmse']:.2f} points ({report['rmse_sd']:.2f} SD)"
+            )
+        return
     if picks:
         for source, row in evaluate.picks_report(judgements).items():
             print(
@@ -287,6 +298,7 @@ def main() -> None:
     check.add_argument("--sweep", action="store_true", help="also try each setting change around the defaults")
     check.add_argument("--test-set", action="store_true", help="score the fixed test set (holdout answers) instead of cross-validating")
     check.add_argument("--picks", action="store_true", help="compare the \"yes\" rate of engine picks with random exploration picks")
+    check.add_argument("--rerates", action="store_true", help="report how far re-rates land from the first rating (the rating noise)")
     check.add_argument("--history", type=Path, default=HISTORY_PATH)
 
     learn = commands.add_parser("fit", help="learn the similarity weights from one profile's judgements")
@@ -383,4 +395,4 @@ def main() -> None:
     elif args.command == "serve":
         live.serve(DB_PATH, args.ratings, args.watched, args.port, functools.partial(print, flush=True), args.history, args.format_labels)
     elif args.command == "evaluate":
-        run_evaluation(args.ratings, args.profile, args.watched, args.sweep, args.test_set, args.picks, args.history)
+        run_evaluation(args.ratings, args.profile, args.watched, args.sweep, args.test_set, args.picks, args.history, args.rerates)

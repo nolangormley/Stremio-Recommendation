@@ -94,7 +94,7 @@ def make_folds(
     graph: Graph, judgements: dict[str, dict], folds: int, repeats: int, seed: int = 0
 ) -> list[Fold]:
     index_of = {title_id: index for index, title_id in enumerate(graph.title_ids)}
-    ratings = np.array([j["rating"] for j in judgements.values() if j.get("rating") is not None], dtype=float)
+    ratings = np.array([recommend.rating_of(j) for j in judgements.values() if j.get("rating") is not None], dtype=float)
     mean, spread = ratings.mean(), ratings.std() or 1.0
 
     labels: dict[str, str] = {}
@@ -102,7 +102,7 @@ def make_folds(
         if title_id not in index_of:
             continue
         if judgement.get("rating") is not None:
-            z = (judgement["rating"] - mean) / spread
+            z = (recommend.rating_of(judgement) - mean) / spread
             if z >= LIKED:
                 labels[title_id] = "liked"
             elif z <= DISLIKED:
@@ -397,3 +397,29 @@ def picks_report(judgements: dict[str, dict]) -> dict[str, dict]:
         low, high = wilson_interval(counts["yes"], len(answers))
         report[source] = {"answers": len(answers), **counts, "yes_rate": counts["yes"] / len(answers) if answers else 0.0, "low": low, "high": high}
     return report
+
+
+def rerate_report(judgements: dict[str, dict]) -> dict[str, float] | None:
+    """How far re-rates land from the first rating: the rating noise of the profile.
+
+    `drift` is the mean of (re-rate - first rating); `rmse` is in rating points
+    and `rmse_sd` in the profile's standard deviations. None without re-rates.
+    """
+    differences = [
+        entry["rating"] - judgement["rating"]
+        for judgement in judgements.values() if judgement.get("rating") is not None
+        for entry in judgement.get("rerates", [])
+    ]
+    if not differences:
+        return None
+    ratings = np.array([j["rating"] for j in judgements.values() if j.get("rating") is not None], dtype=float)
+    values = np.array(differences, dtype=float)
+    rmse = float(np.sqrt(np.mean(values ** 2)))
+    return {
+        "count": len(values),
+        "drift": float(values.mean()),
+        "mae": float(np.abs(values).mean()),
+        "rmse": rmse,
+        "rmse_sd": rmse / (ratings.std() or 1.0),
+        "same": float(np.mean(values == 0)),
+    }

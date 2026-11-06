@@ -185,3 +185,24 @@ test('ratingAnchors lists rated pool titles per type and score, most-voted first
 	assert.deepEqual(Object.keys(anchors.movie), ['3', '7'])
 	assert.deepEqual(anchors.series[7].map((anchor) => anchor.id), ['tt9'])
 })
+
+test('rerateCard picks the oldest mid rating of a pool title that was never rated again', () => {
+	const now = Date.parse('2026-11-06T00:00:00Z')
+	const daysAgo = (days) => new Date(now - days * 24 * 60 * 60 * 1000).toISOString()
+	const item = (id) => ({ id, type: 'movie', name: id, year: '2001' })
+	const pool = { movie: { items: ['old', 'older', 'recent', 'extreme', 'again', 'held', 'low'].map(item) }, series: { items: [] } }
+	const judgements = {
+		old: { rating: 7, ratedAt: daysAgo(30) },
+		older: { rating: 6, ratedAt: daysAgo(60) },
+		recent: { rating: 7, ratedAt: daysAgo(3) },
+		extreme: { rating: 10, ratedAt: daysAgo(90) },
+		again: { rating: 7, ratedAt: daysAgo(90), rerates: [{ rating: 6, ratedAt: daysAgo(1) }] },
+		held: { rating: 7, ratedAt: daysAgo(90), holdout: true },
+		low: { rating: 2, ratedAt: daysAgo(90) },
+		offPool: { rating: 7, ratedAt: daysAgo(120) }
+	}
+	assert.deepEqual(deck.rerateCard(pool, ['movie'], judgements, now), { ...item('older'), rerate: true })
+	delete judgements.older
+	assert.equal(deck.rerateCard(pool, ['movie'], judgements, now).id, 'old')
+	assert.equal(deck.rerateCard(pool, ['series'], judgements, now), null)
+})

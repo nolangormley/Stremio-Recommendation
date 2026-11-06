@@ -84,3 +84,17 @@ def test_picks_report_compares_engine_and_exploration():
     report = evaluate.picks_report(judgements)
     assert report["engine"]["answers"] == 4 and report["engine"]["yes"] == 2 and report["engine"]["yes_rate"] == 0.5
     assert report["explore"]["answers"] == 3 and report["explore"]["fine"] == 1
+
+
+def test_rerate_report_measures_the_distance_to_the_first_rating():
+    assert evaluate.rerate_report({"m1": {"rating": 7}}) is None
+    report = evaluate.rerate_report({
+        "m1": {"rating": 7, "rerates": [{"rating": 5}]},
+        "m2": {"rating": 6, "rerates": [{"rating": 6}]},
+        "m3": {"rating": 9},
+    })
+    assert report["count"] == 2
+    assert report["drift"] == pytest.approx(-1.0)
+    assert report["mae"] == pytest.approx(1.0)
+    assert report["rmse"] == pytest.approx(np.sqrt(2))
+    assert report["same"] == pytest.approx(0.5)
