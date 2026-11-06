@@ -12,9 +12,10 @@ fs.writeFileSync(path.join(cacheDir, 'engine-picks.json'), JSON.stringify({
 }))
 const addon = require('../addon')
 
-test('the manifest has only the engine catalogs, for each profile and the household', () => {
+test('the manifest has the engine catalogs for each profile and the household, then the search catalogs', () => {
 	const ids = addon.manifest.catalogs.map((catalog) => catalog.id)
-	assert.equal(ids.length, 13)
+	assert.equal(ids.length, 15)
+	assert.deepEqual(ids.slice(-2), ['similar-movie', 'similar-series'])
 	for (const id of ['graph-movie-profile-alex', 'graph-series-profile-sam', 'graph-movie-household', 'graph-because-movie-profile-alex']) assert.ok(ids.includes(id), id)
 })
 

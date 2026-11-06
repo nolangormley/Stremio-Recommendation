@@ -184,9 +184,9 @@ function pickCard(pick, slot) {
 	const runtime = pick.runtime && pick.kind === 'movie' ? `${Math.floor(pick.runtime / 60)}h ${pick.runtime % 60}m` : null
 	const meta = [pick.year, pick.kind === 'series' ? 'Show' : 'Movie', runtime, `IMDb ${pick.rating}`, pick.genres.join(', ')]
 	return el('article', { className: 'title-card title-card--row pick' }, [
-		el('img', { className: 'title-card-poster', src: pick.poster, alt: '' }),
+		detailTrigger(el('img', { className: 'title-card-poster', src: pick.poster, alt: '' }), pick, () => [...state.members]),
 		el('div', { className: 'title-card-body' }, [
-			el('h2', { className: 'title-card-title', textContent: pick.name }),
+			detailTrigger(el('h2', { className: 'title-card-title', textContent: pick.name }), pick, () => [...state.members], { focus: false }),
 			el('div', { className: 'title-card-meta', textContent: meta.filter(Boolean).join(' · ') }),
 			el('p', { className: 'title-card-overview', textContent: pick.overview }),
 			cardChips(pick),

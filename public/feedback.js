@@ -85,10 +85,10 @@ function renderFeedback() {
 		.map((verdict) => el('button', { textContent: verdict.label, className: verdict.className, onclick: () => decideFeedback(verdict) })))
 
 	container.replaceChildren(el('article', { className: 'title-card title-card--hero compact' }, [
-		el('img', { className: 'title-card-poster', src: card.poster, alt: '' }),
+		detailTrigger(el('img', { className: 'title-card-poster', src: card.poster, alt: '' }), card, () => [state.profile]),
 		el('div', { className: 'title-card-body' }, [
 			progress ? el('div', { className: 'progress' }, [el('div', { style: `width: ${(100 * progress.done) / progress.total}%` })]) : '',
-			el('h2', { className: 'title-card-title', textContent: card.name }),
+			detailTrigger(el('h2', { className: 'title-card-title', textContent: card.name }), card, () => [state.profile], { focus: false }),
 			el('div', { className: 'title-card-meta', textContent: [card.year, card.type === 'series' ? 'Show' : 'Movie'].filter(Boolean).join(' · ') }),
 			el('p', { className: 'title-card-overview', textContent: card.overview }),
 			cardChips(card),

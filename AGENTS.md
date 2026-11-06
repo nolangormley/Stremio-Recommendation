@@ -4,7 +4,7 @@ A Stremio addon that serves the graph engine's "Picks for ..." catalogs, plus a 
 See `ROADMAP.md` for the planned graph-based engine.
 
 - `index.js`: starts the Express server, the refresh timer, and the ratings backup timer.
-- `addon.js`: the Stremio manifest and catalog handler. It serves the engine catalogs from `.cache/engine-picks.json`; an unknown catalog id gets no metas. The engine catalogs come from the profiles that exist at startup.
+- `addon.js`: the Stremio manifest and catalog handler. It serves the engine catalogs from `.cache/engine-picks.json` and the "More like this" search catalogs (`lib/similar.js`); an unknown catalog id gets no metas. The engine catalogs come from the profiles that exist at startup.
 - `lib/`: server, data, and recommendation modules.
 - `engine/`: the Python (uv) graph recommender, which is in progress.
 - `public/`: the static rating page, the /live page, and the /check content lookup.

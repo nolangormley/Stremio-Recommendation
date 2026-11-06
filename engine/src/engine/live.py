@@ -21,13 +21,14 @@ import numpy as np
 
 from engine import formats
 from engine import graph as graph_module
-from engine import links, recommend
+from engine import links, recommend, similar_view
 
 # Score added at the nearest neighbor of a reacted title; others get less, in
 # proportion to their similarity. Blended base scores are scaled to about 0-1.
 SESSION_REACTIONS = {"up": 0.6, "down": -0.6}
 SESSION_NEIGHBORS = 100
 COUNT_LIMIT = 20
+SIMILAR_COUNT = 12
 # The picks are chosen by maximal marginal relevance from this many top candidates,
 # also penalizing similarity to the cards on screen.
 DIVERSITY_POOL = 30
@@ -46,6 +47,15 @@ class Request:
     shown: list[str] | None = None
     screen: list[str] | None = None  # The cards on screen now; new picks are kept different from them.
     count: int = 3
+
+
+@dataclass(frozen=True)
+class SimilarRequest:
+    title_id: str | None = None
+    query: str | None = None  # A typed name, used when there is no id.
+    kind: str | None = None  # Limits the name search to "movie" or "series".
+    members: list[str] | None = None
+    count: int = SIMILAR_COUNT
 
 
 class LiveEngine:
@@ -68,6 +78,7 @@ class LiveEngine:
         self.runtimes = np.ma.filled(np.ma.asarray(details["runtime_minutes"]).astype(float), 0.0)
         self.genre_names = sorted({genre for genres in self.title_genres for genre in genres})
         self.index_of = {title_id: index for index, title_id in enumerate(self.graph.title_ids)}
+        self.search_names = [similar_view.normalize(str(name)) for name in self.catalog.names]
         self._blends: dict[tuple, recommend.Blend] = {}
         self._neighbors: dict[int, tuple[np.ndarray, np.ndarray]] = {}
         self._lock = Lock()
@@ -182,24 +193,50 @@ class LiveEngine:
         order = recommend.mmr_order(scores[indices], similarity[indices], penalty=penalty)
         return [pool[position] for position in order]
 
-    def _describe(self, index: int, scores: np.ndarray, reasons: dict, liked_in_session: dict[int, list[int]]) -> dict:
-        names = self.catalog.names
-        because = recommend.explain(self.graph, reasons, index)
+    def _card(self, index: int) -> dict:
         return {
             "id": str(self.graph.title_ids[index]),
             "kind": str(self.catalog.kinds[index]),
-            "name": str(names[index]),
+            "name": str(self.catalog.names[index]),
             "year": int(self.catalog.years[index]) or None,
             "genres": sorted(self.title_genres[index]),
             "runtime": int(self.runtimes[index]) or None,
             "rating": round(float(self.catalog.avg_ratings[index]), 1),
+            "vibes": self.catalog.vibes[index],
+            "warnings": self.catalog.warnings[index],
+            "format": str(self._series_formats()[index]) or None,
+        }
+
+    def _describe(self, index: int, scores: np.ndarray, reasons: dict, liked_in_session: dict[int, list[int]]) -> dict:
+        names = self.catalog.names
+        because = recommend.explain(self.graph, reasons, index)
+        return {
+            **self._card(index),
             "score": round(float(scores[index]), 4),
             "because": [str(names[self.index_of[seed]]) for seed in because],
             "link": links.link_phrase(self.graph, self.index_of[because[0]], index) if because else None,
             "becauseTonight": [str(names[seed]) for seed in dict.fromkeys(liked_in_session.get(index, []))][:2],
-            "vibes": self.catalog.vibes[index],
-            "warnings": self.catalog.warnings[index],
-            "format": str(self._series_formats()[index]) or None,
+        }
+
+    def similar(self, request: SimilarRequest) -> dict:
+        """The title (by id, or the best match for a typed name) and the titles like it.
+
+        With members, their settled and watched titles are left out and their taste adds to the order.
+        """
+        if request.title_id is not None:
+            seed = self.index_of.get(request.title_id)
+        else:
+            seed = similar_view.find_title(self.catalog, self.search_names, request.query or "", request.kind)
+        if seed is None:
+            return {"title": None, "similar": []}
+        blend = self._blend(request.members) if request.members else None
+        picks = similar_view.similar_titles(self.graph, self.catalog, seed, min(request.count, COUNT_LIMIT), blend)
+        return {
+            "title": self._card(seed),
+            "similar": [
+                {**self._card(index), "score": round(score, 4), "link": links.link_phrase(self.graph, seed, index)}
+                for index, score in picks
+            ],
         }
 
     def options(self) -> dict:
@@ -217,6 +254,23 @@ class LiveEngine:
             for index in indexes
             if index is not None and self.catalog.kinds[index] == "series"
         ]}
+
+
+def parse_similar_request(body: dict) -> SimilarRequest:
+    title_id, query, members, count = body.get("id"), body.get("query"), body.get("members") or [], body.get("count")
+    if not isinstance(title_id, str) and not isinstance(query, str):
+        raise ValueError("id or query must be a string")
+    if not isinstance(members, list) or not all(isinstance(member, str) for member in members):
+        raise ValueError("members must be a list of profile names")
+    if count is not None and (not isinstance(count, int) or count < 1):
+        raise ValueError("count must be a positive integer")
+    return SimilarRequest(
+        title_id=title_id if isinstance(title_id, str) else None,
+        query=query if isinstance(query, str) else None,
+        kind=body.get("kind") if body.get("kind") in ("movie", "series") else None,
+        members=members,
+        count=count or SIMILAR_COUNT,
+    )
 
 
 def parse_request(body: dict) -> Request:
@@ -269,7 +323,7 @@ def make_handler(engine: LiveEngine, log: Callable[[str], None]) -> type[BaseHTT
                 self._send(404, {"error": "not found"})
 
         def do_POST(self) -> None:
-            if self.path not in ("/recommend", "/series"):
+            if self.path not in ("/recommend", "/series", "/similar"):
                 self._send(404, {"error": "not found"})
                 return
             try:
@@ -279,6 +333,8 @@ def make_handler(engine: LiveEngine, log: Callable[[str], None]) -> type[BaseHTT
                     if not isinstance(ids, list) or not all(isinstance(title_id, str) for title_id in ids):
                         raise ValueError("ids must be a list of strings")
                     self._send(200, engine.series(ids))
+                elif self.path == "/similar":
+                    self._send(200, engine.similar(parse_similar_request(body)))
                 else:
                     self._send(200, engine.recommend(parse_request(body)))
             except (ValueError, json.JSONDecodeError) as error:
