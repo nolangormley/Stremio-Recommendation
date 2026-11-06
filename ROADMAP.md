@@ -14,6 +14,7 @@ Each chunk is sized for about one evening.
 - [x] Phone-friendly `/rate` page, with keyboard shortcuts on desktop
 - [x] Rate 100+ titles: ngormley (106)
 - [ ] Rate 100+ titles: second profile
+  Tiff's empty profile was removed on purpose (between 2026-11-02 05:07 and 18:12; confirmed 2026-11-06). There is one profile and no household rows until a second profile is added.
 
 ## 1. Ingest
 - [x] Create the `engine/` uv project
