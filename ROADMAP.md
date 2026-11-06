@@ -292,6 +292,22 @@ The user asked for what streaming services have: click a title, see a "similar t
   Done instead: two search catalogs, "More like this" (movie and series, required `search` extra, so not on the Board or Discover). Searching a name in Stremio adds a row of titles like the best match (exact name, then prefix, then substring; most votes wins), each described "Like Heat (1995): director Michael Mann." Manifest 0.5.0; Stremio shows the rows only after the addon is reinstalled.
 - [ ] Optional, only if asked: a tt meta proxy that adds a "More like this" link chip, for a household that reorders its addons with a third-party tool.
 
+## 17. Rating bias (user request, 2026-11-06)
+ngormley feels his ratings have a strong positive bias (they bunch at 6-8).
+Research write-up: https://claude.ai/artifact/L9FtLoWGaCunPFTc96WHbo. Mid ratings are the least repeatable and the extremes the most (Amatriain 2009); a shown prediction pulls a rating toward it (Cosley 2003); choosing what to watch skews ratings up (Hu, Pavlou and Zhang 2009).
+Ship each item only if `engine evaluate` holds or improves (ranking changes) or it is a rating-flow change only.
+- [x] Center ratings per profile before similarity and training. Already done: section 5 centers in standard deviations per profile.
+- [ ] Ratings as ranks: map each rating to its percentile in the profile's own history, and compare with the z-score on the eval.
+- [ ] Reliability weights: 1-2 and 9-10 at full weight, mid ratings at about half; tune the mid weight on the eval.
+- [ ] Implicit signals: abandons (quit after 1-2 episodes or early in a movie) as negatives, completion and rewatches as positives. Partly done: section 10 has the completion signal (abandoned -0.75, finished +0.5); rewatches are not used yet.
+- [ ] Pairwise prompts on /rate: "which did you like more?" for two titles with the same rating; fit Bradley-Terry or use a pairwise loss. Same idea as the optional item in section 8.
+- [x] No predicted score on the rating screens. Already true: Quick-fire, History and Feedback never show an engine score (section 8). The detail panel shows the IMDb rating, but only when opened.
+- [ ] Re-ask a small sample of old mid ratings now and then; average them and log the disagreement as a noise estimate. Same as the re-rate check in section 8.
+- [ ] Bulk rating in Quick-fire groups similar titles together, not in vote order.
+- [x] Anchor titles on the rating bar (2026-11-06), the "compare to anchor titles" part of the rating guide. Pointing at or focusing a score shows up to two titles the profile already gave that score, same type first ("Your other 7s: Forrest Gump, Harry Potter and the Philosopher's Stone"). They come from the TMDB pool (the most-voted titles, so the best known), most-voted first, never the title on screen (`deck.ratingAnchors()`, `/api/anchors`, `scoreAnchors()` in `public/stage.js`). Quick-fire and History.
+  ngormley has pool anchors at every score from 2 to 10 (2: 1, 3: 6, 4: 17, 5: 31, 6: 109, 7: 120, 8: 67, 9: 20, 10: 13). Shows on hover (desktop) and d-pad focus (TV), not on touch screens, where a tap rates at once. Rating flow only, so no eval.
+- [ ] Rest of the rating guide: bucket first (didn't like / fine / loved), then the score; a middle score means "finished it, it was fine"; a low score is how you say you quit. Asked on Picks Lab whether the extra tap is worth it (the rating flow was called tedious on 2026-10-28).
+
 ## Notes
 - winnie is at 192.168.1.162 since the internet provider change (2026-11-01; before: 10.0.0.229). The addon URL is `http://192.168.1.162:7070/manifest.json`. The old address hangs about 75 s, so a Stremio install that still uses it loads slowly or not at all.
   The user changed internet providers and chose the new address (2026-11-01): docs and worker links use 192.168.1.162. The TV still showed the old series row (Suits, The Blacklist) because Stremio uses the old URL; reinstall the addon from a computer.
