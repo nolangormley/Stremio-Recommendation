@@ -201,7 +201,7 @@ def main() -> None:
     commands.add_parser("warnings", help="flag content warnings (sexual assault) from TMDB keywords")
 
     build_graph = commands.add_parser("graph", help="build the weighted title-feature graph")
-    build_graph.add_argument("--networks", action="store_true", help="add TV network features (experimental)")
+    build_graph.add_argument("--no-networks", dest="networks", action="store_false", help="leave out the TV network features")
 
     similar = commands.add_parser("similar", help="show the titles nearest to one title")
     similar.add_argument("title", help="an IMDb id (tt...) or an exact title name")

@@ -59,6 +59,9 @@ TYPE_WEIGHTS: dict[str, float] = {
     "editor": 0.959,
     "genre": 1.231,
     "keyword": 3.045,
+    # Set by hand on 2026-11-06, not fitted: the user chose network links (ROADMAP 13c).
+    # Offline it ties with no networks (AUC 0.888, recall@100 0.357).
+    "network": 6.0,
     "producer": 0.979,
     "production_designer": 0.968,
     "self": 1.337,
@@ -153,7 +156,7 @@ def _actor_weight_sql() -> str:
     return f"CASE {cases} ELSE {ROLE_WEIGHTS['actor']} END"
 
 
-def build(con: duckdb.DuckDBPyConnection, role_features: bool = True, networks: bool = False) -> int:
+def build(con: duckdb.DuckDBPyConnection, role_features: bool = True, networks: bool = True) -> int:
     """Write the weighted edges to the graph_edges table. Returns the edge count.
 
     With `role_features` (the default), a person is one feature per role.
@@ -163,9 +166,8 @@ def build(con: duckdb.DuckDBPyConnection, role_features: bool = True, networks: 
     The weight of an edge is the role weight multiplied by the IDF of the
     feature. Thus prolific people and broad genres link titles less strongly.
     A feature that has only one title links nothing, so it is removed.
-    Keyword edges are included when the TMDB tables exist. With `networks`,
-    TV network edges are included too (an experiment, not in production; see
-    ROADMAP 13c).
+    Keyword edges are included when the TMDB tables exist, and TV network
+    edges too unless `networks` is false (ROADMAP 13c).
     """
     keyword_edges = f"""
         UNION ALL

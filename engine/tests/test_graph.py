@@ -312,9 +312,9 @@ def test_networks_become_features_and_name_the_link(con):
         "INSERT INTO tmdb_networks VALUES (?, ?, ?)",
         [("tt07", 84, "TLC"), ("tt08", 84, "TLC"), ("tt08", 49, "HBO"), ("tt07", 213, "Netflix"), ("tt08", 213, "Netflix")],
     )
-    graph.build(con)
+    graph.build(con, networks=False)
     assert edge_weight(con, "tt07", "network:84") is None
-    graph.build(con, networks=True)
+    graph.build(con)
 
     series_count = 4
     assert edge_weight(con, "tt07", "network:84") == pytest.approx(graph.NETWORK_WEIGHT * math.log(series_count / 2))
