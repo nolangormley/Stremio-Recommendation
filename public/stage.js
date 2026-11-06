@@ -1,0 +1,117 @@
+// The stage: the full-width title view that every /rate mode uses. The title's
+// backdrop fills the stage, the poster and text sit on top of it, the mode's
+// answer controls go below the text, and the next titles show as an "Up next"
+// strip. It uses el() and state from rate.js and detailTrigger(), cardChips() and
+// mediaControls() from detail.js and media.js. The styles are in rate.css.
+
+const RATING_WORDS = ['Awful', 'Bad', 'Poor', 'Weak', 'Okay', 'Decent', 'Good', 'Great', 'Superb', 'Masterpiece']
+const UP_NEXT = 4
+const TOAST_MS = 5000
+
+function backdropUrl(card) {
+	return `https://images.metahub.space/background/medium/${card.id}/img`
+}
+
+// Loads the poster and backdrop of the next titles, so the stage changes without a blank frame.
+function preloadStage(cards) {
+	for (const card of cards) {
+		if (card.poster) new Image().src = card.poster
+		new Image().src = backdropUrl(card)
+	}
+}
+
+// `controls` are the mode's answer controls; `secondary` are the quiet actions below them.
+function renderStage(container, { card, eyebrow, prompt, controls, secondary = [], upNext = [], progress, media = false }) {
+	const members = () => [state.profile]
+	// The blurred poster shows when the title has no backdrop.
+	const backdrop = el('img', { className: 'stage-backdrop', src: backdropUrl(card), alt: '' })
+	backdrop.onerror = () => backdrop.remove()
+	const [mediaRow, player] = media && card.links ? mediaControls(card) : ['', '']
+
+	container.replaceChildren(el('article', { className: 'stage' }, [
+		el('div', { className: 'stage-art', ariaHidden: 'true' }, [
+			el('img', { className: 'stage-blur', src: card.poster || '', alt: '' }),
+			backdrop
+		]),
+		progress ? el('div', { className: 'stage-progress' }, [el('div', { style: `width: ${Math.min(100, progress)}%` })]) : '',
+		el('div', { className: 'stage-inner' }, [
+			detailTrigger(el('img', { className: 'stage-poster', src: card.poster || '', alt: '' }), card, members),
+			el('div', { className: 'stage-info' }, [
+				eyebrow ? el('div', { className: 'stage-eyebrow', textContent: eyebrow }) : '',
+				detailTrigger(el('h2', { className: 'stage-title', textContent: card.name }), card, members, { focus: false }),
+				el('div', { className: 'stage-meta', textContent: [card.year, card.type === 'series' ? 'Show' : 'Movie'].filter(Boolean).join(' · ') }),
+				cardChips(card),
+				card.overview ? el('p', { className: 'stage-overview', textContent: card.overview }) : '',
+				mediaRow,
+				player,
+				prompt ? el('div', { className: 'stage-prompt', textContent: prompt }) : '',
+				controls,
+				secondary.length ? el('div', { className: 'stage-secondary' }, secondary) : ''
+			]),
+			upNext.length ? el('aside', { className: 'stage-next', ariaLabel: 'Up next' }, [
+				el('div', { className: 'stage-next-label', textContent: 'Up next' }),
+				el('div', { className: 'stage-next-row' }, upNext.slice(0, UP_NEXT).map((next) => el('img', { src: next.poster || '', alt: '', title: next.name, loading: 'lazy', onerror() { this.remove() } })))
+			]) : ''
+		])
+	]))
+	preloadStage(upNext.slice(0, 2))
+}
+
+// Ten joined segments from red to green. Pointing at a segment lights it and the ones
+// before it and names the score, so the scale reads as one bar, not ten buttons.
+function ratingStrip(onRate) {
+	const word = el('div', { className: 'rating-word', textContent: 'Rate it 1 to 10' })
+	const segments = RATING_WORDS.map((label, index) => el('button', {
+		textContent: index + 1,
+		title: `${index + 1} · ${label}`,
+		style: `--hue: ${Math.round((index / 9) * 135)}`,
+		onclick: () => onRate(index + 1)
+	}))
+	const light = (count) => {
+		segments.forEach((segment, index) => segment.classList.toggle('lit', index < count))
+		word.textContent = count ? `${count} · ${RATING_WORDS[count - 1]}` : 'Rate it 1 to 10'
+	}
+	segments.forEach((segment, index) => {
+		segment.onpointerenter = () => light(index + 1)
+		segment.onfocus = () => light(index + 1)
+	})
+	const bar = el('div', { className: 'rating' }, segments)
+	bar.onpointerleave = () => light(0)
+	bar.addEventListener('focusout', (event) => {
+		if (!bar.contains(event.relatedTarget)) light(0)
+	})
+	return el('div', { className: 'rating-strip' }, [bar, word])
+}
+
+// A row of answer buttons; each option is { label, className, onclick }.
+function answerRow(options, className = '') {
+	return el('div', { className: `answers ${className}` }, options.map((option) =>
+		el('button', { textContent: option.label, className: option.className || '', onclick: option.onclick })))
+}
+
+function quietButton(label, onclick, title) {
+	return el('button', { className: 'btn-ghost btn-sm', textContent: label, onclick, ...(title ? { title } : {}) })
+}
+
+// The toast at the bottom says what the last answer did and offers to undo it.
+let toastTimer = null
+function actionToast(message, onUndo) {
+	const status = document.getElementById('status')
+	clearTimeout(toastTimer)
+	status.classList.remove('error')
+	status.replaceChildren(el('span', { textContent: message }), ...(onUndo ? [el('button', {
+		className: 'btn-sm',
+		textContent: 'Undo',
+		onclick: () => {
+			setStatus('')
+			onUndo()
+		}
+	})] : []))
+	toastTimer = setTimeout(() => setStatus(''), TOAST_MS)
+}
+
+function stageEmpty(container, message, loading = false) {
+	container.replaceChildren(el('div', { className: 'stage stage-empty' }, [
+		el('div', { className: 'empty' + (loading ? ' loading' : ''), textContent: message })
+	]))
+}

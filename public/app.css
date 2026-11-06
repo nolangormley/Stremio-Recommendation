@@ -323,17 +323,6 @@ a.emblem:hover { filter: brightness(1.15); }
 	.title-card--row .title-card-poster { width: 8rem; }
 }
 
-/* Hero: one large card (the rating decks). Poster on top on a phone, on the left from 720px. */
-.title-card--hero { padding: var(--space-4); }
-.title-card--hero .title-card-poster { width: auto; height: min(34vh, 26rem); align-self: center; }
-.title-card--hero .title-card-title { font-size: var(--text-xl); }
-@media (min-width: 720px) {
-	.title-card--hero { flex-direction: row; gap: var(--space-5); padding: var(--space-5); }
-	.title-card--hero .title-card-poster { width: 15rem; height: auto; align-self: flex-start; }
-	.title-card--hero .title-card-title { font-size: var(--text-2xl); }
-	.title-card--hero .title-card-overview { -webkit-line-clamp: 5; }
-}
-
 /* Poster grid: small clickable tiles, for example a list of similar titles. */
 .title-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr)); gap: var(--space-4); }
 .title-tile {

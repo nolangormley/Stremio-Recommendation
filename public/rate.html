@@ -6,7 +6,7 @@
 <title>Rate titles · Picks</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
 <link rel="stylesheet" href="/app.css">
 <link rel="stylesheet" href="/rate.css">
 </head>
@@ -22,431 +22,87 @@
 	</div>
 </header>
 
-<main class="page page-narrow">
-	<div class="page-head rate-head">
-		<h1 class="page-title">Rate titles</h1>
-		<div class="profile-bar">
-			<span class="eyebrow">Rating as</span>
-			<div class="chips" id="profiles"></div>
-			<div class="chips"><button id="addProfile">+ Person</button></div>
+<main class="rate">
+	<div class="rate-bar">
+		<nav class="modes" aria-label="Rating modes">
+			<button data-tab="deck">Quick-fire</button>
+			<button data-tab="history">History</button>
+			<button data-tab="feedback">Feedback</button>
+			<button data-tab="formats">Drop-in</button>
+		</nav>
+		<div class="rate-who">
+			<button id="inboxBtn" class="inbox" hidden></button>
+			<div class="people" id="profiles"></div>
+			<button id="addProfile" class="person-add" title="Add a person" aria-label="Add a person">+</button>
 		</div>
 	</div>
 
 	<div id="setup" class="empty" hidden>Add a person to start rating.</div>
 
 	<div id="app" hidden>
-		<div id="questions"></div>
-		<div class="tabs segmented">
-			<button data-tab="deck">Quick-fire</button>
-			<button data-tab="history">Watch history</button>
-			<button data-tab="feedback">Feedback</button>
-			<button data-tab="formats">Drop-in</button>
-		</div>
-
 		<section id="deckView">
-			<div class="types segmented">
-				<button data-type="">All</button>
-				<button data-type="movie">Movies</button>
-				<button data-type="series">Shows</button>
+			<div class="mode-head">
+				<div class="filters" role="group" aria-label="Kind">
+					<button data-type="">All</button>
+					<button data-type="movie">Movies</button>
+					<button data-type="series">Shows</button>
+				</div>
+				<span id="counter" class="mode-count"></span>
 			</div>
 			<div id="card"></div>
-			<div class="footer">
-				<span id="counter"></span>
-				<span class="keys"><kbd>1</kbd>–<kbd>9</kbd>, <kbd>0</kbd> = 10 · <kbd>N</kbd> haven't seen · <kbd>X</kbd> not interested · <kbd>D</kbd> barely watched · <kbd>S</kbd> skip · <kbd>Z</kbd> undo</span>
-			</div>
+			<p class="keys"><kbd>1</kbd>–<kbd>9</kbd> <kbd>0</kbd> rate · <kbd>N</kbd> haven't seen · <kbd>X</kbd> not interested · <kbd>D</kbd> barely watched · <kbd>S</kbd> skip · <kbd>Z</kbd> undo</p>
 		</section>
 
 		<section id="historyView" hidden>
-			<p class="note">Titles from your Stremio history that you have not rated yet. Rate one, or dismiss it with ✕ if you only watched it briefly.</p>
-			<div id="list"></div>
-			<div class="toolbar">
-				<button id="refreshBtn">Rebuild recommendations now</button>
+			<div class="mode-head">
+				<p class="mode-note">Titles from your Stremio history that you have not rated yet.</p>
+				<span id="historyCounter" class="mode-count"></span>
 			</div>
+			<div id="historyCard"></div>
+			<div class="mode-foot"><p class="keys"><kbd>1</kbd>–<kbd>9</kbd> <kbd>0</kbd> rate · <kbd>D</kbd> barely watched · <kbd>S</kbd> skip · <kbd>Z</kbd> undo</p><button id="refreshBtn" class="btn-ghost btn-sm">Rebuild recommendations now</button></div>
 		</section>
 
 		<section id="feedbackView" hidden>
-			<div class="types segmented">
-				<button data-feedback-mode="picks">Picks</button>
-				<button data-feedback-mode="test">Test set</button>
+			<div class="mode-head">
+				<div class="filters" role="group" aria-label="Feedback set">
+					<button data-feedback-mode="picks">Picks</button>
+					<button data-feedback-mode="test">Test set</button>
+				</div>
+				<span id="feedbackCounter" class="mode-count"></span>
+				<p id="feedbackNote" class="mode-note"></p>
 			</div>
-			<p id="feedbackNote" class="note"></p>
 			<div id="feedbackCard"></div>
-			<div class="footer">
-				<span id="feedbackCounter"></span>
-				<span class="keys"><kbd>1</kbd> loved · <kbd>2</kbd> fine · <kbd>3</kbd> didn't like · <kbd>4</kbd> yes · <kbd>5</kbd> not sure · <kbd>6</kbd> not for me · <kbd>S</kbd> skip · <kbd>Z</kbd> undo</span>
-			</div>
+			<p class="keys"><kbd>1</kbd> loved · <kbd>2</kbd> fine · <kbd>3</kbd> didn't like · <kbd>4</kbd> yes · <kbd>5</kbd> not sure · <kbd>6</kbd> not for me · <kbd>S</kbd> skip · <kbd>Z</kbd> undo</p>
 		</section>
 
 		<section id="formatsView" hidden>
-			<p class="note">Shows you know. Can you start on any episode, like a sitcom, or do you need to watch in order? The answers sort the Drop-in row in Stremio.</p>
-			<div id="formatCard"></div>
-			<div class="footer">
-				<span id="formatCounter"></span>
-				<span class="keys"><kbd>1</kbd> drop in · <kbd>2</kbd> in order · <kbd>3</kbd> not sure · <kbd>S</kbd> skip · <kbd>Z</kbd> undo</span>
+			<div class="mode-head">
+				<p class="mode-note">Can you start on any episode, like a sitcom, or do you need to watch in order? The answers sort the Drop-in row in Stremio.</p>
+				<span id="formatCounter" class="mode-count"></span>
 			</div>
+			<div id="formatCard"></div>
+			<p class="keys"><kbd>1</kbd> drop in · <kbd>2</kbd> in order · <kbd>3</kbd> not sure · <kbd>S</kbd> skip · <kbd>Z</kbd> undo</p>
 		</section>
-
-		<div id="status" class="status"></div>
 	</div>
 </main>
 
-<script>
-const BATCH = 20
-const PREFETCH_BELOW = 6
+<dialog id="inbox" class="modal" aria-label="Questions">
+	<div class="modal-head">
+		<h2 class="modal-title">Questions from the picks worker</h2>
+		<button class="modal-close" aria-label="Close" onclick="this.closest('dialog').close()">✕</button>
+	</div>
+	<div class="modal-body"><div id="questions"></div></div>
+</dialog>
 
-const state = {
-	profile: loadSetting('profile'),
-	tab: loadSetting('tab') || 'deck',
-	type: loadSetting('type') || '',
-	queue: [],
-	skipped: new Set(),
-	undoStack: [],
-	ratedThisSession: 0,
-	fetching: null,
-	exhausted: false
-}
+<div id="status" class="status toast" role="status"></div>
 
-function loadSetting(key) {
-	try { return localStorage.getItem(key) } catch { return null }
-}
-
-function saveSetting(key, value) {
-	try { localStorage.setItem(key, value) } catch {}
-}
-
-function el(tag, props = {}, children = []) {
-	const node = Object.assign(document.createElement(tag), props)
-	for (const child of children) node.append(child)
-	return node
-}
-
-function setStatus(message, isError = false) {
-	const status = document.getElementById('status')
-	status.textContent = message
-	status.classList.toggle('error', isError)
-}
-
-async function api(path, body) {
-	const res = await fetch(path, body === undefined ? {} : {
-		method: 'POST',
-		headers: { 'content-type': 'application/json' },
-		body: JSON.stringify(body)
-	})
-	const data = await res.json()
-	if (!res.ok) throw new Error(data.error || res.statusText)
-	return data
-}
-
-function saveJudgement(id, judgement) {
-	return api('/api/ratings', { profile: state.profile, id, ...judgement })
-		.catch((err) => setStatus(`Could not save: ${err.message}`, true))
-}
-
-// Profiles
-
-async function renderProfiles() {
-	const profiles = await api('/api/profiles')
-	if (!profiles.includes(state.profile)) state.profile = profiles[0] || null
-
-	const container = document.getElementById('profiles')
-	container.replaceChildren(...profiles.map((name) => el('button', {
-		textContent: name,
-		className: name === state.profile ? 'active' : '',
-		onclick: () => selectProfile(name)
-	})))
-
-	document.getElementById('setup').hidden = Boolean(state.profile)
-	document.getElementById('app').hidden = !state.profile
-}
-
-async function selectProfile(name) {
-	state.profile = name
-	saveSetting('profile', name)
-	resetDeck()
-	await renderProfiles()
-	renderTab()
-}
-
-document.getElementById('addProfile').onclick = async () => {
-	const name = prompt('Name')
-	if (!name) return
-	try {
-		await api('/api/profiles', { name })
-		await selectProfile(name.trim())
-	} catch (err) {
-		setStatus(err.message, true)
-	}
-}
-
-// Tabs
-
-function renderTab() {
-	document.querySelectorAll('[data-tab]').forEach((btn) => btn.classList.toggle('active', btn.dataset.tab === state.tab))
-	document.getElementById('deckView').hidden = state.tab !== 'deck'
-	document.getElementById('historyView').hidden = state.tab !== 'history'
-	document.getElementById('feedbackView').hidden = state.tab !== 'feedback'
-	document.getElementById('formatsView').hidden = state.tab !== 'formats'
-	setStatus('')
-	if (state.tab === 'deck') showCard()
-	else if (state.tab === 'history') loadHistory()
-	else if (state.tab === 'feedback') loadFeedback()
-	else loadFormats()
-}
-
-document.querySelectorAll('[data-tab]').forEach((btn) => {
-	btn.onclick = () => {
-		state.tab = btn.dataset.tab
-		saveSetting('tab', state.tab)
-		renderTab()
-	}
-})
-
-// Quick-fire deck
-
-function resetDeck() {
-	state.queue = []
-	state.skipped = new Set()
-	state.undoStack = []
-	state.exhausted = false
-}
-
-function renderTypes() {
-	document.querySelectorAll('[data-type]').forEach((btn) => btn.classList.toggle('active', btn.dataset.type === state.type))
-}
-
-document.querySelectorAll('[data-type]').forEach((btn) => {
-	btn.onclick = () => {
-		state.type = btn.dataset.type
-		saveSetting('type', state.type)
-		resetDeck()
-		renderTypes()
-		showCard()
-	}
-})
-
-// The server returns the first unjudged cards in a fixed order, so the page
-// asks for enough extra to cover the cards it already holds or skipped.
-function fetchCards() {
-	if (state.fetching || state.exhausted) return state.fetching
-	const held = new Set([...state.skipped, ...state.queue.map((card) => card.id)])
-	const params = new URLSearchParams({ profile: state.profile, count: BATCH + held.size })
-	if (state.type) params.set('type', state.type)
-
-	state.fetching = api(`/api/deck?${params}`)
-		.then((cards) => {
-			const fresh = cards.filter((card) => !held.has(card.id))
-			if (!fresh.length) state.exhausted = true
-			state.queue.push(...fresh)
-			for (const card of fresh.slice(0, 3)) if (card.poster) new Image().src = card.poster
-		})
-		.catch((err) => setStatus(`Could not load titles: ${err.message}`, true))
-		.finally(() => { state.fetching = null })
-	return state.fetching
-}
-
-async function showCard() {
-	renderTypes()
-	updateCounter()
-	const container = document.getElementById('card')
-
-	if (!state.queue.length) {
-		container.replaceChildren(el('div', { className: 'empty loading', textContent: 'Loading…' }))
-		await fetchCards()
-	}
-	if (state.queue.length < PREFETCH_BELOW) fetchCards()
-
-	const card = state.queue[0]
-	if (!card) {
-		container.replaceChildren(el('div', { className: 'empty', textContent: 'Nothing left to rate here. Try another filter.' }))
-		return
-	}
-
-	const scale = el('div', { className: 'scale' })
-	for (let rating = 1; rating <= 10; rating++) {
-		scale.append(el('button', {
-			textContent: rating,
-			className: rating <= 3 ? 'low' : rating >= 8 ? 'high' : '',
-			onclick: () => decide('rate', rating)
-		}))
-	}
-
-	container.replaceChildren(el('article', { className: 'title-card title-card--hero' }, [
-		detailTrigger(el('img', { className: 'title-card-poster', src: card.poster || '', alt: '' }), card, () => [state.profile]),
-		el('div', { className: 'title-card-body' }, [
-			detailTrigger(el('h2', { className: 'title-card-title', textContent: card.name }), card, () => [state.profile], { focus: false }),
-			el('div', { className: 'title-card-meta' }, [
-				[card.year, card.type === 'series' ? 'Show' : 'Movie'].filter(Boolean).join(' · '),
-				...(card.watched ? [' · ', el('span', { className: 'watched', textContent: watchedLabel(card) })] : []),
-				...(card.seenBy ? [' · ', el('span', { className: 'watched', textContent: `Rated by ${card.seenBy}` })] : [])
-			]),
-			cardChips(card),
-			el('p', { className: 'title-card-overview', textContent: card.overview }),
-			scale,
-			el('div', { className: 'actions' }, [
-				el('button', { textContent: "Haven't seen", onclick: () => decide('unseen') }),
-				el('button', { textContent: 'Not interested', className: 'low', onclick: () => decide('notInterested') }),
-				...(card.watched ? [el('button', { textContent: 'Barely watched', title: 'Played briefly, no rating', onclick: () => decide('dismissed') })] : []),
-				el('button', { textContent: 'Skip', onclick: () => decide('skip') }),
-				el('button', { textContent: 'Undo', disabled: !state.undoStack.length, onclick: undo })
-			])
-		])
-	]))
-}
-
-function watchedLabel(card) {
-	return `In your Stremio history, ${new Date(card.lastWatched).toLocaleDateString()}`
-}
-
-function updateCounter() {
-	document.getElementById('counter').textContent = state.ratedThisSession
-		? `${state.ratedThisSession} rated this session`
-		: ''
-}
-
-function decide(action, rating) {
-	const card = state.queue.shift()
-	if (!card) return
-	state.undoStack.push({ card, action })
-
-	if (action === 'rate') {
-		state.ratedThisSession += 1
-		saveJudgement(card.id, { rating })
-	} else if (action === 'unseen') {
-		saveJudgement(card.id, { unseen: true })
-	} else if (action === 'notInterested') {
-		saveJudgement(card.id, { notInterested: true })
-	} else if (action === 'dismissed') {
-		saveJudgement(card.id, { dismissed: true })
-	} else {
-		state.skipped.add(card.id)
-	}
-	showCard()
-}
-
-function undo() {
-	const last = state.undoStack.pop()
-	if (!last) return
-	if (last.action === 'skip') state.skipped.delete(last.card.id)
-	else saveJudgement(last.card.id, { rating: null })
-	if (last.action === 'rate') state.ratedThisSession -= 1
-	state.queue.unshift(last.card)
-	showCard()
-}
-
-document.addEventListener('keydown', (event) => {
-	if (state.tab !== 'deck' || !state.profile || event.metaKey || event.ctrlKey || event.altKey) return
-	const key = event.key.toLowerCase()
-	if (/^[0-9]$/.test(key)) decide('rate', key === '0' ? 10 : Number(key))
-	else if (key === 'n') decide('unseen')
-	else if (key === 'x') decide('notInterested')
-	else if (key === 'd' && state.queue[0]?.watched) decide('dismissed')
-	else if (key === 's') decide('skip')
-	else if (key === 'z' || key === 'backspace') undo()
-	else return
-	event.preventDefault()
-})
-
-// Watch history
-
-async function loadHistory() {
-	const list = document.getElementById('list')
-	list.replaceChildren(el('div', { className: 'empty loading', textContent: 'Loading…' }))
-	let items
-	try {
-		items = await api(`/api/watched?${new URLSearchParams({ profile: state.profile })}`)
-	} catch (err) {
-		list.replaceChildren()
-		setStatus(`Could not load history: ${err.message}`, true)
-		return
-	}
-	if (!items.length) {
-		list.replaceChildren(historyDone())
-		return
-	}
-	list.replaceChildren(...items.map(historyRow))
-}
-
-function historyDone() {
-	return el('div', { className: 'empty', textContent: 'All caught up. Nothing left to rate.' })
-}
-
-// A rated or dismissed title leaves the list. The status line offers to
-// undo the last action, because the row is no longer there to fix it.
-function resolveHistoryRow(item, row, judgement, message) {
-	const list = document.getElementById('list')
-	const next = row.nextSibling
-	row.remove()
-	if (!list.children.length) list.append(historyDone())
-	saveJudgement(item.id, judgement)
-
-	const status = document.getElementById('status')
-	status.classList.remove('error')
-	status.replaceChildren(`${message} `, el('button', {
-		textContent: 'Undo',
-		onclick: () => {
-			saveJudgement(item.id, { rating: null })
-			list.querySelector('.empty')?.remove()
-			list.insertBefore(row, next && next.parentNode === list ? next : null)
-			setStatus('')
-		}
-	}))
-}
-
-function historyRow(item) {
-	const buttons = []
-	for (let rating = 1; rating <= 10; rating++) {
-		buttons.push(el('button', {
-			textContent: rating,
-			onclick: () => resolveHistoryRow(item, row, { rating }, `Rated ${item.name} ${rating}.`)
-		}))
-	}
-	buttons.push(el('button', {
-		textContent: '✕',
-		title: 'Dismiss: watched briefly, no rating',
-		onclick: () => resolveHistoryRow(item, row, { dismissed: true }, `Dismissed ${item.name}.`)
-	}))
-
-	const row = el('div', { className: 'row' }, [
-		el('img', { src: item.poster || '', alt: '' }),
-		el('div', { className: 'meta' }, [
-			el('div', { className: 'name' }, [item.name, el('span', { className: 'badge', textContent: item.type === 'series' ? 'Show' : 'Movie' })]),
-			el('div', {
-				className: 'sub',
-				textContent: `last watched ${item.lastWatched ? new Date(item.lastWatched).toLocaleDateString() : 'unknown'}`
-			})
-		]),
-		el('div', { className: 'mini' }, buttons)
-	])
-	return row
-}
-
-document.getElementById('refreshBtn').onclick = async () => {
-	const btn = document.getElementById('refreshBtn')
-	btn.disabled = true
-	setStatus('Rebuilding… about 30 seconds.')
-
-	try {
-		await api('/api/refresh', {})
-		let current
-		do {
-			await new Promise((resolve) => setTimeout(resolve, 2000))
-			current = await api('/api/refresh-status')
-		} while (current.running)
-
-		if (current.errors.length) setStatus(`Rebuild failed: ${current.errors.join('; ')}`, true)
-		else setStatus('Done. Recommendations updated. Reopen the Stremio board to see them.')
-	} catch (err) {
-		setStatus(`Rebuild failed: ${err.message}`, true)
-	} finally {
-		btn.disabled = false
-	}
-}
-
-</script>
 <script src="dpad.js"></script>
 <script src="emblems.js"></script>
 <script src="media.js"></script>
 <script src="detail.js"></script>
+<script src="stage.js"></script>
+<script src="rate.js"></script>
+<script src="history.js"></script>
 <script src="feedback.js"></script>
 <script src="formats.js"></script>
 <script src="questions.js"></script>

@@ -1,7 +1,7 @@
 // The Drop-in tab: one question per show the household knows, "can you drop
 // into any episode?". The answers put a show in the Drop-in or the in-order
 // Stremio row, and later measure the format rule. It uses state, api(), el()
-// and setStatus() from rate.html.
+// and setStatus() from rate.js, and renderStage() from stage.js.
 //
 // A card never shows the rule's guess, so the answer is not anchored on it.
 
@@ -44,7 +44,7 @@ async function loadFormats() {
 	formatDeck.queue = []
 	formatDeck.handled = new Set()
 	formatDeck.undoStack = []
-	document.getElementById('formatCard').replaceChildren(el('div', { className: 'empty loading', textContent: 'Loading…' }))
+	stageEmpty(document.getElementById('formatCard'), 'Loading…', true)
 	await fetchFormats()
 	renderFormats()
 }
@@ -55,30 +55,20 @@ function renderFormats() {
 	const container = document.getElementById('formatCard')
 	const card = formatDeck.queue[0]
 	if (!card) {
-		container.replaceChildren(el('div', { className: 'empty', textContent: 'No more shows to label. Rate or watch more shows to add some.' }))
+		stageEmpty(container, 'No more shows to label. Rate or watch more shows to add some.')
 		return
 	}
 	if (formatDeck.queue.length < FORMAT_REFILL_BELOW) fetchFormats()
 
-	const [media, player] = mediaControls(card)
-	container.replaceChildren(el('article', { className: 'title-card title-card--hero compact' }, [
-		el('img', { className: 'title-card-poster', src: card.poster, alt: '' }),
-		el('div', { className: 'title-card-body' }, [
-			progress ? el('div', { className: 'progress' }, [el('div', { style: `width: ${Math.min(100, (100 * progress.done) / progress.target)}%` })]) : '',
-			el('h2', { className: 'title-card-title', textContent: card.name }),
-			el('div', { className: 'title-card-meta', textContent: [card.year, 'Show'].filter(Boolean).join(' · ') }),
-			el('p', { className: 'title-card-overview', textContent: card.overview }),
-			media,
-			player,
-			el('div', { className: 'verdict-label eyebrow', textContent: 'Can you start on any episode?' }),
-			el('div', { className: 'verdicts formats' }, FORMAT_ANSWERS.map((answer) =>
-				el('button', { textContent: answer.label, onclick: () => decideFormat(answer) }))),
-			el('div', { className: 'actions' }, [
-				el('button', { textContent: 'Skip', onclick: skipFormat }),
-				el('button', { textContent: 'Undo', disabled: !formatDeck.undoStack.length, onclick: undoFormat })
-			])
-		])
-	]))
+	renderStage(container, {
+		card,
+		media: true,
+		progress: progress ? (100 * progress.done) / progress.target : null,
+		prompt: 'Can you start on any episode?',
+		controls: answerRow(FORMAT_ANSWERS.map((answer) => ({ label: answer.label, onclick: () => decideFormat(answer) })), 'answers-3'),
+		secondary: [quietButton('Skip', skipFormat)],
+		upNext: formatDeck.queue.slice(1)
+	})
 }
 
 function decideFormat(answer) {
@@ -88,6 +78,7 @@ function decideFormat(answer) {
 	formatDeck.handled.add(card.id)
 	formatDeck.undoStack.push({ card, format: answer.format })
 	if (formatDeck.progress && answer.format !== 'unsure') formatDeck.progress.done += 1
+	actionToast(`${card.name}: ${answer.label.toLowerCase()}`, undoFormat)
 	renderFormats()
 }
 
@@ -101,6 +92,7 @@ function skipFormat() {
 function undoFormat() {
 	const last = formatDeck.undoStack.pop()
 	if (!last) return
+	setStatus('')
 	saveFormat(last.card.id, null)
 	formatDeck.handled.delete(last.card.id)
 	formatDeck.queue.unshift(last.card)

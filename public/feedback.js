@@ -1,5 +1,5 @@
 // The Feedback tab. It uses state, api(), el(), setStatus(), saveJudgement(),
-// loadSetting() and saveSetting() from rate.html.
+// loadSetting() and saveSetting() from rate.js, and renderStage() from stage.js.
 //
 // Following the elicitation research, a card never shows a predicted score
 // or the reason for a pick (people anchor on them), and engine picks look
@@ -58,7 +58,7 @@ async function loadFeedback() {
 	})
 	document.getElementById('feedbackNote').textContent = MODE_NOTES[feedback.mode]
 	resetFeedback()
-	document.getElementById('feedbackCard').replaceChildren(el('div', { className: 'empty loading', textContent: 'Loading…' }))
+	stageEmpty(document.getElementById('feedbackCard'), 'Loading…', true)
 	await fetchFeedback()
 	renderFeedback()
 }
@@ -74,36 +74,26 @@ function renderFeedback() {
 		const message = feedback.mode === 'test'
 			? (progress ? 'Test set done. Thanks! Switch to Picks.' : 'The test set is built on the next refresh.')
 			: 'No more picks right now. They refill after the next rebuild.'
-		container.replaceChildren(el('div', { className: 'empty', textContent: message }))
+		stageEmpty(container, message)
 		return
 	}
 	if (feedback.queue.length < REFILL_BELOW) fetchFeedback()
 
-	const [media, player] = mediaControls(card)
-	const buttons = (group) => el('div', { className: `verdicts ${group}` }, VERDICTS
-		.filter((verdict) => verdict.group === group)
-		.map((verdict) => el('button', { textContent: verdict.label, className: verdict.className, onclick: () => decideFeedback(verdict) })))
+	const group = (name, label) => el('div', { className: 'answer-group' }, [
+		el('div', { className: 'answer-group-label', textContent: label }),
+		answerRow(VERDICTS
+			.filter((verdict) => verdict.group === name)
+			.map((verdict) => ({ ...verdict, onclick: () => decideFeedback(verdict) })))
+	])
 
-	container.replaceChildren(el('article', { className: 'title-card title-card--hero compact' }, [
-		detailTrigger(el('img', { className: 'title-card-poster', src: card.poster, alt: '' }), card, () => [state.profile]),
-		el('div', { className: 'title-card-body' }, [
-			progress ? el('div', { className: 'progress' }, [el('div', { style: `width: ${(100 * progress.done) / progress.total}%` })]) : '',
-			detailTrigger(el('h2', { className: 'title-card-title', textContent: card.name }), card, () => [state.profile], { focus: false }),
-			el('div', { className: 'title-card-meta', textContent: [card.year, card.type === 'series' ? 'Show' : 'Movie'].filter(Boolean).join(' · ') }),
-			el('p', { className: 'title-card-overview', textContent: card.overview }),
-			cardChips(card),
-			media,
-			player,
-			el('div', { className: 'verdict-label eyebrow', textContent: 'Seen it' }),
-			buttons('seen'),
-			el('div', { className: 'verdict-label eyebrow', textContent: "Haven't seen it" }),
-			buttons('unseen'),
-			el('div', { className: 'actions' }, [
-				el('button', { textContent: 'Skip', onclick: skipFeedback }),
-				el('button', { textContent: 'Undo', disabled: !feedback.undoStack.length, onclick: undoFeedback })
-			])
-		])
-	]))
+	renderStage(container, {
+		card,
+		media: true,
+		progress: progress ? (100 * progress.done) / progress.total : null,
+		controls: el('div', { className: 'answer-groups' }, [group('seen', 'Seen it'), group('unseen', "Haven't seen it")]),
+		secondary: [quietButton('Skip', skipFeedback)],
+		upNext: feedback.queue.slice(1)
+	})
 }
 
 function decideFeedback(verdict) {
@@ -115,6 +105,7 @@ function decideFeedback(verdict) {
 	feedback.handled.add(card.id)
 	feedback.undoStack.push(card)
 	if (feedback.progress) feedback.progress.done += 1
+	actionToast(`${card.name}: ${verdict.label.toLowerCase()}`, undoFeedback)
 	renderFeedback()
 }
 
@@ -128,6 +119,7 @@ function skipFeedback() {
 function undoFeedback() {
 	const card = feedback.undoStack.pop()
 	if (!card) return
+	setStatus('')
 	saveJudgement(card.id, { rating: null })
 	feedback.handled.delete(card.id)
 	feedback.queue.unshift(card)

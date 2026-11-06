@@ -8,3 +8,4 @@ engine/.venv/
 engine/.pytest-tmp/
 __pycache__/
 .worktrees/
+.scratch/

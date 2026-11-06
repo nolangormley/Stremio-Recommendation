@@ -1,0 +1,254 @@
+// The /rate page: profiles, mode tabs and the Quick-fire deck. The other modes
+// are in history.js, feedback.js and formats.js, and all of them draw their
+// title with renderStage() from stage.js.
+
+const BATCH = 20
+const PREFETCH_BELOW = 6
+
+const state = {
+	profile: loadSetting('profile'),
+	tab: loadSetting('tab') || 'deck',
+	type: loadSetting('type') || '',
+	queue: [],
+	skipped: new Set(),
+	undoStack: [],
+	ratedThisSession: 0,
+	fetching: null,
+	exhausted: false
+}
+
+function loadSetting(key) {
+	try { return localStorage.getItem(key) } catch { return null }
+}
+
+function saveSetting(key, value) {
+	try { localStorage.setItem(key, value) } catch {}
+}
+
+function el(tag, props = {}, children = []) {
+	const node = Object.assign(document.createElement(tag), props)
+	for (const child of children) node.append(child)
+	return node
+}
+
+function setStatus(message, isError = false) {
+	const status = document.getElementById('status')
+	status.textContent = message
+	status.classList.toggle('error', isError)
+}
+
+async function api(path, body) {
+	const res = await fetch(path, body === undefined ? {} : {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify(body)
+	})
+	const data = await res.json()
+	if (!res.ok) throw new Error(data.error || res.statusText)
+	return data
+}
+
+function saveJudgement(id, judgement) {
+	return api('/api/ratings', { profile: state.profile, id, ...judgement })
+		.catch((err) => setStatus(`Could not save: ${err.message}`, true))
+}
+
+// Profiles
+
+async function renderProfiles() {
+	const profiles = await api('/api/profiles')
+	if (!profiles.includes(state.profile)) state.profile = profiles[0] || null
+
+	const container = document.getElementById('profiles')
+	container.replaceChildren(...profiles.map((name) => el('button', {
+		className: `person${name === state.profile ? ' active' : ''}`,
+		title: `Rate as ${name}`,
+		ariaPressed: String(name === state.profile),
+		onclick: () => selectProfile(name)
+	}, [el('span', { className: 'person-initial', textContent: name[0].toUpperCase() }), el('span', { className: 'person-name', textContent: name })])))
+
+	document.getElementById('setup').hidden = Boolean(state.profile)
+	document.getElementById('app').hidden = !state.profile
+}
+
+async function selectProfile(name) {
+	state.profile = name
+	saveSetting('profile', name)
+	resetDeck()
+	await renderProfiles()
+	renderTab()
+}
+
+document.getElementById('addProfile').onclick = async () => {
+	const name = prompt('Name')
+	if (!name) return
+	try {
+		await api('/api/profiles', { name })
+		await selectProfile(name.trim())
+	} catch (err) {
+		setStatus(err.message, true)
+	}
+}
+
+// Tabs
+
+function renderTab() {
+	document.querySelectorAll('[data-tab]').forEach((btn) => btn.classList.toggle('active', btn.dataset.tab === state.tab))
+	document.getElementById('deckView').hidden = state.tab !== 'deck'
+	document.getElementById('historyView').hidden = state.tab !== 'history'
+	document.getElementById('feedbackView').hidden = state.tab !== 'feedback'
+	document.getElementById('formatsView').hidden = state.tab !== 'formats'
+	setStatus('')
+	if (state.tab === 'deck') showCard()
+	else if (state.tab === 'history') loadHistory()
+	else if (state.tab === 'feedback') loadFeedback()
+	else loadFormats()
+}
+
+document.querySelectorAll('[data-tab]').forEach((btn) => {
+	btn.onclick = () => {
+		state.tab = btn.dataset.tab
+		saveSetting('tab', state.tab)
+		renderTab()
+	}
+})
+
+// Quick-fire deck
+
+function resetDeck() {
+	state.queue = []
+	state.skipped = new Set()
+	state.undoStack = []
+	state.exhausted = false
+}
+
+function renderTypes() {
+	document.querySelectorAll('[data-type]').forEach((btn) => btn.classList.toggle('active', btn.dataset.type === state.type))
+}
+
+document.querySelectorAll('[data-type]').forEach((btn) => {
+	btn.onclick = () => {
+		state.type = btn.dataset.type
+		saveSetting('type', state.type)
+		resetDeck()
+		renderTypes()
+		showCard()
+	}
+})
+
+// The server returns the first unjudged cards in a fixed order, so the page
+// asks for enough extra to cover the cards it already holds or skipped.
+function fetchCards() {
+	if (state.fetching || state.exhausted) return state.fetching
+	const held = new Set([...state.skipped, ...state.queue.map((card) => card.id)])
+	const params = new URLSearchParams({ profile: state.profile, count: BATCH + held.size })
+	if (state.type) params.set('type', state.type)
+
+	state.fetching = api(`/api/deck?${params}`)
+		.then((cards) => {
+			const fresh = cards.filter((card) => !held.has(card.id))
+			if (!fresh.length) state.exhausted = true
+			state.queue.push(...fresh)
+			for (const card of fresh.slice(0, 3)) if (card.poster) new Image().src = card.poster
+		})
+		.catch((err) => setStatus(`Could not load titles: ${err.message}`, true))
+		.finally(() => { state.fetching = null })
+	return state.fetching
+}
+
+async function showCard() {
+	renderTypes()
+	updateCounter()
+	const container = document.getElementById('card')
+
+	if (!state.queue.length) {
+		stageEmpty(container, 'Loading…', true)
+		await fetchCards()
+	}
+	if (state.queue.length < PREFETCH_BELOW) fetchCards()
+
+	const card = state.queue[0]
+	if (!card) {
+		stageEmpty(container, 'Nothing left to rate here. Try another filter.')
+		return
+	}
+
+	renderStage(container, {
+		card,
+		eyebrow: deckEyebrow(card),
+		media: true,
+		controls: ratingStrip((rating) => decide('rate', rating)),
+		secondary: [
+			quietButton("Haven't seen", () => decide('unseen')),
+			quietButton('Not interested', () => decide('notInterested')),
+			...(card.watched ? [quietButton('Barely watched', () => decide('dismissed'), 'Played briefly, no rating')] : []),
+			quietButton('Skip', () => decide('skip'))
+		],
+		upNext: state.queue.slice(1)
+	})
+}
+
+function deckEyebrow(card) {
+	if (card.watched) return `In your Stremio history · ${new Date(card.lastWatched).toLocaleDateString()}`
+	if (card.seenBy) return `Rated by ${card.seenBy}`
+	return ''
+}
+
+function updateCounter() {
+	document.getElementById('counter').textContent = state.ratedThisSession
+		? `${state.ratedThisSession} rated this session`
+		: ''
+}
+
+const DECK_TOASTS = {
+	rate: (card, rating) => `Rated ${card.name} ${rating}`,
+	unseen: (card) => `${card.name}: haven't seen`,
+	notInterested: (card) => `${card.name}: not interested`,
+	dismissed: (card) => `${card.name}: barely watched`,
+	skip: (card) => `Skipped ${card.name}`
+}
+
+function decide(action, rating) {
+	const card = state.queue.shift()
+	if (!card) return
+	state.undoStack.push({ card, action })
+
+	if (action === 'rate') {
+		state.ratedThisSession += 1
+		saveJudgement(card.id, { rating })
+	} else if (action === 'unseen') {
+		saveJudgement(card.id, { unseen: true })
+	} else if (action === 'notInterested') {
+		saveJudgement(card.id, { notInterested: true })
+	} else if (action === 'dismissed') {
+		saveJudgement(card.id, { dismissed: true })
+	} else {
+		state.skipped.add(card.id)
+	}
+	actionToast(DECK_TOASTS[action](card, rating), undo)
+	showCard()
+}
+
+function undo() {
+	const last = state.undoStack.pop()
+	if (!last) return
+	setStatus('')
+	if (last.action === 'skip') state.skipped.delete(last.card.id)
+	else saveJudgement(last.card.id, { rating: null })
+	if (last.action === 'rate') state.ratedThisSession -= 1
+	state.queue.unshift(last.card)
+	showCard()
+}
+
+document.addEventListener('keydown', (event) => {
+	if (state.tab !== 'deck' || !state.profile || event.metaKey || event.ctrlKey || event.altKey) return
+	const key = event.key.toLowerCase()
+	if (/^[0-9]$/.test(key)) decide('rate', key === '0' ? 10 : Number(key))
+	else if (key === 'n') decide('unseen')
+	else if (key === 'x') decide('notInterested')
+	else if (key === 'd' && state.queue[0]?.watched) decide('dismissed')
+	else if (key === 's') decide('skip')
+	else if (key === 'z' || key === 'backspace') undo()
+	else return
+	event.preventDefault()
+})

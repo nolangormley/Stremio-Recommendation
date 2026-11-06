@@ -1,5 +1,5 @@
-// The questions card: open questions from the Picks Lab worker, shown above
-// the tabs. It uses state, api(), el() and setStatus() from rate.html.
+// Open questions from the Picks Lab worker, in the #inbox dialog. The inbox
+// button in the top bar shows how many are open. It uses state, api(), el() and setStatus() from rate.js.
 
 async function loadQuestions() {
 	const container = document.getElementById('questions')
@@ -11,7 +11,18 @@ async function loadQuestions() {
 		return
 	}
 	container.replaceChildren(...open.map(questionCard))
+	updateInbox()
 }
+
+function updateInbox() {
+	const count = document.querySelectorAll('#questions .question:not(.answered)').length
+	const button = document.getElementById('inboxBtn')
+	button.hidden = !count
+	button.textContent = count === 1 ? '1 question for you' : `${count} questions for you`
+	if (!count && document.getElementById('inbox').open) document.getElementById('inbox').close()
+}
+
+document.getElementById('inboxBtn').onclick = () => document.getElementById('inbox').showModal()
 
 function questionCard(question) {
 	const textInput = el('input', { type: 'text', placeholder: 'Or say it in your own words', maxLength: 500 })
@@ -38,8 +49,12 @@ async function sendAnswer(question, card, answer) {
 	card.querySelectorAll('button, input').forEach((control) => { control.disabled = true })
 	try {
 		await api(`/api/questions/${encodeURIComponent(question.id)}/answer`, { ...answer, profile: state.profile })
+		card.classList.add('answered')
 		card.replaceChildren(el('div', { className: 'question-done', textContent: 'Thanks. The worker reads this on its next run.' }))
-		setTimeout(() => card.remove(), 3000)
+		setTimeout(() => {
+			card.remove()
+			updateInbox()
+		}, 2000)
 	} catch (err) {
 		card.querySelectorAll('button, input').forEach((control) => { control.disabled = false })
 		setStatus(`Could not send the answer: ${err.message}`, true)
