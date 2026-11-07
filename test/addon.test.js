@@ -10,6 +10,10 @@ fs.writeFileSync(path.join(cacheDir, 'engine-picks.json'), JSON.stringify({
 	profiles: { alex: { movie: [{ id: 'tt1', name: 'One', year: 2001, score: 1, because: ['Seed'] }], series: [] }, sam: { movie: [], series: [] } },
 	household: { movie: [], series: [] }
 }))
+fs.writeFileSync(path.join(cacheDir, 'ucm.json'), JSON.stringify({
+	fetched_at: new Date().toISOString(),
+	items: { tt1: { imdb_id: 'tt1', ucm_id: 1, flags: ['sexual_harassment'], url: 'https://www.unconsentingmedia.org/items/1' } }
+}))
 const addon = require('../addon')
 
 test('the manifest has the engine catalogs for each profile and the household, then the search catalogs', () => {
@@ -27,4 +31,17 @@ test('engine catalogs serve the engine picks', async () => {
 test('an unknown catalog is empty', async () => {
 	const { metas } = await addon.get('catalog', 'movie', 'dashboard-movies', {})
 	assert.deepEqual(metas, [])
+})
+
+test('the manifest offers the harassment setting on a Configure page', () => {
+	assert.equal(addon.manifest.behaviorHints.configurable, true)
+	assert.deepEqual(addon.manifest.config.map((field) => [field.key, field.default]), [['harassment', "Don't flag"]])
+})
+
+test('the harassment setting decides whether a harassment-only title gets a warning', async () => {
+	const metasWith = async (config) => (await addon.get('catalog', 'movie', 'graph-movie-profile-alex', {}, config)).metas[0]
+	assert.equal((await metasWith({})).description, 'Because you liked Seed.')
+	assert.equal((await metasWith({ harassment: "Don't flag" })).description, 'Because you liked Seed.')
+	const flagged = await metasWith({ harassment: 'Implied' })
+	assert.match(flagged.description, /^Warning: implied or mentioned rape or sexual assault \(Unconsenting Media: sexual harassment\)\./)
 })

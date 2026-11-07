@@ -75,3 +75,10 @@ test('runSync runs the engine command and logs its summary', async () => {
 	assert.deepEqual(calls[0][1].slice(2, 6), ['run', 'engine', 'ucm', '--cache'])
 	assert.deepEqual(lines, ['Unconsenting Media sync: ucm: 13,000 entries with an IMDb id, 271 requests | content_warnings: 1 titles flagged'])
 })
+
+test('a harassment level lets harassment decide, after the more severe flags', () => {
+	assert.equal(ucm.verdict(record('tt1', 'sexual_harassment'), { harassment: 'implied' }).level, 'implied')
+	assert.equal(ucm.verdict(record('tt1', 'sexual_harassment', 'rape_mentioned'), { harassment: 'sexual_assault' }).level, 'sexual_assault')
+	assert.equal(ucm.verdict(record('tt1', 'sexual_harassment', 'rape_onscreen'), { harassment: 'sexual_assault' }).level, 'rape')
+	assert.equal(ucm.verdict(record('tt1', 'sexual_harassment'), { harassment: null }), null)
+})

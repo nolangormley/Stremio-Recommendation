@@ -3,12 +3,13 @@ const cache = require('./lib/cache')
 const engine = require('./lib/engine')
 const ratings = require('./lib/ratings')
 const similar = require('./lib/similar')
+const { MANIFEST_CONFIG, warningOptions } = require('./lib/addonConfig')
 
 // The engine catalogs come from the profiles that exist at startup. A new
 // profile needs a restart, and Stremio must reinstall the addon to see it.
 const manifest = {
 	id: 'community.dashboard',
-	version: '0.5.0',
+	version: '0.6.0',
 	name: 'Dashboard',
 	description: 'Personal picks from the household graph engine, one row per profile and kind',
 	// Local dev only — swap for a real logo before publishing.
@@ -16,15 +17,17 @@ const manifest = {
 	resources: ['catalog'],
 	types: ['movie', 'series'],
 	catalogs: [...engine.catalogsFor(ratings.listProfiles()), ...similar.SEARCH_CATALOGS],
+	config: MANIFEST_CONFIG,
 	behaviorHints: {
-		configurable: false
+		configurable: true
 	}
 }
 
 const builder = new addonBuilder(manifest)
 
-builder.defineCatalogHandler(async ({ id, extra }) => ({
-	metas: (await similar.searchMetas(id, extra)) ?? engine.metasFor(id, cache.read(engine.PICKS_FILE)) ?? []
-}))
+builder.defineCatalogHandler(async ({ id, extra, config }) => {
+	const options = warningOptions(config)
+	return { metas: (await similar.searchMetas(id, extra, options)) ?? engine.metasFor(id, cache.read(engine.PICKS_FILE), new Date(), options) ?? [] }
+})
 
 module.exports = builder.getInterface()
