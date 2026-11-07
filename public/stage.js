@@ -15,7 +15,7 @@ const TOAST_MS = 5000
 const RATING_BUCKETS = [
 	{ label: 'Didn’t like it', hint: 'or quit early', from: 1, to: 4 },
 	{ label: 'It was fine', hint: 'finished it', from: 5, to: 7 },
-	{ label: 'Loved it', hint: 'would recommend', from: 8, to: 10 }
+	{ label: 'Loved it', hint: 'a favorite', from: 8, to: 10 }
 ]
 const TWO_TAP = typeof matchMedia === 'function' && matchMedia('(hover: none) and (pointer: coarse)').matches
 
