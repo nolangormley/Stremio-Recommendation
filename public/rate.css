@@ -230,6 +230,30 @@
 .rating-word { min-height: 1.5rem; font-size: var(--text-sm); font-weight: 600; color: var(--muted); }
 .rating-anchors { min-height: 1.25rem; margin-top: calc(-1 * var(--space-2)); font-size: var(--text-xs); color: var(--faint); }
 
+/* Touch screens: a bucket first, then a score in it with an anchor title. */
+
+.bucket-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+.bucket-scores { display: grid; gap: var(--space-2); }
+.bucket-row button, .bucket-scores button {
+	display: grid;
+	gap: 0.125rem;
+	min-height: 3.5rem;
+	padding: var(--space-2) var(--space-3);
+	background: hsl(var(--hue) 72% 58% / 0.16);
+	border-color: hsl(var(--hue) 72% 58% / 0.55);
+	color: var(--text);
+}
+.bucket-scores button { text-align: left; }
+.bucket-row span, .bucket-scores span {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: var(--text-xs);
+	font-weight: 400;
+	color: var(--muted);
+}
+
 /* "Which did you like more?": two posters side by side. */
 
 .stage-pair { background: var(--surface); }

@@ -4,4 +4,5 @@
 `tempCache.js` points `CACHE_DIR` at a temporary folder in this directory before the lib modules load.
 The deck tests use a fake TMDB client, so they make no network calls.
 The D-pad tests load `public/dpad.js` directly; it exports its geometry functions under Node.
+The stage tests load `public/stage.js` the same way to check that the rating buckets cover 1-10.
 The DDD tests use fake engine runs and fake records, and the poster tests a fake metahub fetch, so no test calls DDD or metahub.

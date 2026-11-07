@@ -8,6 +8,19 @@ const RATING_WORDS = ['Awful', 'Bad', 'Poor', 'Weak', 'Okay', 'Decent', 'Good', 
 const UP_NEXT = 4
 const TOAST_MS = 5000
 
+// Touch screens rate in two taps: a bucket, then a score in it. A bucket first spreads
+// scores more than one 1-10 bar, and the second step has room for an anchor title
+// under each score, which a phone cannot show on hover. Remote controls report
+// pointer: none, so a TV keeps the bar.
+const RATING_BUCKETS = [
+	{ label: 'Didn’t like it', hint: 'or quit early', from: 1, to: 4 },
+	{ label: 'It was fine', hint: 'finished it', from: 5, to: 7 },
+	{ label: 'Loved it', hint: 'would recommend', from: 8, to: 10 }
+]
+const TWO_TAP = typeof matchMedia === 'function' && matchMedia('(hover: none) and (pointer: coarse)').matches
+
+const scoreHue = (score) => Math.round(((score - 1) / 9) * 135)
+
 function backdropUrl(card) {
 	return `https://images.metahub.space/background/medium/${card.id}/img`
 }
@@ -71,12 +84,13 @@ function scoreAnchors(card, score) {
 // before it and names the score, so the scale reads as one bar, not ten buttons.
 // With a card, it also names titles the profile already gave that score.
 function ratingStrip(onRate, card) {
+	if (TWO_TAP) return bucketStrip(onRate, card)
 	const word = el('div', { className: 'rating-word', textContent: 'Rate it 1 to 10' })
 	const anchorLine = el('div', { className: 'rating-anchors' })
 	const segments = RATING_WORDS.map((label, index) => el('button', {
 		textContent: index + 1,
 		title: `${index + 1} · ${label}`,
-		style: `--hue: ${Math.round((index / 9) * 135)}`,
+		style: `--hue: ${scoreHue(index + 1)}`,
 		onclick: () => onRate(index + 1)
 	}))
 	const light = (count) => {
@@ -97,6 +111,32 @@ function ratingStrip(onRate, card) {
 		if (!bar.contains(event.relatedTarget)) light(0)
 	})
 	return el('div', { className: 'rating-strip' }, [bar, word, anchorLine])
+}
+
+// The two-tap version of the rating strip: three buckets, then the scores of the
+// chosen bucket, each with one title the profile already gave that score.
+function bucketStrip(onRate, card) {
+	const strip = el('div', { className: 'rating-strip' })
+	const choice = (score, children, onclick) => el('button', { style: `--hue: ${scoreHue(score)}`, onclick }, children)
+	const showBuckets = () => strip.replaceChildren(el('div', { className: 'bucket-row' }, RATING_BUCKETS.map((bucket) =>
+		choice((bucket.from + bucket.to) / 2, [
+			el('strong', { textContent: bucket.label }),
+			el('span', { textContent: bucket.hint })
+		], () => showScores(bucket)))))
+	const showScores = (bucket) => {
+		const scores = Array.from({ length: bucket.to - bucket.from + 1 }, (_, offset) => bucket.from + offset)
+		strip.replaceChildren(
+			el('div', { className: 'bucket-scores' }, scores.map((score) => {
+				const anchor = card ? scoreAnchors(card, score)[0] : null
+				return choice(score, [
+					el('strong', { textContent: `${score} · ${RATING_WORDS[score - 1]}` }),
+					...(anchor ? [el('span', { textContent: `like ${anchor.name}` })] : [])
+				], () => onRate(score))
+			})),
+			quietButton('Back', showBuckets))
+	}
+	showBuckets()
+	return strip
 }
 
 // A row of answer buttons; each option is { label, className, onclick }.
@@ -131,3 +171,5 @@ function stageEmpty(container, message, loading = false) {
 		el('div', { className: 'empty' + (loading ? ' loading' : ''), textContent: message })
 	]))
 }
+
+if (typeof module !== 'undefined') module.exports = { RATING_WORDS, RATING_BUCKETS }
