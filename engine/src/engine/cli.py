@@ -8,7 +8,7 @@ from pathlib import Path
 
 import duckdb
 
-from engine import content_warnings, ddd, evaluate, fit, formats, graph, imdb, live, movielens, picks_json, recommend, tmdb, vibes
+from engine import content_warnings, ddd, evaluate, fit, formats, graph, imdb, live, movielens, picks_json, recommend, tmdb, ucm, vibes
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 RAW_DIR = DATA_DIR / "raw"
@@ -19,6 +19,7 @@ WATCHED_PATH = DATA_DIR.parents[1] / ".cache" / "engine-exclude.json"
 HISTORY_PATH = DATA_DIR.parents[1] / ".cache" / "engine-history.json"
 FORMAT_LABELS_PATH = DATA_DIR.parents[1] / ".cache" / "format-labels.json"
 DDD_CACHE_PATH = DATA_DIR.parents[1] / ".cache" / "ddd"
+UCM_CACHE_PATH = DATA_DIR.parents[1] / ".cache" / "ucm.json"
 PICKS_PATH = DATA_DIR.parents[1] / ".cache" / "engine-picks.json"
 
 
@@ -187,11 +188,11 @@ def ddd_session(pause: float, reserve: int) -> ddd.Session:
     return ddd.Session(ddd.make_fetch(api_key), pause=pause, reserve=reserve)
 
 
-def build_warnings(cache_dir: Path) -> None:
+def build_warnings(cache_dir: Path, ucm_cache: Path = UCM_CACHE_PATH) -> None:
     with duckdb.connect(DB_PATH) as con:
-        counts = content_warnings.build(con, ddd.read_records(cache_dir))
+        counts = content_warnings.build(con, ddd.read_records(cache_dir), ucm.read_items(ucm_cache))
     print(f"content_warnings: {counts[content_warnings.TMDB_KEYWORD]:,} titles flagged by TMDB keywords, "
-          f"{counts[content_warnings.DDD_SOURCE]:,} by DDD votes")
+          f"{counts[content_warnings.DDD_SOURCE]:,} by DDD votes, {counts[content_warnings.UCM_SOURCE]:,} by Unconsenting Media")
 
 
 def run_ddd_backfill(cache_dir: Path, limit: int, picks_path: Path | None, pause: float, reserve: int) -> None:
@@ -210,6 +211,23 @@ def run_ddd_backfill(cache_dir: Path, limit: int, picks_path: Path | None, pause
         except duckdb.IOException as error:
             # The addon's catalog run holds the database for a few seconds; the next run rebuilds the rows.
             print(f"content_warnings not rebuilt: {error}")
+
+
+def run_ucm_sync(cache_path: Path, ddd_cache: Path, pause: float, force: bool) -> None:
+    """Download all Unconsenting Media entries when the cache is stale, then rebuild content_warnings."""
+    base_url = os.environ.get("UCM_API_URL")
+    if not base_url:
+        raise SystemExit("set UCM_API_URL, for example: uv run --env-file ../.env engine ucm")
+    if not force and ucm.is_fresh(cache_path, datetime.now(UTC)):
+        print(f"ucm: {cache_path} is fresh, nothing to fetch")
+        return
+    data = ucm.sync(ucm.make_fetch(base_url, os.environ.get("UCM_API_KEY")), pause)
+    ucm.write_cache(cache_path, data)
+    print(f"ucm: {len(data['items']):,} entries with an IMDb id, {data['requests']} requests", flush=True)
+    try:
+        build_warnings(ddd_cache, cache_path)
+    except duckdb.IOException as error:
+        print(f"content_warnings not rebuilt: {error}")
 
 
 def run_ddd_fetch(cache_dir: Path, titles_json: str, pause: float, reserve: int) -> None:
@@ -254,8 +272,15 @@ def main() -> None:
     commands.add_parser("vibes", help="tag every title with one or two mood words from its TMDB text")
     classify = commands.add_parser("formats", help="classify each series as drop-in, in order, or anthology")
     classify.add_argument("--labels", type=Path, default=FORMAT_LABELS_PATH, help="compare the rule with these Drop-in tab answers")
-    flag = commands.add_parser("warnings", help="flag content warnings (sexual assault) from TMDB keywords and cached DDD votes")
+    flag = commands.add_parser("warnings", help="flag content warnings (sexual assault) from TMDB keywords, cached DDD votes and Unconsenting Media entries")
     flag.add_argument("--ddd-cache", type=Path, default=DDD_CACHE_PATH)
+    flag.add_argument("--ucm-cache", type=Path, default=UCM_CACHE_PATH)
+
+    sync = commands.add_parser("ucm", help="download the Unconsenting Media entries when the cache is stale (needs UCM_API_URL)")
+    sync.add_argument("--cache", type=Path, default=UCM_CACHE_PATH)
+    sync.add_argument("--ddd-cache", type=Path, default=DDD_CACHE_PATH)
+    sync.add_argument("--pause", type=float, default=3.5, help="seconds between requests (the API allows 20 per minute)")
+    sync.add_argument("--force", action="store_true", help="download also when the cache is fresh")
 
     backfill = commands.add_parser("ddd", help="fetch Does The Dog Die votes for the pool, slowly (needs DDD_API_KEY)")
     backfill.add_argument("--cache-dir", type=Path, default=DDD_CACHE_PATH)
@@ -376,7 +401,9 @@ def main() -> None:
                 for name, label, rule in report["misses"]:
                     print(f"  {name}: labelled {label}, classified {rule}")
     elif args.command == "warnings":
-        build_warnings(args.ddd_cache)
+        build_warnings(args.ddd_cache, args.ucm_cache)
+    elif args.command == "ucm":
+        run_ucm_sync(args.cache, args.ddd_cache, args.pause, args.force)
     elif args.command == "ddd":
         run_ddd_backfill(args.cache_dir, args.limit, args.picks, args.pause, args.reserve)
     elif args.command == "ddd-fetch":

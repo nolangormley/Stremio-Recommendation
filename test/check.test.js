@@ -85,7 +85,8 @@ test('checkTitles flags movies and series from their TMDB keywords, and skips pe
 			rottenTomatoes: 'https://www.rottentomatoes.com/search?search=The%20Accused'
 		},
 		label: null,
-		ddd: null
+		ddd: null,
+		ucm: null
 	})
 	assert.equal(show.type, 'series')
 	assert.equal(show.id, 'tt200')

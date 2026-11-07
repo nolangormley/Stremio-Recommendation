@@ -6,7 +6,7 @@ const { useTempCache } = require('./tempCache')
 
 const cacheDir = useTempCache()
 const overrides = require('../lib/warningOverrides')
-const ddd = require('../lib/ddd')
+const { resolveWarnings, withWarningSources } = require('../lib/warningSources')
 
 const keywordWarning = { topic: 'sexual assault', level: 'rape', source: 'TMDB keyword: rape' }
 
@@ -23,19 +23,19 @@ test('parseOverride accepts the levels, "none" and null', () => {
 
 test('a household label replaces the warnings, "none" removes them, and null clears the label', () => {
 	overrides.saveOverride('tt1', 'sexual_assault', 'ngormley')
-	assert.deepEqual(ddd.resolveWarnings('tt1', [keywordWarning]), [{ topic: 'sexual assault', level: 'sexual_assault', source: 'household label (ngormley)' }])
+	assert.deepEqual(resolveWarnings('tt1', [keywordWarning]), [{ topic: 'sexual assault', level: 'sexual_assault', source: 'household label (ngormley)' }])
 
 	overrides.saveOverride('tt1', 'none', 'ngormley')
-	assert.deepEqual(ddd.resolveWarnings('tt1', [keywordWarning]), [])
-	assert.deepEqual(ddd.resolveWarnings('tt2', [keywordWarning]), [keywordWarning])
+	assert.deepEqual(resolveWarnings('tt1', [keywordWarning]), [])
+	assert.deepEqual(resolveWarnings('tt2', [keywordWarning]), [keywordWarning])
 
 	overrides.saveOverride('tt1', null, 'ngormley')
-	assert.deepEqual(ddd.resolveWarnings('tt1', [keywordWarning]), [keywordWarning])
+	assert.deepEqual(resolveWarnings('tt1', [keywordWarning]), [keywordWarning])
 })
 
-test('withDdd carries the household label for the pages', () => {
+test('withWarningSources carries the household label for the pages', () => {
 	overrides.saveOverride('tt1', 'implied', 'sam')
-	const [labeled, plain] = ddd.withDdd([{ id: 'tt1', warnings: [] }, { id: 'tt2' }])
+	const [labeled, plain] = withWarningSources([{ id: 'tt1', warnings: [] }, { id: 'tt2' }])
 	assert.equal(labeled.label, 'implied')
 	assert.equal(labeled.warnings[0].level, 'implied')
 	assert.equal(plain.label, null)

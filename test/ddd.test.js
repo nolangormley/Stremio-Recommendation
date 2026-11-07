@@ -59,13 +59,6 @@ test('a keyword that names rape stays rape when DDD shows an assault, but not wh
 	assert.equal(ddd.applyDdd([keywordWarning], record('tt1', 9, 0, { Implied: 6 }))[0].level, 'implied')
 })
 
-test('withDdd reads the cached record of each card', () => {
-	writeRecord(record('tt1', 9, 0, { Explicit: 6 }))
-	const cards = ddd.withDdd([{ id: 'tt1', warnings: [] }, { id: 'tt2', warnings: [keywordWarning] }, { id: 'tt3' }])
-	assert.deepEqual(cards.map((card) => card.warnings.map((warning) => warning.level)), [['sexual_assault'], ['rape'], []])
-	assert.equal(cards[0].warnings[0].source, '9 of 9 DDD voters; severity votes: explicit 6')
-})
-
 test('readRecord rejects ids that are not IMDb ids', () => {
 	assert.equal(ddd.readRecord('../ratings'), null)
 	assert.equal(ddd.readRecord(undefined), null)

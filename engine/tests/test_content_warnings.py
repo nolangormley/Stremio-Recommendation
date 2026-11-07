@@ -43,7 +43,7 @@ def test_build_and_load_combine_keywords_and_ddd_votes():
         counts = content_warnings.build(con, records)
         warnings = content_warnings.load(con)
 
-    assert counts == {"tmdb_keyword": 2, "ddd": 3}  # tt4 is not in titles.
+    assert counts == {"tmdb_keyword": 2, "ddd": 3, "ucm": 0}  # tt4 is not in titles.
     assert warnings == {
         "tt1": [{"topic": "sexual assault", "level": "rape", "source": "TMDB keyword: rape, sexual assault"}],
         "tt3": [{"topic": "sexual assault", "level": "implied", "source": "12 of 13 DDD voters; severity votes: implied 9, explicit 1",
@@ -54,6 +54,36 @@ def test_build_and_load_combine_keywords_and_ddd_votes():
         "tt8": [{"topic": "sexual assault", "level": "rape", "source": "TMDB keyword: rape and revenge; 6 of 6 DDD voters",
                  "url": "https://www.doesthedogdie.com/media/108"}],
     }
+
+
+def ucm_item(title_id: str, *flags: str) -> dict:
+    ucm_id = 200 + int(title_id[2:])
+    return {"imdb_id": title_id, "ucm_id": ucm_id, "flags": sorted(flags), "url": f"https://www.unconsentingmedia.org/items/{ucm_id}"}
+
+
+def test_build_puts_unconsenting_media_over_ddd_and_keywords():
+    with duckdb.connect() as con:
+        con.execute("CREATE TABLE titles (title_id VARCHAR)")
+        con.execute("INSERT INTO titles VALUES ('tt1'), ('tt2'), ('tt3'), ('tt4')")
+        con.execute("CREATE TABLE tmdb_keywords (title_id VARCHAR, keyword_id INTEGER, keyword VARCHAR)")
+        con.execute("INSERT INTO tmdb_keywords VALUES ('tt2', 1, 'rape'), ('tt4', 1, 'rape')")
+        records = {"tt1": ddd_record("tt1", 20, 0, {"Explicit": 20}), "tt3": ddd_record("tt3", 9, 0)}
+        items = {
+            "tt1": ucm_item("tt1", "rape_offscreen", "rape_mentioned"),  # Replaces DDD Explicit votes.
+            "tt2": ucm_item("tt2", "no_rape"),  # Clears a keyword flag.
+            "tt3": ucm_item("tt3", "incest"),  # Does not decide: DDD stays.
+            "tt4": ucm_item("tt4", "rape_onscreen"),
+        }
+
+        counts = content_warnings.build(con, records, items)
+        warnings = content_warnings.load(con)
+
+    assert counts == {"tmdb_keyword": 0, "ddd": 1, "ucm": 2}
+    assert warnings["tt1"] == [{"topic": "sexual assault", "level": "implied", "source": "Unconsenting Media: rape off screen, rape mentioned",
+                                "url": "https://www.unconsentingmedia.org/items/201"}]
+    assert "tt2" not in warnings
+    assert warnings["tt3"][0]["source"] == "9 of 9 DDD voters"
+    assert warnings["tt4"][0]["level"] == "rape"
 
 
 def test_load_is_empty_without_the_table():

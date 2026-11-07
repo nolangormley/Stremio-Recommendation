@@ -26,5 +26,26 @@
     "severity_min_votes": 5,
     "severity": [["Explicit", "sexual_assault"], ["Groping", "sexual_assault"], ["Implied", "implied"]],
     "refresh_days": 90
+  },
+  "ucm": {
+    "levels": [
+      ["rape_onscreen", "rape"],
+      ["attempted_rape", "sexual_assault"],
+      ["child_sexual_abuse", "sexual_assault"],
+      ["rape_offscreen", "implied"],
+      ["rape_mentioned", "implied"]
+    ],
+    "flag_names": {
+      "rape_onscreen": "rape on screen",
+      "rape_offscreen": "rape off screen",
+      "attempted_rape": "attempted rape",
+      "rape_mentioned": "rape mentioned",
+      "sexual_harassment": "sexual harassment",
+      "child_sexual_abuse": "child sexual abuse",
+      "incest": "incest",
+      "adult_teen_relationship": "adult-teen relationship",
+      "no_rape": "no rape"
+    },
+    "refresh_days": 7
   }
 }

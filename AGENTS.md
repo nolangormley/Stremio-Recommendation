@@ -12,4 +12,4 @@ See `ROADMAP.md` for the planned graph-based engine.
 - `dev/`: a local pf rule that forwards port 80 to 7000.
 - `deploy/`: the launchd service and the deploy notes for the Mac mini.
 - `test/`: `node:test` suites, run with `npm test`.
-- `.cache/` (git-ignored): ratings, recommendations, the deck pool, DDD votes (`ddd/`) and emblem posters (`posters/`).
+- `.cache/` (git-ignored): ratings, recommendations, the deck pool, DDD votes (`ddd/`), Unconsenting Media entries (`ucm.json`) and emblem posters (`posters/`).

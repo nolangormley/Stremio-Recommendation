@@ -1,5 +1,6 @@
 // The content check page (/check): search any title by name and show its
-// content warnings from TMDB keywords and Does The Dog Die votes (emblems.js).
+// content warnings from TMDB keywords, Unconsenting Media and Does The Dog Die
+// votes (emblems.js).
 // The TMDB answer shows first; titles without cached DDD votes are then looked
 // up in a second request. The query is kept in the URL (?q=), so a check can
 // be reloaded or shared.
@@ -28,6 +29,16 @@ function dddLine(result, pending) {
 	])
 }
 
+// The Unconsenting Media flags with a link to the entry, or that there is no entry.
+function ucmLine(result) {
+	if (!result.id || !result.ucm) return ''
+	if (!result.ucm.found) return el('div', { className: 'source', textContent: 'Not on Unconsenting Media.' })
+	return el('div', { className: 'source' }, [
+		`${result.ucm.flags}. `,
+		el('a', { href: result.ucm.url, target: '_blank', rel: 'noopener', textContent: 'Unconsenting Media page ↗' })
+	])
+}
+
 function verdict(result, pending) {
 	if (result.warnings.length) {
 		return el('div', { className: 'verdict flagged' }, [
@@ -35,6 +46,7 @@ function verdict(result, pending) {
 				emblem(warning),
 				el('span', { className: 'source', textContent: emblemTitle(warning) })
 			])),
+			ucmLine(result),
 			dddLine(result, pending)
 		])
 	}
@@ -43,7 +55,7 @@ function verdict(result, pending) {
 		: result.keywordsChecked === 0
 			? 'Unknown: TMDB has no keywords for this title.'
 			: `No flag in ${result.keywordsChecked} TMDB keywords.`
-	return el('div', { className: 'verdict clear' }, [text, dddLine(result, pending)])
+	return el('div', { className: 'verdict clear' }, [text, ucmLine(result), dddLine(result, pending)])
 }
 
 function resultCard(result, pending) {

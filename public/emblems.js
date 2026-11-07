@@ -65,10 +65,10 @@ function emblem(warning) {
 	return node
 }
 
-const LABEL_CHOICES = [['', 'Automatic (DDD and TMDB)'], ['rape', 'Rape'], ['sexual_assault', 'Sexual assault'], ['implied', 'Implied'], ['none', 'No warning']]
+const LABEL_CHOICES = [['', 'Automatic (UCM, DDD and TMDB)'], ['rape', 'Rape'], ['sexual_assault', 'Sexual assault'], ['implied', 'Implied'], ['none', 'No warning']]
 
 // A select that sets the household label of a title (POST /api/warnings), which replaces the
-// DDD and TMDB warnings everywhere, Stremio posters included. `onSaved` runs after the save.
+// UCM, DDD and TMDB warnings everywhere, Stremio posters included. `onSaved` runs after the save.
 function labelPicker(card, onSaved) {
 	const select = document.createElement('select')
 	select.ariaLabel = `Warning label for ${card.name}`

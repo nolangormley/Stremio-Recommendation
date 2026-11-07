@@ -5,12 +5,15 @@ const { refresh } = require('./lib/refresh')
 const { backupRatings } = require('./lib/backup')
 const { startLiveEngine, stopLiveEngine } = require('./lib/live')
 const { runBackfill } = require('./lib/ddd')
+const ucm = require('./lib/ucm')
 
 const PORT = process.env.PORT || 7000
 const REFRESH_INTERVAL_HOURS = Number(process.env.REFRESH_INTERVAL_HOURS) || 12
 const BACKUP_INTERVAL_HOURS = Number(process.env.BACKUP_INTERVAL_HOURS) || 12
 const DDD_BACKFILL_HOURS = Number(process.env.DDD_BACKFILL_HOURS) || 24
 const DDD_FIRST_RUN_MINUTES = 10
+const UCM_CHECK_HOURS = 24
+const UCM_FIRST_RUN_MINUTES = 30
 
 createServer(addonInterface).listen(PORT, () => {
 	console.log(`Addon: http://localhost:${PORT}/manifest.json`)
@@ -49,4 +52,15 @@ function dddBackfill() {
 if (process.env.DDD_API_KEY) {
 	setTimeout(dddBackfill, DDD_FIRST_RUN_MINUTES * 60 * 1000)
 	setInterval(dddBackfill, DDD_BACKFILL_HOURS * 60 * 60 * 1000)
+}
+
+// The Unconsenting Media sync downloads all entries when the cache is older than
+// a week (see lib/ucm.js), else it does nothing. The first run starts after the
+// first DDD backfill, so that the two do not rebuild the warnings at the same time.
+function ucmSync() {
+	ucm.runSync().catch((err) => console.error('Unconsenting Media sync failed:', err.message))
+}
+if (process.env.UCM_API_URL) {
+	setTimeout(ucmSync, UCM_FIRST_RUN_MINUTES * 60 * 1000)
+	setInterval(ucmSync, UCM_CHECK_HOURS * 60 * 60 * 1000)
 }
