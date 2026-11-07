@@ -154,10 +154,10 @@ def test_catalogs_describe_each_profile_and_the_household(title_graph_and_catalo
     profiles = {"alex": ALEX, "sam": {"m5": {"rating": 9}, "m6": {"rating": 3}}}
     output = picks_json.catalogs(title_graph, catalog, profiles, exclude=frozenset({"m2"}))
 
-    assert set(output) == {"profiles", "household", "warnings"}
+    assert set(output) == {"profiles", "household", "keywords"}
     assert set(output["profiles"]) == {"alex", "sam"}
     show = output["profiles"]["alex"]["series"][0]
-    assert show == {"id": "s1", "name": "Show", "year": 2000, "score": show["score"], "because": ["Liked"], "link": "director A", "vibes": [], "warnings": []}
+    assert show == {"id": "s1", "name": "Show", "year": 2000, "score": show["score"], "because": ["Liked"], "link": "director A", "vibes": [], "keywords": []}
     assert all(item["id"] != "m2" for item in output["profiles"]["alex"]["movie"])
 
 
@@ -379,14 +379,13 @@ def test_catalog_cards_carry_vibes(title_graph_and_catalog):
     assert output["profiles"]["alex"]["series"][0]["vibes"] == ["tense"]
 
 
-def test_catalog_cards_carry_warnings(title_graph_and_catalog):
+def test_catalog_cards_carry_keyword_matches(title_graph_and_catalog):
     title_graph, catalog = title_graph_and_catalog
-    assert catalog.warnings == [[] for _ in title_graph.title_ids]  # No content_warnings table in the fixture.
-    warning = {"topic": "sexual assault", "source": "TMDB keyword: rape"}
-    flagged = replace(catalog, warnings=[[warning] if title_id == "s1" else [] for title_id in title_graph.title_ids])
+    assert catalog.keywords == [[] for _ in title_graph.title_ids]  # No tmdb_keywords table in the fixture.
+    flagged = replace(catalog, keywords=[["rape"] if title_id == "s1" else [] for title_id in title_graph.title_ids])
     output = picks_json.catalogs(title_graph, flagged, {"alex": ALEX})
-    assert output["profiles"]["alex"]["series"][0]["warnings"] == [warning]
-    assert output["warnings"] == {"s1": [warning]}
+    assert output["profiles"]["alex"]["series"][0]["keywords"] == ["rape"]
+    assert output["keywords"] == {"s1": ["rape"]}
 
 
 def test_hub_factors_damp_only_seeds_above_the_median_mass():

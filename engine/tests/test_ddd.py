@@ -178,11 +178,11 @@ def test_fetch_titles_caches_each_title_and_stops_at_the_quota(tmp_path):
     assert ddd.read_records(tmp_path)["tt1"]["topics"]["182"]["yes"] == 2
 
 
-def test_shown_ids_walks_the_rows_and_skips_the_warnings_map():
+def test_shown_ids_walks_the_rows_and_skips_the_keywords_map():
     picks = {
         "profiles": {"sam": {"movie": [{"id": "tt1"}], "because": {"movie": [{"seed": {"id": "tt2"}, "picks": [{"id": "tt3"}]}]}}},
         "household": {"series": [{"id": "tt1"}, {"id": "tt4"}]},
-        "warnings": {"tt9": [{"topic": "sexual assault"}]},
+        "keywords": {"tt9": ["rape"]},
     }
     assert ddd.shown_ids(picks) == ["tt1", "tt2", "tt3", "tt4"]
 

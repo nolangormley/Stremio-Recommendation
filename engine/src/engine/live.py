@@ -203,7 +203,7 @@ class LiveEngine:
             "runtime": int(self.runtimes[index]) or None,
             "rating": round(float(self.catalog.avg_ratings[index]), 1),
             "vibes": self.catalog.vibes[index],
-            "warnings": self.catalog.warnings[index],
+            "keywords": self.catalog.keywords[index],
             "format": str(self._series_formats()[index]) or None,
         }
 

@@ -6,7 +6,8 @@ const { useTempCache } = require('./tempCache')
 
 const cacheDir = useTempCache()
 const { checkTitles, parseQuery } = require('../lib/check')
-const { matchingKeywords, keywordWarnings } = require('../lib/contentWarnings')
+const { matchingKeywords, keywordWarning } = require('../lib/contentWarnings')
+const { DEFAULT_SETTINGS } = require('../lib/warningSettings')
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const keywords = (...names) => names.map((name, index) => ({ id: index, name }))
@@ -54,9 +55,11 @@ test('matchingKeywords uses the engine rules: whole words and the keyword list',
 	const input = ['rape and revenge', 'grape', 'drape', 'skyscraper', 'sexual abuse', 'sexual humor', 'statutory rape', 'rape']
 	assert.deepEqual(matchingKeywords(input), ['rape', 'rape and revenge', 'sexual abuse', 'statutory rape'])
 	assert.deepEqual(matchingKeywords(['sexuality', 'incest', 'revenge']), [])
-	assert.deepEqual(keywordWarnings(['sexual abuse', 'rape']), [{ topic: 'sexual assault', level: 'rape', source: 'TMDB keyword: rape, sexual abuse' }])
-	assert.deepEqual(keywordWarnings(['attempted rape']).map((warning) => warning.level), ['sexual_assault'])
-	assert.deepEqual(keywordWarnings(['heist']), [])
+	const { levels } = DEFAULT_SETTINGS
+	assert.deepEqual(keywordWarning(matchingKeywords(['sexual abuse', 'rape']), levels), { topic: 'sexual assault', level: 'rape', source: 'TMDB keyword: rape, sexual abuse' })
+	assert.equal(keywordWarning(['attempted rape'], levels).level, 'sexual_assault')
+	assert.equal(keywordWarning([], levels), null)
+	assert.equal(keywordWarning(['rape'], { ...levels, tmdb_rape: null }), null)
 })
 
 test('parseQuery accepts 1-100 characters', () => {
@@ -79,6 +82,7 @@ test('checkTitles flags movies and series from their TMDB keywords, and skips pe
 		overview: 'A trial.',
 		poster: 'https://image.tmdb.org/t/p/w185/a.jpg',
 		keywordsChecked: 3,
+		keywords: ['rape', 'rape and revenge'],
 		warnings: [{ topic: 'sexual assault', level: 'rape', source: 'TMDB keyword: rape, rape and revenge' }],
 		links: {
 			imdb: 'https://www.imdb.com/title/tt0094608/',

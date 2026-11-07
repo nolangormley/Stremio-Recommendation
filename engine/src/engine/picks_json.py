@@ -27,7 +27,7 @@ def catalogs(
             "name": str(catalog.names[index]),
             "year": int(catalog.years[index]) or None,
             "vibes": catalog.vibes[index],
-            "warnings": catalog.warnings[index],
+            "keywords": catalog.keywords[index],
         }
 
     def pick(item: Recommendation) -> dict:
@@ -40,7 +40,7 @@ def catalogs(
             "because": [str(catalog.names[index_of[seed]]) for seed in item.because],
             "link": item.link,
             "vibes": catalog.vibes[index],
-            "warnings": catalog.warnings[index],
+            "keywords": catalog.keywords[index],
         }
 
     def describe(results: dict[str, list[Recommendation]]) -> dict[str, list[dict]]:
@@ -58,9 +58,9 @@ def catalogs(
         }
 
     output: dict = {"profiles": {name: profile_output(name) for name in profiles}}
-    # Every flagged title in the pool, also titles that are not picks: the /rate deck shows them.
-    output["warnings"] = {
-        str(title_id): warnings for title_id, warnings in zip(graph.title_ids, catalog.warnings, strict=True) if warnings
+    # The keyword matches of every pool title, also titles that are not picks: the /rate deck shows their warnings.
+    output["keywords"] = {
+        str(title_id): keywords for title_id, keywords in zip(graph.title_ids, catalog.keywords, strict=True) if keywords
     }
     if len(profiles) > 1:
         output["household"] = describe(recommend(graph, catalog, profiles, list(profiles), count, exclude, implicit))

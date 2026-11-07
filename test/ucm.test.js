@@ -6,7 +6,7 @@ const { useTempCache } = require('./tempCache')
 useTempCache()
 const ucm = require('../lib/ucm')
 
-const keywordWarning = { topic: 'sexual assault', level: 'rape', source: 'TMDB keyword: rape' }
+const { DEFAULT_SETTINGS } = require('../lib/warningSettings')
 
 function record(imdbId, ...flags) {
 	return { imdb_id: imdbId, ucm_id: 7, flags: flags.sort(), url: 'https://www.unconsentingmedia.org/items/7' }
@@ -33,16 +33,13 @@ test('verdict matches the engine rule: the first flag in the level order decides
 	assert.equal(ucm.verdict(null), null)
 })
 
-test('applyUcm replaces the other warnings where the entry decides', () => {
-	assert.deepEqual(ucm.applyUcm([keywordWarning], record('tt1', 'rape_mentioned', 'rape_offscreen')), [{
+test('toWarning names the flags in order and links the entry', () => {
+	assert.deepEqual(ucm.toWarning(ucm.verdict(record('tt1', 'rape_mentioned', 'rape_offscreen'))), {
 		topic: 'sexual assault',
 		level: 'implied',
 		source: 'Unconsenting Media: rape off screen, rape mentioned',
 		url: 'https://www.unconsentingmedia.org/items/7'
-	}])
-	assert.deepEqual(ucm.applyUcm([keywordWarning], record('tt1', 'no_rape')), [])
-	assert.deepEqual(ucm.applyUcm([keywordWarning], record('tt1', 'incest')), [keywordWarning])
-	assert.deepEqual(ucm.applyUcm([keywordWarning], null), [keywordWarning])
+	})
 })
 
 test('readRecord reads the synced file and sees a new sync', () => {
@@ -76,9 +73,10 @@ test('runSync runs the engine command and logs its summary', async () => {
 	assert.deepEqual(lines, ['Unconsenting Media sync: ucm: 13,000 entries with an IMDb id, 271 requests | content_warnings: 1 titles flagged'])
 })
 
-test('a harassment level lets harassment decide, after the more severe flags', () => {
-	assert.equal(ucm.verdict(record('tt1', 'sexual_harassment'), { harassment: 'implied' }).level, 'implied')
-	assert.equal(ucm.verdict(record('tt1', 'sexual_harassment', 'rape_mentioned'), { harassment: 'sexual_assault' }).level, 'sexual_assault')
-	assert.equal(ucm.verdict(record('tt1', 'sexual_harassment', 'rape_onscreen'), { harassment: 'sexual_assault' }).level, 'rape')
-	assert.equal(ucm.verdict(record('tt1', 'sexual_harassment'), { harassment: null }), null)
+test('the settings set the level of each flag, and the most severe level decides', () => {
+	const levels = (changes) => ({ ...DEFAULT_SETTINGS.levels, ...changes })
+	assert.equal(ucm.verdict(record('tt1', 'sexual_harassment'), levels({ ucm_sexual_harassment: 'implied' })).level, 'implied')
+	assert.equal(ucm.verdict(record('tt1', 'sexual_harassment', 'rape_mentioned'), levels({ ucm_sexual_harassment: 'sexual_assault' })).level, 'sexual_assault')
+	assert.equal(ucm.verdict(record('tt1', 'rape_mentioned', 'rape_onscreen'), levels({ ucm_rape_onscreen: null })).level, 'implied')
+	assert.equal(ucm.verdict(record('tt1', 'rape_onscreen'), levels({ ucm_rape_onscreen: null })), null)
 })

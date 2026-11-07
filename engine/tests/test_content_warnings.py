@@ -18,12 +18,17 @@ def test_keyword_level_is_rape_when_a_keyword_names_rape():
     assert content_warnings.keyword_level(["child molestation"]) == "sexual_assault"
 
 
+def table(con) -> dict[str, tuple]:
+    rows = con.execute("SELECT title_id, level, source, evidence, url FROM content_warnings").fetchall()
+    return {title_id: rest for title_id, *rest in rows}
+
+
 def ddd_record(title_id: str, yes: int, no: int, severity: dict | None = None) -> dict:
     votes = {"yes": yes, "no": no, **({"severity": severity} if severity else {})}
     return {"imdb_id": title_id, "ddd_id": 100 + int(title_id[2:]), "topics": {"182": votes}}
 
 
-def test_build_and_load_combine_keywords_and_ddd_votes():
+def test_build_combines_keywords_and_ddd_votes():
     with duckdb.connect() as con:
         con.execute("CREATE TABLE titles (title_id VARCHAR)")
         con.execute("INSERT INTO titles VALUES ('tt1'), ('tt2'), ('tt3'), ('tt5'), ('tt6'), ('tt7'), ('tt8')")
@@ -41,18 +46,15 @@ def test_build_and_load_combine_keywords_and_ddd_votes():
         }
 
         counts = content_warnings.build(con, records)
-        warnings = content_warnings.load(con)
+        warnings = table(con)
 
     assert counts == {"tmdb_keyword": 2, "ddd": 3, "ucm": 0}  # tt4 is not in titles.
     assert warnings == {
-        "tt1": [{"topic": "sexual assault", "level": "rape", "source": "TMDB keyword: rape, sexual assault"}],
-        "tt3": [{"topic": "sexual assault", "level": "implied", "source": "12 of 13 DDD voters; severity votes: implied 9, explicit 1",
-                 "url": "https://www.doesthedogdie.com/media/103"}],
-        "tt6": [{"topic": "sexual assault", "level": "sexual_assault", "source": "TMDB keyword: sexual abuse"}],
-        "tt7": [{"topic": "sexual assault", "level": "sexual_assault", "source": "8 of 8 DDD voters; severity votes: explicit 5",
-                 "url": "https://www.doesthedogdie.com/media/107"}],
-        "tt8": [{"topic": "sexual assault", "level": "rape", "source": "TMDB keyword: rape and revenge; 6 of 6 DDD voters",
-                 "url": "https://www.doesthedogdie.com/media/108"}],
+        "tt1": ["rape", "tmdb_keyword", "rape, sexual assault", None],
+        "tt3": ["implied", "ddd", "12 of 13 DDD voters; severity votes: implied 9, explicit 1", "https://www.doesthedogdie.com/media/103"],
+        "tt6": ["sexual_assault", "tmdb_keyword", "sexual abuse", None],
+        "tt7": ["sexual_assault", "ddd", "8 of 8 DDD voters; severity votes: explicit 5", "https://www.doesthedogdie.com/media/107"],
+        "tt8": ["rape", "ddd", "TMDB keyword: rape and revenge; 6 of 6 DDD voters", "https://www.doesthedogdie.com/media/108"],
     }
 
 
@@ -76,16 +78,20 @@ def test_build_puts_unconsenting_media_over_ddd_and_keywords():
         }
 
         counts = content_warnings.build(con, records, items)
-        warnings = content_warnings.load(con)
+        warnings = table(con)
 
     assert counts == {"tmdb_keyword": 0, "ddd": 1, "ucm": 2}
-    assert warnings["tt1"] == [{"topic": "sexual assault", "level": "implied", "source": "Unconsenting Media: rape off screen, rape mentioned",
-                                "url": "https://www.unconsentingmedia.org/items/201"}]
+    assert warnings["tt1"] == ["implied", "ucm", "Unconsenting Media: rape off screen, rape mentioned", "https://www.unconsentingmedia.org/items/201"]
     assert "tt2" not in warnings
-    assert warnings["tt3"][0]["source"] == "9 of 9 DDD voters"
-    assert warnings["tt4"][0]["level"] == "rape"
+    assert warnings["tt3"][2] == "9 of 9 DDD voters"
+    assert warnings["tt4"][0] == "rape"
 
 
-def test_load_is_empty_without_the_table():
+def test_keyword_matches_lists_the_flagging_keywords_of_pool_titles():
     with duckdb.connect() as con:
-        assert content_warnings.load(con) == {}
+        assert content_warnings.keyword_matches(con) == {}
+        con.execute("CREATE TABLE titles (title_id VARCHAR)")
+        con.execute("INSERT INTO titles VALUES ('tt1'), ('tt2')")
+        con.execute("CREATE TABLE tmdb_keywords (title_id VARCHAR, keyword_id INTEGER, keyword VARCHAR)")
+        con.execute("INSERT INTO tmdb_keywords VALUES ('tt1', 1, 'gang rape'), ('tt1', 2, 'revenge'), ('tt2', 3, 'grape'), ('tt3', 1, 'rape')")
+        assert content_warnings.keyword_matches(con) == {"tt1": ["gang rape"]}

@@ -198,7 +198,7 @@ def severity_level(severity: dict[str, int]) -> str:
         if count >= DDD["severity_min_votes"] and count >= DDD["severity_share"] * total:
             return level
     # Assault confirmed, severity unknown.
-    return "sexual_assault"
+    return DDD["unclear_severity"]
 
 
 def verdict(record: dict | None) -> Verdict | None:
@@ -277,11 +277,11 @@ def shown_ids(picks: dict) -> list[str]:
             if isinstance(node.get("id"), str) and node["id"].startswith("tt"):
                 found.append(node["id"])
             for key, value in node.items():
-                if key != "warnings":
+                if key != "keywords":
                     walk(value)
         elif isinstance(node, list):
             for value in node:
                 walk(value)
 
-    walk({key: value for key, value in picks.items() if key != "warnings"})
+    walk({key: value for key, value in picks.items() if key != "keywords"})
     return list(dict.fromkeys(found))

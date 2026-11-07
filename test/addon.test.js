@@ -33,15 +33,18 @@ test('an unknown catalog is empty', async () => {
 	assert.deepEqual(metas, [])
 })
 
-test('the manifest offers the harassment setting on a Configure page', () => {
+test('the manifest offers a setting per warning source and category on a Configure page', () => {
 	assert.equal(addon.manifest.behaviorHints.configurable, true)
-	assert.deepEqual(addon.manifest.config.map((field) => [field.key, field.default]), [['harassment', "Don't flag"]])
+	const keys = addon.manifest.config.map((field) => field.key)
+	assert.deepEqual(keys.slice(0, 3), ['use_ucm', 'use_ddd', 'use_tmdb'])
+	for (const key of ['ucm_sexual_harassment', 'ddd_explicit', 'tmdb_rape']) assert.ok(keys.includes(key), key)
 })
 
-test('the harassment setting decides whether a harassment-only title gets a warning', async () => {
+test('the install settings decide the warnings of the rows', async () => {
 	const metasWith = async (config) => (await addon.get('catalog', 'movie', 'graph-movie-profile-alex', {}, config)).metas[0]
 	assert.equal((await metasWith({})).description, 'Because you liked Seed.')
-	assert.equal((await metasWith({ harassment: "Don't flag" })).description, 'Because you liked Seed.')
-	const flagged = await metasWith({ harassment: 'Implied' })
+	assert.equal((await metasWith({ ucm_sexual_harassment: 'No warning' })).description, 'Because you liked Seed.')
+	const flagged = await metasWith({ ucm_sexual_harassment: 'Implied' })
 	assert.match(flagged.description, /^Warning: implied or mentioned rape or sexual assault \(Unconsenting Media: sexual harassment\)\./)
+	assert.equal((await metasWith({ ucm_sexual_harassment: 'Implied', use_ucm: 'Ignore' })).description, 'Because you liked Seed.')
 })

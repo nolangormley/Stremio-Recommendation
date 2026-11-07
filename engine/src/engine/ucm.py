@@ -125,8 +125,8 @@ class Verdict:
 
 
 def level_of(flags: set[str]) -> str | None:
-    """The level of the first flag in the `levels` order that is true."""
-    return next((level for flag, level in UCM["levels"] if flag in flags), None)
+    """The level of the first true flag in the `levels` order. A flag with level null (harassment) does not decide."""
+    return next((level for flag, level in UCM["levels"] if flag in flags and level), None)
 
 
 def verdict(record: dict | None) -> Verdict | None:

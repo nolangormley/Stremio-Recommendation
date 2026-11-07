@@ -10,7 +10,7 @@ const ucm = require('../lib/ucm')
 const { resolveWarnings, withWarningSources } = require('../lib/warningSources')
 const overrides = require('../lib/warningOverrides')
 
-const keywordWarning = { topic: 'sexual assault', level: 'rape', source: 'TMDB keyword: rape' }
+const { DEFAULT_SETTINGS } = require('../lib/warningSettings')
 
 function writeDdd(imdbId, yes, no, severity) {
 	fs.mkdirSync(ddd.DIR, { recursive: true })
@@ -30,7 +30,7 @@ beforeEach(() => {
 
 test('withWarningSources reads the cached DDD record of each card', () => {
 	writeDdd('tt1', 9, 0, { Explicit: 6 })
-	const cards = withWarningSources([{ id: 'tt1', warnings: [] }, { id: 'tt2', warnings: [keywordWarning] }, { id: 'tt3' }])
+	const cards = withWarningSources([{ id: 'tt1', keywords: [] }, { id: 'tt2', keywords: ['rape'] }, { id: 'tt3' }])
 	assert.deepEqual(cards.map((card) => card.warnings.map((warning) => warning.level)), [['sexual_assault'], ['rape'], []])
 	assert.equal(cards[0].warnings[0].source, '9 of 9 DDD voters; severity votes: explicit 6')
 })
@@ -45,8 +45,19 @@ test('an Unconsenting Media entry beats DDD votes, and a household label beats b
 	})
 	assert.equal(resolveWarnings('tt1', [])[0].level, 'implied')
 	assert.equal(resolveWarnings('tt2', [])[0].source, '9 of 9 DDD voters; severity votes: explicit 6')
-	assert.deepEqual(resolveWarnings('tt3', [keywordWarning]), [])
+	assert.deepEqual(resolveWarnings('tt3', ['rape']), [])
 
 	overrides.saveOverride('tt1', 'none', 'ngormley')
 	assert.deepEqual(resolveWarnings('tt1', []), [])
+})
+
+test('a source that is off is skipped, also its clears', () => {
+	writeDdd('tt1', 9, 0, { Explicit: 6 })
+	writeUcm({ tt1: { imdb_id: 'tt1', ucm_id: 1, flags: ['no_rape'], url: 'https://www.unconsentingmedia.org/items/1' } })
+	const settings = (sources) => ({ ...DEFAULT_SETTINGS, sources: { ...DEFAULT_SETTINGS.sources, ...sources } })
+	assert.deepEqual(resolveWarnings('tt1', ['rape']), [])
+	assert.equal(resolveWarnings('tt1', ['rape'], settings({ ucm: false }))[0].source, 'TMDB keyword: rape; 9 of 9 DDD voters; severity votes: explicit 6')
+	assert.equal(resolveWarnings('tt1', ['rape'], settings({ ucm: false, ddd: false }))[0].source, 'TMDB keyword: rape')
+	assert.deepEqual(resolveWarnings('tt1', ['rape'], settings({ ucm: false, ddd: false, tmdb: false })), [])
+	assert.equal(resolveWarnings('tt1', ['rape'], settings({ ucm: false, tmdb: false }))[0].level, 'sexual_assault')
 })

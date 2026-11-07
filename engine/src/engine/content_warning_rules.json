@@ -25,6 +25,7 @@
     "severity_share": 0.33,
     "severity_min_votes": 5,
     "severity": [["Explicit", "sexual_assault"], ["Groping", "sexual_assault"], ["Implied", "implied"]],
+    "unclear_severity": "sexual_assault",
     "refresh_days": 90
   },
   "ucm": {
@@ -32,6 +33,7 @@
       ["rape_onscreen", "rape"],
       ["attempted_rape", "sexual_assault"],
       ["child_sexual_abuse", "sexual_assault"],
+      ["sexual_harassment", null],
       ["rape_offscreen", "implied"],
       ["rape_mentioned", "implied"]
     ],

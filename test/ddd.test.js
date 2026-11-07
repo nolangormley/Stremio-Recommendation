@@ -6,6 +6,7 @@ const { useTempCache } = require('./tempCache')
 
 const cacheDir = useTempCache()
 const ddd = require('../lib/ddd')
+const { DEFAULT_SETTINGS } = require('../lib/warningSettings')
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const keywordWarning = { topic: 'sexual assault', level: 'rape', source: 'TMDB keyword: rape' }
@@ -37,26 +38,30 @@ test('verdict matches the engine rule: two yes votes and no fewer yes than no fl
 	assert.equal(ddd.verdict(null), null)
 })
 
-test('applyDdd replaces the keyword warning where DDD decides and keeps it otherwise', () => {
-	assert.deepEqual(ddd.applyDdd([keywordWarning], record('tt1', 4, 0, { Implied: 5, Explicit: 0 })), [{
+test('toWarning gives the DDD warning with its votes and link', () => {
+	assert.deepEqual(ddd.toWarning(ddd.verdict(record('tt1', 4, 0, { Implied: 5, Explicit: 0 }))), {
 		topic: 'sexual assault',
 		level: 'implied',
 		source: '4 of 4 DDD voters; severity votes: implied 5',
 		url: 'https://www.doesthedogdie.com/media/7'
-	}])
-	assert.deepEqual(ddd.applyDdd([keywordWarning], record('tt1', 0, 2)), [])
-	assert.deepEqual(ddd.applyDdd([keywordWarning], record('tt1', 1, 0)), [keywordWarning])
-	assert.deepEqual(ddd.applyDdd([keywordWarning], null), [keywordWarning])
+	})
+})
+
+test('verdict takes the level of the severity category from the settings, and a category without a level does not decide', () => {
+	const levels = { ...DEFAULT_SETTINGS.levels, ddd_explicit: 'rape', ddd_implied: null }
+	assert.equal(ddd.verdict(record('tt1', 9, 0, { Explicit: 6 }), levels).level, 'rape')
+	assert.equal(ddd.verdict(record('tt1', 9, 0, { Implied: 6 }), levels), null)
+	assert.equal(ddd.verdict(record('tt1', 0, 3), levels).level, null)
 })
 
 test('a keyword that names rape stays rape when DDD shows an assault, but not when DDD says implied', () => {
-	assert.deepEqual(ddd.applyDdd([keywordWarning], record('tt1', 9, 0, { Explicit: 6 })), [{
+	assert.deepEqual(ddd.toWarning(ddd.verdict(record('tt1', 9, 0, { Explicit: 6 })), keywordWarning), {
 		topic: 'sexual assault',
 		level: 'rape',
 		source: 'TMDB keyword: rape; 9 of 9 DDD voters; severity votes: explicit 6',
 		url: 'https://www.doesthedogdie.com/media/7'
-	}])
-	assert.equal(ddd.applyDdd([keywordWarning], record('tt1', 9, 0, { Implied: 6 }))[0].level, 'implied')
+	})
+	assert.equal(ddd.toWarning(ddd.verdict(record('tt1', 9, 0, { Implied: 6 })), keywordWarning).level, 'implied')
 })
 
 test('readRecord rejects ids that are not IMDb ids', () => {

@@ -146,17 +146,15 @@ test('refreshPicks passes engine failures to the caller', async () => {
 })
 
 test('metasFor leads the description with content warnings', () => {
-	const warning = { topic: 'sexual assault', source: 'TMDB keyword: rape and revenge' }
-	const picks = { profiles: { sam: { movie: [{ id: 'tt10', name: 'Ten', year: 2010, score: 1, because: ['Seed'], vibes: ['grim'], warnings: [warning] }], series: [] } } }
+	const picks = { profiles: { sam: { movie: [{ id: 'tt10', name: 'Ten', year: 2010, score: 1, because: ['Seed'], vibes: ['grim'], keywords: ['rape and revenge'] }], series: [] } } }
 	assert.equal(
 		engine.metasFor('graph-movie-profile-sam', picks)[0].description,
-		'Warning: sexual assault (TMDB keyword: rape and revenge). Because you liked Seed. Vibe: grim.'
+		'Warning: rape (TMDB keyword: rape and revenge). Because you liked Seed. Vibe: grim.'
 	)
 })
 
 test('metasFor names the warning level, applies cached DDD votes, and serves an emblem poster during a request', () => {
-	const warning = { topic: 'sexual assault', level: 'sexual_assault', source: 'TMDB keyword: sexual abuse' }
-	const pick = (id) => ({ id, name: id, year: 2010, score: 1, because: [], vibes: [], warnings: [warning] })
+	const pick = (id) => ({ id, name: id, year: 2010, score: 1, because: [], vibes: [], keywords: ['sexual abuse'] })
 	const picks = { profiles: { sam: { movie: [pick('tt11'), pick('tt12')], series: [] } } }
 	fs.mkdirSync(path.join(cacheDir, 'ddd'), { recursive: true })
 	fs.writeFileSync(path.join(cacheDir, 'ddd', 'tt12.json'), JSON.stringify({
@@ -172,13 +170,12 @@ test('metasFor names the warning level, applies cached DDD votes, and serves an 
 	assert.equal(metas.tt12.poster, 'http://192.168.1.162:7070/poster/sexual_assault/tt12.jpg')
 })
 
-test('withWarnings adds the engine warnings to cards by IMDb id', () => {
-	const warning = { topic: 'sexual assault', source: 'TMDB keyword: rape' }
-	const picks = { profiles: {}, warnings: { tt1: [warning] } }
+test('withKeywords adds the engine keyword matches to cards by IMDb id', () => {
+	const picks = { profiles: {}, keywords: { tt1: ['rape'] } }
 	const cards = [{ id: 'tt1', name: 'Flagged' }, { id: 'tt2', name: 'Clean' }]
-	assert.deepEqual(engine.withWarnings(cards, picks), [
-		{ id: 'tt1', name: 'Flagged', warnings: [warning] },
-		{ id: 'tt2', name: 'Clean', warnings: [] }
+	assert.deepEqual(engine.withKeywords(cards, picks), [
+		{ id: 'tt1', name: 'Flagged', keywords: ['rape'] },
+		{ id: 'tt2', name: 'Clean', keywords: [] }
 	])
-	assert.deepEqual(engine.withWarnings(cards, null).map((card) => card.warnings), [[], []])
+	assert.deepEqual(engine.withKeywords(cards, null).map((card) => card.keywords), [[], []])
 })

@@ -5,10 +5,10 @@ const { useTempCache } = require('./tempCache')
 
 useTempCache()
 
-const TITLE = { id: 'tt1', kind: 'movie', name: 'Heat', year: 1995, warnings: [] }
+const TITLE = { id: 'tt1', kind: 'movie', name: 'Heat', year: 1995, keywords: [] }
 const LIKE = [
-	{ id: 'tt2', kind: 'movie', name: 'Collateral', year: 2004, link: 'director Michael Mann', warnings: [] },
-	{ id: 'tt3', kind: 'movie', name: 'Ronin', year: null, link: null, warnings: [{ topic: 'sexual assault', source: 'TMDB keyword: rape' }] }
+	{ id: 'tt2', kind: 'movie', name: 'Collateral', year: 2004, link: 'director Michael Mann', keywords: [] },
+	{ id: 'tt3', kind: 'movie', name: 'Ronin', year: null, link: null, keywords: ['sexual abuse'] }
 ]
 const requests = []
 let server
@@ -73,7 +73,7 @@ test('searchMetas serves the search catalogs from the best name match', async ()
 		releaseInfo: '2004',
 		description: 'Like Heat (1995): director Michael Mann.'
 	})
-	assert.equal(metas[1].description, 'Warning: sexual assault (TMDB keyword: rape). Like Heat (1995).')
+	assert.equal(metas[1].description, 'Warning: sexual assault (TMDB keyword: sexual abuse). Like Heat (1995).')
 	assert.equal(metas[1].releaseInfo, undefined)
 	assert.deepEqual(await searchMetas('similar-series', { search: 'nothing like it' }), [])
 	assert.deepEqual(await searchMetas('similar-series', {}), [])

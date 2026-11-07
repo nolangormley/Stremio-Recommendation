@@ -3,7 +3,7 @@ const cache = require('./lib/cache')
 const engine = require('./lib/engine')
 const ratings = require('./lib/ratings')
 const similar = require('./lib/similar')
-const { MANIFEST_CONFIG, warningOptions } = require('./lib/addonConfig')
+const { MANIFEST_CONFIG, warningSettings } = require('./lib/addonConfig')
 
 // The engine catalogs come from the profiles that exist at startup. A new
 // profile needs a restart, and Stremio must reinstall the addon to see it.
@@ -26,8 +26,8 @@ const manifest = {
 const builder = new addonBuilder(manifest)
 
 builder.defineCatalogHandler(async ({ id, extra, config }) => {
-	const options = warningOptions(config)
-	return { metas: (await similar.searchMetas(id, extra, options)) ?? engine.metasFor(id, cache.read(engine.PICKS_FILE), new Date(), options) ?? [] }
+	const settings = warningSettings(config)
+	return { metas: (await similar.searchMetas(id, extra, settings)) ?? engine.metasFor(id, cache.read(engine.PICKS_FILE), new Date(), settings) ?? [] }
 })
 
 module.exports = builder.getInterface()

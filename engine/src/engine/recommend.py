@@ -129,7 +129,7 @@ class Catalog:
     vibes: list[list[str]]  # Mood words per title (see vibes.py); empty when untagged.
     collections: np.ndarray  # TMDB collection id, or -1
     formats: np.ndarray  # Series format (see formats.py), or "" for movies and unclassified titles.
-    warnings: list[list[dict]]  # Content warnings per title (see content_warnings.py); empty when none.
+    keywords: list[list[str]]  # TMDB keywords that flag sexual assault, per title (see content_warnings.py); empty when none.
 
 
 @dataclass(frozen=True)
@@ -164,7 +164,7 @@ def load_catalog(con: duckdb.DuckDBPyConnection, graph: Graph) -> Catalog:
         FROM titles {join} {vibe_join} {format_join} LEFT JOIN ({GENRE_QUALITY_SQL}) AS quality USING (title_id)
         ORDER BY titles.title_id
     """).fetchnumpy()
-    warnings = content_warnings.load(con)
+    keywords = content_warnings.keyword_matches(con)
     return Catalog(
         kinds=rows["kind"],
         names=rows["name"],
@@ -178,7 +178,7 @@ def load_catalog(con: duckdb.DuckDBPyConnection, graph: Graph) -> Catalog:
         vibes=[list(tags) if tags is not None else [] for tags in rows["vibes"]],
         collections=rows["collection_id"],
         formats=rows["series_format"],
-        warnings=[warnings.get(str(title_id), []) for title_id in graph.title_ids],
+        keywords=[keywords.get(str(title_id), []) for title_id in graph.title_ids],
     )
 
 
