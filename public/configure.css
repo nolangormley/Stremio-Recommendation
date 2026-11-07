@@ -1,0 +1,19 @@
+/* The Stremio settings page (/configure). */
+
+.settings { display: grid; gap: var(--space-5); margin-bottom: var(--space-5); }
+.settings fieldset { display: grid; gap: var(--space-2); margin: 0; padding: 0; border: 0; }
+.settings legend { font-weight: 600; margin-bottom: var(--space-2); }
+.setting { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); font-size: var(--text-sm); }
+.setting select {
+	font: inherit;
+	font-size: var(--text-sm);
+	min-height: 2.25rem;
+	padding: 0 var(--space-3);
+	color: var(--text);
+	background: var(--raised);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
+}
+.setting select.changed { border-color: var(--accent); }
+.install { display: flex; gap: var(--space-2); }
+.install input { flex: 1; min-width: 0; font-size: var(--text-sm); }

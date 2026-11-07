@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Stremio settings · Picks</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/configure.css">
+</head>
+<body>
+<header class="site-header">
+	<div class="site-header-inner">
+		<span class="brand"><span class="brand-mark"><svg viewBox="0 0 10 12" aria-hidden="true"><path d="M0 0l10 6-10 6z"/></svg></span><span class="brand-name">Picks</span></span>
+		<nav class="site-nav" aria-label="Pages">
+			<a href="/live">Watch</a>
+			<a href="/rate">Rate</a>
+			<a href="/check">Check</a>
+		</nav>
+	</div>
+</header>
+
+<main class="page page-narrow">
+	<div class="page-head">
+		<h1 class="page-title">Stremio settings</h1>
+		<p class="page-lede">Choose which sources the warnings in the Stremio rows use, and how strong each kind of warning is. "No warning" lets the next source decide. Then copy the address and paste it into the search box on Stremio's Add-ons page.</p>
+	</div>
+
+	<form id="settings" class="settings"></form>
+
+	<div class="install">
+		<input id="installUrl" type="text" readonly aria-label="Install address">
+		<button type="button" id="copy" class="btn-primary">Copy</button>
+	</div>
+	<div id="status" class="status"></div>
+</main>
+<script src="dpad.js"></script>
+<script src="configure.js"></script>
+</body>
+</html>
