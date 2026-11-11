@@ -25,8 +25,6 @@ const RUNTIMES = [
 	{ label: 'Under 1h45', value: 105 },
 	{ label: 'Under 2h15', value: 135 }
 ]
-// Shown first; the remaining genres follow in alphabetical order.
-const COMMON_GENRES = ['Comedy', 'Drama', 'Thriller', 'Horror', 'Action', 'Crime', 'Sci-Fi', 'Romance', 'Mystery', 'Animation', 'Documentary', 'Fantasy']
 
 const saved = loadSaved()
 const state = {
@@ -36,6 +34,7 @@ const state = {
 	vibes: new Set(saved.vibes || []),
 	era: saved.era ?? 0,
 	runtime: saved.runtime ?? 0,
+	genresExpanded: false,
 	session: {},
 	shown: [],
 	slots: [],
@@ -112,9 +111,11 @@ function renderQuestions(profiles = state.profiles, genres = state.genreNames, v
 		else state.members.add(option.value)
 	})
 	chips('kind', KINDS, (option) => option.value === state.kind, (option) => { state.kind = option.value })
-	const ordered = [...COMMON_GENRES.filter((genre) => genres.includes(genre)), ...genres.filter((genre) => !COMMON_GENRES.includes(genre))]
-	chips('genres', ordered.map((name) => ({ label: name, value: name })), (option) => state.genres.has(option.value), (option) => {
-		if (state.genres.has(option.value)) state.genres.delete(option.value)
+	const { shown, hidden, hasMore } = visibleGenres(genres, state.genres, state.genresExpanded)
+	const toggle = hasMore ? [{ label: hidden ? `More genres (${hidden})` : 'Fewer genres', more: true }] : []
+	chips('genres', [...shown.map((name) => ({ label: name, value: name })), ...toggle], (option) => state.genres.has(option.value), (option) => {
+		if (option.more) state.genresExpanded = !state.genresExpanded
+		else if (state.genres.has(option.value)) state.genres.delete(option.value)
 		else state.genres.add(option.value)
 	})
 	document.getElementById('vibeQuestion').hidden = !vibes.length

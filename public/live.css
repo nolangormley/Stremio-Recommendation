@@ -16,6 +16,16 @@
 #filters[hidden] + #editFilters { display: flex; }
 #status { margin-bottom: var(--space-3); }
 
+/* On phones the questions are taller than the screen, so the button stays at the bottom edge. */
+@media (max-width: 640px) {
+	#go {
+		position: sticky;
+		bottom: calc(var(--space-3) + env(safe-area-inset-bottom));
+		z-index: 1;
+		box-shadow: 0 0 var(--space-5) var(--space-3) var(--surface);
+	}
+}
+
 .picks { display: grid; gap: var(--space-4); }
 .why { font-size: var(--text-xs); color: var(--faint); }
 .pick .trailer { flex-basis: 100%; }
