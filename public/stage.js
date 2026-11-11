@@ -134,6 +134,8 @@ function bucketStrip(onRate, card) {
 				], () => onRate(score))
 			})),
 			quietButton('Back', showBuckets))
+		// The scores and Back are taller than the buckets, so on a short screen they go below the fold.
+		strip.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
 	}
 	showBuckets()
 	return strip

@@ -141,7 +141,8 @@ Each chunk is sized for about one evening.
 A scheduled Claude run picks up one chunk at a time, deploys it to winnie, and logs it on the Picks Lab page (https://claude.ai/artifact/5NHDVwrEAgvG42V32QKB15).
 - [x] Questions card on `/rate`: open questions from `.cache/questions.json` on winnie, answered with one tap or a short text, stored back in the same file. The worker reads answers from here and from Picks Lab.
   Done 2026-10-28: `lib/questions.js`, `GET /api/questions`, `POST /api/questions/:id/answer`, `public/questions.js`. An answer is an option, a text, or both; it is tagged with the selected profile.
-- [ ] Screenshot step: the worker captures `/rate` and `/live` after each deploy for the run log.
+- [x] Screenshot step: the worker captures `/rate` and `/live` after each deploy for the run log.
+  Done 2026-11-10: the worker opens the page in the built-in browser at a phone size and uploads the PNG to Picks Lab when a run changes something visible.
 - [ ] Priority from 2026-10-30: do section 13 (user requests; 13c reality TV is the most wanted) before any other unchecked item, the screenshot step included.
 
 ## 12. Repetition and the rating flow (answers of 2026-10-28)
@@ -285,6 +286,8 @@ The user wants the rating site as an Amazon Fire TV (Firestick) app, installed b
   Now a named link wins over the opaque one when it is at least 1/3 as strong (`NAMED_LINK_SHARE`), but only a director (movies only), actor, keyword or network; writers and series episode directors still lose, as they are mostly staff. Tone tags, decades, production facts, genre repeats and broad source tags ("based on novel or book") are never named (`UNNAMED_KEYWORDS`).
   ngormley, same data: opaque lines 774 -> 652, 138 lines changed (11 in the Picks rows), 14 lines with no link (was 7). Examples: Pearl "director Ti West", Changeling "director Clint Eastwood", Peep Show "also stars Olivia Colman", Pig "also stars Nicolas Cage", Prank Encounters "also about hidden camera", Big Boys "also about 2010s" -> "also about london, england". Rows, scores and order are identical, so no eval.
 
+- Speed check 2026-11-10 (deployed app, from winnie): manifest 1 ms, Picks rows 5-25 ms, Because rows 9 ms, "More like this" search 85-190 ms. Nothing to gain; "faster rows" is not a useful chunk now.
+
 ## 16. "Similar to this" (user request, 2026-11-06)
 The user asked for what streaming services have: click a title, see a "similar to this" list.
 - [x] Live engine `POST /similar` (`engine/src/engine/similar_view.py`): the 200 nearest titles of the same kind by `blended_similarity`, without spin-offs of the title ("<title>: ...") and with one title per TMDB collection, re-ranked by MMR (diversity 0.3). Without a profile, a small genre-quality and popularity nudge (0.15 each); with members, their settled and watched titles are left out and 0.25 times their blended score is added. Each title carries its link phrase. About 60-100 ms per title; the first call for a group also builds its blend (about 3 s, then cached).
@@ -324,6 +327,7 @@ Ship each item only if `engine evaluate` holds or improves (ranking changes) or 
   ngormley has pool anchors at every score from 2 to 10 (2: 1, 3: 6, 4: 17, 5: 31, 6: 109, 7: 120, 8: 67, 9: 20, 10: 13). Shows on hover (desktop) and d-pad focus (TV), not on touch screens, where a tap rates at once. Rating flow only, so no eval.
 - [x] Rest of the rating guide (2026-11-06): bucket first on phones only (answer of 2026-11-06: "Only on phones (no anchors there)"). On a touch screen (`(hover: none) and (pointer: coarse)`; a TV remote reports `pointer: none` and keeps the bar), the rating bar is two taps: "Didn’t like it" (or quit early, 1-4), "It was fine" (finished it, 5-7), "Loved it" (a favorite, 8-10), then the scores of that bucket, each with one anchor title ("7 · Good, like Forrest Gump"), and Back. Quick-fire, re-rate cards and History (`bucketStrip()`, `RATING_BUCKETS` in `public/stage.js`).
   Rating flow only, so no eval. Check after a few weeks whether phone ratings spread wider than desktop ones (the device is not logged yet).
+  Fold fix 2026-11-10: at an iPhone Safari view (390x664) the buckets started at y=666, below the fold, so every card needed a scroll before rating. The phone stage now has less backdrop above the poster (8rem -> 4.5rem, gradient moved up to match), a 2-line synopsis and a slimmer mode bar; the buckets sit at 568-627. A bucket tap scrolls its scores and Back into view (`scrollIntoView`, nearest). Layout only, so no eval.
 
 ## Notes
 - winnie is at 192.168.1.162 since the internet provider change (2026-11-01; before: 10.0.0.229). The addon URL is `http://192.168.1.162:7070/manifest.json`. The old address hangs about 75 s, so a Stremio install that still uses it loads slowly or not at all.

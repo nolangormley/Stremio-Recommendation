@@ -284,26 +284,28 @@
 /* Phone: the backdrop above, the poster and text below it, full width. */
 
 @media (max-width: 720px) {
+	.rate-bar { padding-block: var(--space-3); }
 	.modes { gap: var(--space-4); width: 100%; }
 	.modes button { font-size: var(--text-lg); }
 	.rate-who { width: 100%; }
-	.inbox { order: 2; margin-left: auto; }
+	.inbox { order: 2; margin-left: auto; white-space: nowrap; }
 
 	.stage { margin-inline: calc(-1 * var(--gutter)); border-radius: 0; min-height: 0; }
-	.stage-art::after { background: linear-gradient(180deg, rgb(11 12 16 / 0.1) 0, rgb(11 12 16 / 0.85) 14rem, var(--bg) 22rem); }
-	.stage-art img { height: 22rem; }
+	.stage-art::after { background: linear-gradient(180deg, rgb(11 12 16 / 0.1) 0, rgb(11 12 16 / 0.85) 10rem, var(--bg) 18rem); }
+	.stage-art img { height: 18rem; }
 	/* The poster sits left of the eyebrow, title and meta; everything else is full width. */
 	.stage-inner {
 		grid-template-columns: 5.5rem minmax(0, 1fr);
 		align-items: end;
 		gap: var(--space-3) var(--space-4);
-		padding: 8rem var(--gutter) var(--space-5);
+		padding: 4.5rem var(--gutter) var(--space-5);
 	}
 	.stage-info { display: contents; }
 	.stage-info > * { grid-column: 1 / -1; }
 	.stage-info > .stage-eyebrow, .stage-info > .stage-title, .stage-info > .stage-meta { grid-column: 2; }
 	.stage-poster { grid-row: span 3; align-self: end; }
 	.stage-title { font-size: var(--text-2xl); }
+	.stage-overview { -webkit-line-clamp: 2; }
 	.rating button { min-height: 3rem; font-size: var(--text-sm); }
 }
 
