@@ -2,7 +2,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from engine import recommend, similar_view
+from engine import recommend, remakes, similar_view
 from tests.test_recommend import ALEX, title_graph_and_catalog  # noqa: F401 (pytest fixture)
 
 
@@ -49,3 +49,11 @@ def test_find_title_prefers_exact_then_prefix_then_substring_then_votes(title_gr
     assert catalog.names[found("show", "series")] == "Show"
     assert found("show", "movie") is None
     assert found("") is None
+
+
+def test_similar_titles_leave_out_other_versions_of_the_title(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    names = [similar_view.normalize(str(name)) for name in catalog.names]
+    index = remakes.RemakeIndex(names=names, tails={index_of(title_graph, "m6"): ["of liked set in space"]})
+    picks = similar_view.similar_titles(title_graph, catalog, index_of(title_graph, "m1"), 10, remakes=index)
+    assert "m6" not in titles(title_graph, picks)

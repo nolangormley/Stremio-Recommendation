@@ -13,6 +13,7 @@ import numpy as np
 
 from engine.graph import Graph, blended_similarity
 from engine.recommend import Blend, Catalog, mmr_order
+from engine.remakes import RemakeIndex
 from engine.seed_rows import NEIGHBOR_POOL
 
 # How much the profile score (0-1) adds to the similarity (0-1). Lower than in the "Because you liked" rows,
@@ -28,9 +29,12 @@ POOL_PER_TITLE = 3
 
 
 def similar_titles(
-    graph: Graph, catalog: Catalog, seed: int, count: int, blend: Blend | None = None
+    graph: Graph, catalog: Catalog, seed: int, count: int, blend: Blend | None = None, remakes: RemakeIndex | None = None
 ) -> list[tuple[int, float]]:
-    """Up to `count` (index, score) pairs of titles like `seed`, best first."""
+    """Up to `count` (index, score) pairs of titles like `seed`, best first.
+
+    With `remakes`, other versions of the same story are left out.
+    """
     similarity = blended_similarity(graph, np.array([seed]))[:, 0]
     allowed = (catalog.kinds == catalog.kinds[seed]) & (similarity > 0)
     allowed[seed] = False
@@ -40,6 +44,8 @@ def similar_titles(
         allowed &= ~blend.judged
     candidates = np.flatnonzero(allowed)
     candidates = candidates[np.argsort(-similarity[candidates])[:NEIGHBOR_POOL]]
+    if remakes is not None:
+        candidates = candidates[~remakes.same_story(seed, candidates)]
     if not candidates.size:
         return []
 
