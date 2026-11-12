@@ -81,6 +81,7 @@ class LiveEngine:
         self.search_names = [similar_view.normalize(str(name)) for name in self.catalog.names]
         with duckdb.connect(db_path, read_only=True) as con:
             self.remakes = remakes.load_remakes(con, self.graph.title_ids, self.search_names)
+        self.hubs = similar_view.hub_factors(self.graph, self.catalog)
         self._blends: dict[tuple, recommend.Blend] = {}
         self._neighbors: dict[int, tuple[np.ndarray, np.ndarray]] = {}
         self._lock = Lock()
@@ -232,7 +233,7 @@ class LiveEngine:
         if seed is None:
             return {"title": None, "similar": []}
         blend = self._blend(request.members) if request.members else None
-        picks = similar_view.similar_titles(self.graph, self.catalog, seed, min(request.count, COUNT_LIMIT), blend, self.remakes)
+        picks = similar_view.similar_titles(self.graph, self.catalog, seed, min(request.count, COUNT_LIMIT), blend, self.remakes, self.hubs)
         return {
             "title": self._card(seed),
             "similar": [

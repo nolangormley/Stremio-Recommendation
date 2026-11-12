@@ -14,7 +14,7 @@ import numpy as np
 from engine.graph import Graph, blended_similarity
 from engine.recommend import Blend, Catalog, mmr_order
 from engine.remakes import RemakeIndex
-from engine.seed_rows import NEIGHBOR_POOL
+from engine.seed_rows import MIN_YEAR, NEIGHBOR_POOL
 
 # How much the profile score (0-1) adds to the similarity (0-1). Lower than in the "Because you liked" rows,
 # so that the list stays about the title.
@@ -30,24 +30,62 @@ POOL_PER_TITLE = 3
 # genres, networks) is at least this, and in proportion below it. Without the gate, co-rating hubs with no shared
 # content (WALL·E, Saving Private Ryan after The Dark Knight) fill the list.
 CONTENT_GATE = 0.1
+# Hub damping: each candidate is scaled by (reference mass / its mass) ** HUB_DAMPING, at most 1. Mass is the sum of its gated
+# similarity to the HUB_REFERENCES most-voted titles of its kind (1990 and later); the reference mass is their median.
+# Without it, titles near many popular titles (superhero films, The Walking Dead) appear in most lists.
+HUB_DAMPING = 0.5
+HUB_REFERENCES = 2000
+HUB_BATCH = 250
+
+
+def _gated_matrix(graph: Graph, seeds: np.ndarray) -> np.ndarray:
+    content = blended_similarity(graph, seeds, corating_weight=0, tmdb_weight=0)
+    linked = blended_similarity(graph, seeds) - content
+    return content + linked * np.minimum(content / CONTENT_GATE, 1)
 
 
 def gated_similarity(graph: Graph, seed: int) -> np.ndarray:
     """The blended similarity to `seed`, with the co-rating and TMDB parts scaled by content agreement (see CONTENT_GATE)."""
-    seeds = np.array([seed])
-    content = blended_similarity(graph, seeds, corating_weight=0, tmdb_weight=0)[:, 0]
-    linked = blended_similarity(graph, seeds)[:, 0] - content
-    return content + linked * np.minimum(content / CONTENT_GATE, 1)
+    return _gated_matrix(graph, np.array([seed]))[:, 0]
+
+
+def hub_factors(graph: Graph, catalog: Catalog, damping: float = HUB_DAMPING) -> np.ndarray:
+    """A multiplier per title, at most 1, that damps titles near many popular titles of their kind (see HUB_DAMPING)."""
+    factors = np.ones(len(catalog.kinds))
+    if damping == 0:
+        return factors
+    for kind in np.unique(catalog.kinds):
+        of_kind = catalog.kinds == kind
+        pool = np.flatnonzero(of_kind & (catalog.years >= MIN_YEAR))
+        references = pool[np.argsort(-catalog.votes[pool])[:HUB_REFERENCES]]
+        if not references.size:
+            continue
+        mass = np.zeros(len(factors))
+        for start in range(0, len(references), HUB_BATCH):
+            mass += _gated_matrix(graph, references[start : start + HUB_BATCH]).clip(min=0).sum(axis=1)
+        reference = np.median(mass[references])
+        if reference > 0:
+            factors[of_kind] = np.minimum(1.0, (reference / np.maximum(mass[of_kind], reference)) ** damping)
+    return factors
 
 
 def similar_titles(
-    graph: Graph, catalog: Catalog, seed: int, count: int, blend: Blend | None = None, remakes: RemakeIndex | None = None
+    graph: Graph,
+    catalog: Catalog,
+    seed: int,
+    count: int,
+    blend: Blend | None = None,
+    remakes: RemakeIndex | None = None,
+    hubs: np.ndarray | None = None,
 ) -> list[tuple[int, float]]:
     """Up to `count` (index, score) pairs of titles like `seed`, best first.
 
-    With `remakes`, other versions of the same story are left out.
+    With `remakes`, other versions of the same story are left out. With `hubs` (from `hub_factors()`), each
+    candidate's similarity is scaled by its factor.
     """
     similarity = gated_similarity(graph, seed)
+    if hubs is not None:
+        similarity = similarity * hubs
     allowed = (catalog.kinds == catalog.kinds[seed]) & (similarity > 0)
     allowed[seed] = False
     # Spin-offs named "<title>: ..." (minisodes, specials, stage versions).
