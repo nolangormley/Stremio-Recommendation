@@ -144,7 +144,8 @@ A scheduled Claude run picks up one chunk at a time, deploys it to winnie, and l
   Done 2026-10-28: `lib/questions.js`, `GET /api/questions`, `POST /api/questions/:id/answer`, `public/questions.js`. An answer is an option, a text, or both; it is tagged with the selected profile.
 - [x] Screenshot step: the worker captures `/rate` and `/live` after each deploy for the run log.
   Done 2026-11-10: the worker opens the page in the built-in browser at a phone size and uploads the PNG to Picks Lab when a run changes something visible.
-- [ ] Priority from 2026-10-30: do section 13 (user requests; 13c reality TV is the most wanted) before any other unchecked item, the screenshot step included.
+- [x] Priority from 2026-10-30: do section 13 (user requests; 13c reality TV is the most wanted) before any other unchecked item, the screenshot step included.
+  Done 2026-11-11: all of section 13 is checked except the hide setting, which the user said is not needed (warn only).
 
 ## 12. Repetition and the rating flow (answers of 2026-10-28)
 The first worker question ("what bugs you most?") got two answers: "picks feel repetitive" (Picks Lab) and "rating flow is tedious" (/rate).
@@ -302,6 +303,10 @@ The user asked for what streaming services have: click a title, see a "similar t
   The title page shows the meta of the first addon, in install order, that answers for the id (`serialize_meta_details` takes the first Ready `meta_items` entry); Cinemeta is first and a new addon is appended. Metas from several addons are not merged.
   A meta's `links` do render as chips (any category except `imdb`, `share` and `Writers`; `stremio:///discover/...`, `/search` and `/detail` links are allowed), so a hidden catalog with a required extra could be the target, but only our own meta could carry the link. That needs either our own id prefix (breaks the library, the watch history and our Stremio history sync, which use tt ids) or a tt meta proxy ordered above Cinemeta (Stremio has no reorder UI; only a third-party tool that rewrites the addon collection).
   Done instead: two search catalogs, "More like this" (movie and series, required `search` extra, so not on the Board or Discover). Searching a name in Stremio adds a row of titles like the best match (exact name, then prefix, then substring; most votes wins), each described "Like Heat (1995): director Michael Mann." Manifest 0.5.0; Stremio shows the rows only after the addon is reinstalled.
+- [x] Co-rating hubs (2026-11-11): `similar_view.gated_similarity()` scales the co-rating and TMDB parts of the similarity by `min(content / CONTENT_GATE, 1)`, where content is the shared people, keywords, genres and networks. WALL·E and Saving Private Ryan had content 0.0 to The Dark Knight and came in on co-ratings alone.
+  Top 300 titles per kind (1990 and later), 12 similar each (7,200 picks): picks with under a quarter of their score from content 2,793 -> 1,069; no list gets shorter than 12. Gate 0.05 / 0.1 / 0.2 gives 1,622 / 1,069 / 670; 0.2 starts to drop close co-rated neighbors (Ronin, True Romance and Reservoir Dogs after Heat), so 0.1.
+  Examples: The Dark Knight loses WALL·E, Saving Private Ryan, Inglourious Basterds and Casino Royale (in: Joker, Batman: Mask of the Phantasm, Man of Steel); Spirited Away loses The Matrix, The Shining, Seven Samurai and Parasite (in: My Neighbor Totoro, A Silent Voice, From Up on Poppy Hill); Pulp Fiction loses Schindler's List and The Godfather (in: Jackie Brown, In Bruges). The Office and Breaking Bad barely change (series have no co-ratings).
+  Also applies to the Stremio "More like this" search rows. The picks and "Because you liked" rows do not use it, so no eval. Left: genre-driven hubs (superhero films and The Walking Dead appear in many lists through shared genres and keywords).
 - [ ] Optional, only if asked: a tt meta proxy that adds a "More like this" link chip, for a household that reorders its addons with a third-party tool.
 
 ## 17. Rating bias (user request, 2026-11-06)

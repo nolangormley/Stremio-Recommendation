@@ -1,6 +1,7 @@
 from dataclasses import replace
 
 import numpy as np
+from scipy import sparse
 
 from engine import recommend, remakes, similar_view
 from tests.test_recommend import ALEX, title_graph_and_catalog  # noqa: F401 (pytest fixture)
@@ -57,3 +58,17 @@ def test_similar_titles_leave_out_other_versions_of_the_title(title_graph_and_ca
     index = remakes.RemakeIndex(names=names, tails={index_of(title_graph, "m6"): ["of liked set in space"]})
     picks = similar_view.similar_titles(title_graph, catalog, index_of(title_graph, "m1"), 10, remakes=index)
     assert "m6" not in titles(title_graph, picks)
+
+
+def test_co_ratings_count_only_for_titles_with_shared_content(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    liked, hub, shared = (index_of(title_graph, title_id) for title_id in ("m1", "m7", "m6"))
+    corating = sparse.lil_matrix((len(title_graph.title_ids),) * 2)
+    for other in (hub, shared):
+        corating[liked, other] = corating[other, liked] = 0.9
+    with_corating = replace(title_graph, corating=corating.tocsr())
+
+    similarity = similar_view.gated_similarity(with_corating, liked)
+    assert similarity[hub] == 0  # Co-rated with m1, but no shared director or genre.
+    assert similarity[shared] > similar_view.gated_similarity(title_graph, liked)[shared]  # Shares director A.
+    assert "m7" not in titles(title_graph, similar_view.similar_titles(with_corating, catalog, liked, 10))

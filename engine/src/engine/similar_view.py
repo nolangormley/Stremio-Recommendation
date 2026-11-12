@@ -26,6 +26,18 @@ POPULARITY_WEIGHT = 0.15
 DIVERSITY = 0.3
 # The list is chosen by maximal marginal relevance from this many top candidates per title asked for.
 POOL_PER_TITLE = 3
+# Co-ratings and TMDB links count in full only for a candidate whose content similarity (shared people, keywords,
+# genres, networks) is at least this, and in proportion below it. Without the gate, co-rating hubs with no shared
+# content (WALL·E, Saving Private Ryan after The Dark Knight) fill the list.
+CONTENT_GATE = 0.1
+
+
+def gated_similarity(graph: Graph, seed: int) -> np.ndarray:
+    """The blended similarity to `seed`, with the co-rating and TMDB parts scaled by content agreement (see CONTENT_GATE)."""
+    seeds = np.array([seed])
+    content = blended_similarity(graph, seeds, corating_weight=0, tmdb_weight=0)[:, 0]
+    linked = blended_similarity(graph, seeds)[:, 0] - content
+    return content + linked * np.minimum(content / CONTENT_GATE, 1)
 
 
 def similar_titles(
@@ -35,7 +47,7 @@ def similar_titles(
 
     With `remakes`, other versions of the same story are left out.
     """
-    similarity = blended_similarity(graph, np.array([seed]))[:, 0]
+    similarity = gated_similarity(graph, seed)
     allowed = (catalog.kinds == catalog.kinds[seed]) & (similarity > 0)
     allowed[seed] = False
     # Spin-offs named "<title>: ..." (minisodes, specials, stage versions).
