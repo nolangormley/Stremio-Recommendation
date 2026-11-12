@@ -32,6 +32,25 @@
 .pick-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: auto; padding-top: var(--space-2); }
 .pick-actions button { min-width: 3.25rem; padding: 0 var(--space-3); font-size: var(--text-lg); }
 .pick-actions .btn { margin-left: auto; }
+.pick .badges:empty { display: none; }
+
+/*
+ * On phones the poster sits next to the title, year and synopsis only.
+ * The reason, links and reactions use the full card width below it, so a card is shorter.
+ */
+@media (max-width: 640px) {
+	.pick {
+		display: grid;
+		grid-template-columns: 5rem minmax(0, 1fr);
+		gap: var(--space-2) var(--space-3);
+		align-content: start;
+	}
+	.pick .title-card-body { display: contents; }
+	.pick .title-card-poster { width: 100%; grid-column: 1; grid-row: 1 / span 3; }
+	.pick .title-card-title, .pick .title-card-meta, .pick .title-card-overview { grid-column: 2; }
+	.pick .badges, .pick .why, .pick .media-row, .pick .pick-actions, .pick .trailer { grid-column: 1 / -1; }
+	.pick-actions { padding-top: 0; }
+}
 
 /* Three picks side by side, each with a cropped poster banner on top. */
 @media (min-width: 1024px) {
