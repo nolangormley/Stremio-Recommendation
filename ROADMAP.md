@@ -341,6 +341,19 @@ Ship each item only if `engine evaluate` holds or improves (ranking changes) or 
   Rating flow only, so no eval. Check after a few weeks whether phone ratings spread wider than desktop ones (the device is not logged yet).
   Fold fix 2026-11-10: at an iPhone Safari view (390x664) the buckets started at y=666, below the fold, so every card needed a scroll before rating. The phone stage now has less backdrop above the poster (8rem -> 4.5rem, gradient moved up to match), a 2-line synopsis and a slimmer mode bar; the buckets sit at 568-627. A bucket tap scrolls its scores and Back into view (`scrollIntoView`, nearest). Layout only, so no eval.
 
+## 18. Code review pass (user request, 2026-11-12)
+A read through the whole repo for things to make better. No ranking change, so no eval.
+- [x] Cache files are written in one step (`lib/cache.js`: temporary file, then rename). Before, `ratings.json` was written in place; a crash during the write, or the live engine reading at that moment, could find half a file.
+- [x] Undo puts back the earlier judgement (`ratings.undoJudgement()`, `POST /api/ratings` with `undo: true`). Before, every undo cleared the title: a title marked "want" or "haven't seen", then rated from the History tab or reacted to on /live, lost that mark when the answer was undone.
+- [x] Time limits on all outgoing requests (Stremio API 20 s, TMDB 15 s, metahub posters 15 s, live engine 30 s). Before, a request to a host that did not answer kept `/api/deck` waiting without end.
+- [x] The rating pages share one Stremio library fetch per 60 s (`stremioApi.fetchRecentLibrary()`). `/api/deck` 470-770 ms -> about 20 ms after the first call, `/api/watched` 320 -> 5 ms, `/api/formats` 370 -> 25 ms.
+- [x] The live engine answers an unexpected error with a 500 and the message. Before, the connection closed, the addon reported "the engine is starting", and /live tried again for 20 s.
+- [x] Similarity speed: `Graph.presence` is computed once (was 4.6 ms in each `blended_similarity` call), `similar_view` computes the feature similarity once per title, not twice, and /live does not copy the reasons of all titles per request.
+  Hub factors at live start 7.6 s -> 5.2 s; "Similar to this" 68 -> 50 ms per title. Same outputs: the 150 picks of ngormley and 600 similar lists (top 300 per kind) have the same titles in the same order.
+  Found on the way: scores differ in the last digit from one run to the next, with the old code too (most likely the row order of `graph_edges`, which is read without ORDER BY). Harmless.
+- [x] Removed: two unused TMDB client methods (`recommendations`, `similar`), and a test line that could not fail (`... or True`).
+- [ ] Open question: on /live, 👎 on a title marked "want" replaces the want (+1.0) with "pass" (-0.25). "Not tonight" should perhaps keep the want.
+
 ## Notes
 - winnie is at 192.168.1.162 since the internet provider change (2026-11-01; before: 10.0.0.229). The addon URL is `http://192.168.1.162:7070/manifest.json`. The old address hangs about 75 s, so a Stremio install that still uses it loads slowly or not at all.
   The user changed internet providers and chose the new address (2026-11-01): docs and worker links use 192.168.1.162. The TV still showed the old series row (Suits, The Blacklist) because Stremio uses the old URL; reinstall the addon from a computer.

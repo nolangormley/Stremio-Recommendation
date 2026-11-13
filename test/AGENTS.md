@@ -7,3 +7,5 @@ The D-pad tests load `public/dpad.js` directly; it exports its geometry function
 The stage tests load `public/stage.js` the same way to check that the rating buckets cover 1-10.
 The genre tests load `public/genres.js` the same way to check which genre chips show.
 The DDD tests use fake engine runs and fake records, and the poster tests a fake metahub fetch, so no test calls DDD or metahub.
+The server tests start the Express app on a free port with a temporary cache; they call only routes that need no network.
+The Stremio API tests replace the global `fetch`.
