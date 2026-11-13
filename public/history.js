@@ -62,7 +62,7 @@ function undoHistory() {
 	const last = watchHistory.undoStack.pop()
 	if (!last) return
 	setStatus('')
-	if (last.saved) saveJudgement(last.item.id, { rating: null })
+	if (last.saved) saveJudgement(last.item.id, { undo: true })
 	else watchHistory.items.pop()
 	watchHistory.items.unshift(last.item)
 	renderHistory()

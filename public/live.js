@@ -216,7 +216,7 @@ const VERDICT_FOR = { up: 'want', down: 'pass' }
 function persist(id, verdict) {
 	if (state.members.size !== 1) return
 	const [profile] = state.members
-	const body = verdict ? { profile, id, verdict } : { profile, id, rating: null }
+	const body = verdict ? { profile, id, verdict } : { profile, id, undo: true }
 	api('/api/ratings', body).catch((err) => setStatus(`Could not save: ${err.message}`, { error: true }))
 }
 

@@ -275,7 +275,7 @@ function undo() {
 	setStatus('')
 	if (last.action === 'skip') state.skipped.delete(last.card.id)
 	else if (last.card.pair) comparePair(last.card, null)
-	else saveJudgement(last.card.id, { rating: null, ...(last.card.rerate ? { rerate: true } : {}) })
+	else saveJudgement(last.card.id, last.card.rerate ? { rating: null, rerate: true } : { undo: true })
 	if (last.action === 'rate') state.ratedThisSession -= 1
 	state.queue.unshift(last.card)
 	showCard()

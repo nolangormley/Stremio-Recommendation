@@ -120,7 +120,7 @@ function undoFeedback() {
 	const card = feedback.undoStack.pop()
 	if (!card) return
 	setStatus('')
-	saveJudgement(card.id, { rating: null })
+	saveJudgement(card.id, { undo: true })
 	feedback.handled.delete(card.id)
 	feedback.queue.unshift(card)
 	if (feedback.progress) feedback.progress.done -= 1

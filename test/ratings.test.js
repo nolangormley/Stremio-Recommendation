@@ -121,3 +121,34 @@ test('compare stores the winner, a tie, and removes an answer on undo', () => {
 	assert.equal(ratings.forProfile('pairs').tt1.ties, undefined)
 	assert.equal(ratings.forProfile('pairs').tt1.rating, 7)
 })
+
+test('undoJudgement puts back the judgement that the last judge call replaced', () => {
+	ratings.createProfile('alex')
+	const want = ratings.judge('alex', 'tt1', { verdict: 'want' })
+	ratings.judge('alex', 'tt1', { rating: 8 })
+
+	assert.deepEqual(ratings.undoJudgement('alex', 'tt1'), want)
+	assert.deepEqual(ratings.forProfile('alex').tt1, want)
+})
+
+test('undoJudgement clears a title that had no judgement before', () => {
+	ratings.createProfile('alex')
+	ratings.judge('alex', 'tt1', { rating: 8 })
+
+	assert.equal(ratings.undoJudgement('alex', 'tt1'), null)
+	assert.deepEqual(ratings.forProfile('alex'), {})
+})
+
+test('undoJudgement goes back one step only, and keeps profiles apart', () => {
+	ratings.createProfile('alex')
+	ratings.createProfile('sam')
+	ratings.judge('alex', 'tt1', { unseen: true })
+	ratings.judge('sam', 'tt1', { rating: 3 })
+	ratings.judge('alex', 'tt1', { rating: 8 })
+
+	ratings.undoJudgement('alex', 'tt1')
+	assert.equal(ratings.forProfile('alex').tt1.unseen, true)
+	ratings.undoJudgement('alex', 'tt1')
+	assert.equal(ratings.forProfile('alex').tt1, undefined)
+	assert.equal(ratings.forProfile('sam').tt1.rating, 3)
+})
