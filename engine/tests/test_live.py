@@ -258,3 +258,23 @@ def test_similar_http_round_trip(engine):
         assert error.value.code == 400
     finally:
         server.shutdown()
+
+
+def test_http_answers_an_engine_failure_with_500(engine, monkeypatch):
+    def broken(request):
+        raise RuntimeError("ratings file is missing")
+
+    monkeypatch.setattr(engine, "recommend", broken)
+    messages = []
+    server = ThreadingHTTPServer(("127.0.0.1", 0), live.make_handler(engine, messages.append))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    request = urllib.request.Request(f"http://127.0.0.1:{server.server_address[1]}/recommend", data=b'{"members": ["alex"]}',
+                                     headers={"content-type": "application/json"})
+    try:
+        with pytest.raises(urllib.error.HTTPError) as error:
+            urllib.request.urlopen(request)
+        assert error.value.code == 500
+        assert "ratings file is missing" in json.load(error.value)["error"]
+        assert any("/recommend failed" in message for message in messages)
+    finally:
+        server.shutdown()

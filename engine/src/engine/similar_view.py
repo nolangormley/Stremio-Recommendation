@@ -11,7 +11,7 @@ import re
 
 import numpy as np
 
-from engine.graph import Graph, blended_similarity
+from engine.graph import Graph, blended_similarity, content_similarity
 from engine.recommend import Blend, Catalog, mmr_order
 from engine.remakes import RemakeIndex
 from engine.seed_rows import MIN_YEAR, NEIGHBOR_POOL
@@ -39,8 +39,10 @@ HUB_BATCH = 250
 
 
 def _gated_matrix(graph: Graph, seeds: np.ndarray) -> np.ndarray:
-    content = blended_similarity(graph, seeds, corating_weight=0, tmdb_weight=0)
-    linked = blended_similarity(graph, seeds) - content
+    # The feature part is the slow part, so both calls share it.
+    features = content_similarity(graph, seeds)
+    content = blended_similarity(graph, seeds, corating_weight=0, tmdb_weight=0, content=features)
+    linked = blended_similarity(graph, seeds, content=features) - content
     return content + linked * np.minimum(content / CONTENT_GATE, 1)
 
 

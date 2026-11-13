@@ -5,6 +5,7 @@ feature. A feature is a person or a genre.
 """
 
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 
 import duckdb
 import numpy as np
@@ -120,7 +121,8 @@ class Graph:
         """The type of each feature column: a role, "genre", or "keyword"."""
         return np.array([feature_id.split(":", 1)[0] for feature_id in self.feature_ids])
 
-    @property
+    # Computed once per graph: every similarity call uses it.
+    @cached_property
     def presence(self) -> sparse.csr_matrix:
         return (self.matrix > 0).astype(np.float64)
 
@@ -290,13 +292,13 @@ def _corating_scale(graph: Graph) -> float:
     if not rated.size:
         return 1.0
     sample = np.random.default_rng(0).choice(rated, min(SCALE_SAMPLE, rated.size), replace=False)
-    content = _content_similarity(graph, sample).max(axis=0)
+    content = content_similarity(graph, sample).max(axis=0)
     corating = graph.corating[sample].max(axis=1).toarray().ravel()
     content_median, corating_median = np.median(content), np.median(corating)
     return float(content_median / corating_median) if content_median > 0 and corating_median > 0 else 1.0
 
 
-def _content_similarity(graph: Graph, indices: np.ndarray) -> np.ndarray:
+def content_similarity(graph: Graph, indices: np.ndarray) -> np.ndarray:
     """Shrunk feature cosine of every title to each title in `indices`, without self matches."""
     cosine = (graph.matrix_weighted @ graph.matrix[indices].T).toarray()
     presence = graph.presence
@@ -357,6 +359,7 @@ def blended_similarity(
     corating_weight: float = CORATING_WEIGHT,
     tmdb_weight: float = TMDB_RECS_WEIGHT,
     tone_weight: float = TONE_WEIGHT,
+    content: np.ndarray | None = None,
 ) -> np.ndarray:
     """Similarity of every title to each title in `indices`, as a (titles, len(indices)) array.
 
@@ -366,9 +369,11 @@ def blended_similarity(
     added only where both titles have co-rating data. A series, or a title
     newer than the MovieLens data, uses features only. With `tone_weight`, the
     sum is scaled by the tone agreement of the two titles (see TONE_WEIGHT).
-    A title is never similar to itself.
+    A title is never similar to itself. `content` is the `content_similarity()`
+    result for the same `indices`, for a caller that has it already.
     """
-    content = _content_similarity(graph, indices)
+    if content is None:
+        content = content_similarity(graph, indices)
     corating = graph.corating[indices].T.toarray() * graph.corating_scale
     corating[indices, np.arange(len(indices))] = 0
     has_corating = graph.has_corating

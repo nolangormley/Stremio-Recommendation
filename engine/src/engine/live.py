@@ -150,7 +150,6 @@ class LiveEngine:
     def recommend(self, request: Request) -> dict:
         blend = self._blend(request.members)
         scores = blend.scores.copy()
-        reasons = {candidate: list(pairs) for candidate, pairs in blend.reasons.items()}
         liked_in_session: dict[int, list[int]] = {}
 
         for title_id, reaction in (request.session or {}).items():
@@ -184,7 +183,7 @@ class LiveEngine:
 
         count = min(request.count, COUNT_LIMIT)
         chosen = self._diverse(pool, scores, [self.index_of[t] for t in request.screen or [] if t in self.index_of])[:count]
-        return {"picks": [self._describe(candidate, scores, reasons, liked_in_session) for candidate in chosen]}
+        return {"picks": [self._describe(candidate, scores, blend.reasons, liked_in_session) for candidate in chosen]}
 
     def _diverse(self, pool: list[int], scores: np.ndarray, screen: list[int]) -> list[int]:
         """Order the pool by maximal marginal relevance, starting from its similarity to the cards on screen."""
@@ -342,6 +341,10 @@ def make_handler(engine: LiveEngine, log: Callable[[str], None]) -> type[BaseHTT
                     self._send(200, engine.recommend(parse_request(body)))
             except (ValueError, json.JSONDecodeError) as error:
                 self._send(400, {"error": str(error)})
+            except Exception as error:
+                # Without an answer, the addon reads a closed connection as "the engine is starting" and tries again.
+                log(f"live: {self.path} failed: {error!r}")
+                self._send(500, {"error": f"The live engine failed: {error}"})
 
         def log_message(self, format: str, *args) -> None:
             log(f"live: {format % args}")
