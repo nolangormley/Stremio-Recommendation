@@ -171,7 +171,7 @@ async function showPicks() {
 }
 
 function describeWhy(pick) {
-	const parts = []
+	const parts = pick.wanted ? ['On your want list'] : []
 	if (pick.becauseTonight.length) parts.push(`Because you liked ${pick.becauseTonight.join(', ')} tonight`)
 	if (pick.because.length) {
 		const [first, ...rest] = pick.because

@@ -1,0 +1,60 @@
+"""Want-list and "not tonight" rules for the /live picks.
+
+A thumbs-up on /live saves "want" and a thumbs-down saves "pass". Both stay
+recommendable, and both score high, so without these rules the page opens
+with titles that the person answered before. A passed title stays away for
+PASS_COOLDOWN_DAYS. Want-list titles get at most WANT_CARDS card on screen,
+and the first one changes each day.
+"""
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+PASS_COOLDOWN_DAYS = 14
+WANT_CARDS = 1
+# The first want-list card walks through this many of the best matching wants, one per day.
+WANT_ROTATION = 5
+# A day starts at this local hour, as for the Stremio rows (`lib/rotation.js`).
+DAY_START_HOUR = 4
+
+
+@dataclass(frozen=True)
+class Marks:
+    """The want and pass answers of a group of members, as title indexes."""
+
+    wanted: frozenset[int]
+    passed_at: dict[int, datetime]  # The newest pass of each title.
+
+
+def load_marks(profiles: dict[str, dict[str, dict]], members: list[str], index_of: dict[str, int]) -> Marks:
+    wanted: set[int] = set()
+    passed_at: dict[int, datetime] = {}
+    for member in members:
+        for title_id, judgement in profiles[member].items():
+            index = index_of.get(title_id)
+            if index is None:
+                continue
+            if judgement.get("verdict") == "want":
+                wanted.add(index)
+            elif judgement.get("verdict") == "pass":
+                at = datetime.fromisoformat(judgement["ratedAt"])
+                passed_at[index] = max(at, passed_at.get(index, at))
+    return Marks(wanted=frozenset(wanted), passed_at=passed_at)
+
+
+def cooling(marks: Marks, now: datetime) -> list[int]:
+    """The titles passed less than PASS_COOLDOWN_DAYS before `now`."""
+    limit = now - timedelta(days=PASS_COOLDOWN_DAYS)
+    return [index for index, at in marks.passed_at.items() if at > limit]
+
+
+def day_number(now: datetime) -> int:
+    return (now.astimezone() - timedelta(hours=DAY_START_HOUR)).date().toordinal()
+
+
+def rotate_wants(wants: list[int], day: int) -> list[int]:
+    """`wants` (best first) with a different one of the first WANT_ROTATION in front each day."""
+    if not wants:
+        return wants
+    start = day % min(len(wants), WANT_ROTATION)
+    return wants[start:] + wants[:start]

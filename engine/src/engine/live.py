@@ -12,6 +12,7 @@ import json
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
@@ -21,7 +22,7 @@ import numpy as np
 
 from engine import formats
 from engine import graph as graph_module
-from engine import links, recommend, remakes, similar_view
+from engine import links, live_marks, recommend, remakes, similar_view
 
 # Score added at the nearest neighbor of a reacted title; others get less, in
 # proportion to their similarity. Blended base scores are scaled to about 0-1.
@@ -82,7 +83,8 @@ class LiveEngine:
         with duckdb.connect(db_path, read_only=True) as con:
             self.remakes = remakes.load_remakes(con, self.graph.title_ids, self.search_names)
         self.hubs = similar_view.hub_factors(self.graph, self.catalog)
-        self._blends: dict[tuple, recommend.Blend] = {}
+        self._groups: dict[tuple, tuple[recommend.Blend, live_marks.Marks]] = {}
+        self.clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
         self._neighbors: dict[int, tuple[np.ndarray, np.ndarray]] = {}
         self._lock = Lock()
 
@@ -93,12 +95,16 @@ class LiveEngine:
         return mtime(self.ratings_path), mtime(self.watched_path), mtime(self.history_path)
 
     def _blend(self, members: list[str]) -> recommend.Blend:
+        return self._group(members)[0]
+
+    def _group(self, members: list[str]) -> tuple[recommend.Blend, live_marks.Marks]:
+        """The blended scores of the members and their want and pass answers."""
         stamp = self._stamp()
         key = (tuple(sorted(members)), stamp)
         with self._lock:
             # One entry per group of members, all dropped when ratings or the watched list change.
-            self._blends = {cached: blend for cached, blend in self._blends.items() if cached[1] == stamp}
-            if key not in self._blends:
+            self._groups = {cached: group for cached, group in self._groups.items() if cached[1] == stamp}
+            if key not in self._groups:
                 profiles = recommend.load_profiles(self.ratings_path)
                 unknown = [member for member in members if member not in profiles]
                 if unknown:
@@ -106,8 +112,9 @@ class LiveEngine:
                 watched = frozenset(json.loads(self.watched_path.read_text())) if self.watched_path and self.watched_path.exists() else frozenset()
                 history = json.loads(self.history_path.read_text()) if self.history_path and self.history_path.exists() else []
                 implicit = recommend.implicit_weights(history)
-                self._blends[key] = recommend.blend_profiles(self.graph, self.catalog, profiles, members, watched, implicit)
-            return self._blends[key]
+                blend = recommend.blend_profiles(self.graph, self.catalog, profiles, members, watched, implicit)
+                self._groups[key] = (blend, live_marks.load_marks(profiles, members, self.index_of))
+            return self._groups[key]
 
     def _title_neighbors(self, index: int) -> tuple[np.ndarray, np.ndarray]:
         with self._lock:
@@ -148,7 +155,7 @@ class LiveEngine:
         return mask
 
     def recommend(self, request: Request) -> dict:
-        blend = self._blend(request.members)
+        blend, marks = self._group(request.members)
         scores = blend.scores.copy()
         liked_in_session: dict[int, list[int]] = {}
 
@@ -164,9 +171,17 @@ class LiveEngine:
                     for neighbor in neighbors[:20]:
                         liked_in_session.setdefault(int(neighbor), []).append(index)
 
+        now = self.clock()
         hidden = set(request.session or {}) | set(request.shown or [])
         allowed = self._filter_mask(request) & ~blend.judged
-        allowed &= ~np.isin(self.graph.title_ids, list(hidden))
+        allowed[live_marks.cooling(marks, now)] = False
+        wanted = np.zeros(len(allowed), dtype=bool)
+        wanted[list(marks.wanted)] = True
+        # The want-list order comes from all the wants that match, so it does not shift during a session.
+        matching_wants = np.flatnonzero(allowed & wanted)
+        wants = live_marks.rotate_wants(matching_wants[np.argsort(-scores[matching_wants])].tolist(), live_marks.day_number(now))
+        wants = [want for want in wants if self.graph.title_ids[want] not in hidden]
+        allowed &= ~wanted & ~np.isin(self.graph.title_ids, list(hidden))
 
         pool: list[int] = []
         seen_collections: set[int] = set()
@@ -182,8 +197,14 @@ class LiveEngine:
                 break
 
         count = min(request.count, COUNT_LIMIT)
-        chosen = self._diverse(pool, scores, [self.index_of[t] for t in request.screen or [] if t in self.index_of])[:count]
-        return {"picks": [self._describe(candidate, scores, blend.reasons, liked_in_session) for candidate in chosen]}
+        screen = [self.index_of[title_id] for title_id in request.screen or [] if title_id in self.index_of]
+        wants_on_screen = sum(1 for index in screen if index in marks.wanted)
+        want_cards = wants[: max(live_marks.WANT_CARDS - wants_on_screen, 0)]
+        chosen = (want_cards + self._diverse(pool, scores, screen + want_cards))[:count]
+        return {"picks": [
+            {**self._describe(candidate, scores, blend.reasons, liked_in_session), "wanted": candidate in marks.wanted}
+            for candidate in chosen
+        ]}
 
     def _diverse(self, pool: list[int], scores: np.ndarray, screen: list[int]) -> list[int]:
         """Order the pool by maximal marginal relevance, starting from its similarity to the cards on screen."""

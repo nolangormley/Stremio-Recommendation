@@ -3,12 +3,13 @@ import os
 import threading
 import time
 import urllib.request
+from datetime import datetime, timedelta, timezone
 from http.server import ThreadingHTTPServer
 
 import duckdb
 import pytest
 
-from engine import graph, live, vibes
+from engine import graph, live, live_marks, vibes
 
 # (title_id, kind, name, genres, year, runtime, avg_rating)
 TITLES = [
@@ -278,3 +279,58 @@ def test_http_answers_an_engine_failure_with_500(engine, monkeypatch):
         assert any("/recommend failed" in message for message in messages)
     finally:
         server.shutdown()
+
+
+def set_judgements(ratings, judgements):
+    data = json.loads(ratings.read_text())
+    data["profiles"]["alex"].update(judgements)
+    ratings.write_text(json.dumps(data))
+
+
+def test_a_passed_title_stays_away_for_the_cool_down(engine, paths):
+    _, ratings, _ = paths
+    set_judgements(ratings, {"a2": {"verdict": "pass", "ratedAt": "2026-11-14T14:10:22.622Z"}})
+    request = live.Request(members=["alex"], kind="movie", count=5)
+
+    engine.clock = lambda: datetime(2026, 11, 20, tzinfo=timezone.utc)
+    assert "a2" not in ids(engine.recommend(request))
+    engine.clock = lambda: datetime(2026, 11, 29, tzinfo=timezone.utc)
+    assert "a2" in ids(engine.recommend(request))
+
+
+def test_one_want_list_card_per_screen(engine, paths):
+    _, ratings, _ = paths
+    set_judgements(ratings, {title_id: {"verdict": "want", "ratedAt": "2026-11-01T00:00:00Z"} for title_id in ("a2", "a3", "b2")})
+    engine.clock = lambda: datetime(2026, 11, 14, 12, tzinfo=timezone.utc)
+    picks = engine.recommend(live.Request(members=["alex"], count=9))["picks"]
+    assert [pick["wanted"] for pick in picks] == [True, False, False, False, False]
+
+    # With a want-list card on screen, a replacement is a new title; without one, it is the next want.
+    first = picks[0]["id"]
+    shown = [pick["id"] for pick in picks]
+    fresh = engine.recommend(live.Request(members=["alex"], count=1, shown=shown, screen=shown[:3]))["picks"]
+    assert fresh == []
+    following = engine.recommend(live.Request(members=["alex"], count=1, shown=shown, screen=shown[1:3]))["picks"]
+    assert following[0]["wanted"] and following[0]["id"] != first
+
+
+def test_the_first_want_changes_each_day():
+    assert live_marks.rotate_wants([1, 2, 3], 0) == [1, 2, 3]
+    assert live_marks.rotate_wants([1, 2, 3], 1) == [2, 3, 1]
+    assert live_marks.rotate_wants(list(range(8)), live_marks.WANT_ROTATION + 1)[0] == 1
+    assert live_marks.rotate_wants([], 4) == []
+    # A day starts at 04:00 local time.
+    late = datetime(2026, 11, 14, 23, 0).astimezone()
+    assert live_marks.day_number(late + timedelta(hours=4)) == live_marks.day_number(late)
+    assert live_marks.day_number(late + timedelta(hours=6)) == live_marks.day_number(late) + 1
+
+
+def test_marks_keep_the_newest_pass_of_a_group():
+    profiles = {
+        "alex": {"a1": {"verdict": "pass", "ratedAt": "2026-11-01T00:00:00Z"}, "a2": {"verdict": "want", "ratedAt": "2026-11-01T00:00:00Z"}},
+        "sam": {"a1": {"verdict": "pass", "ratedAt": "2026-11-10T00:00:00Z"}, "zz": {"verdict": "want", "ratedAt": "2026-11-01T00:00:00Z"}},
+    }
+    marks = live_marks.load_marks(profiles, ["alex", "sam"], {"a1": 0, "a2": 1})
+    assert marks.wanted == {1}
+    assert live_marks.cooling(marks, datetime(2026, 11, 20, tzinfo=timezone.utc)) == [0]
+    assert live_marks.cooling(marks, datetime(2026, 11, 25, tzinfo=timezone.utc)) == []
