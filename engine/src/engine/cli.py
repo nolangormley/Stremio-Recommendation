@@ -387,6 +387,11 @@ def main() -> None:
     elif args.command == "vibes":
         with duckdb.connect(DB_PATH) as con:
             print(f"tagged {vibes.build(con):,} titles")
+            for tag, result in vibes.model_report(con).items():
+                print(
+                    f"  {tag}: {result['titles']:,} human-tagged titles, held-out AUC {result['auc']:.3f}, "
+                    f"precision {result['precision']:.2f} and recall {result['recall']:.2f} at odds {vibes.MODEL_MIN_ODDS}"
+                )
     elif args.command == "formats":
         with duckdb.connect(DB_PATH) as con:
             labels = formats.load_labels(args.labels)

@@ -1,14 +1,19 @@
-"""Vibe tags: one or two mood words per title, from its overview, tagline, and reviews.
+"""Vibe tags: one or two mood words per title.
 
-The words come from the NRC emotion lexicon (6,468 English words, each
+The tags come from TMDB's human mood keywords (MOOD_KEYWORDS) and from a
+model that learns from them which genres and plot keywords go with each
+mood (vibe_model.py, choose_tags()). The emotion lexicon below tags titles
+only when there are too few human keywords to learn from; its rates also
+feed tone_vectors().
+
+The lexicon is the NRC emotion lexicon (6,468 English words, each
 tagged with some of eight emotions). A title's text is tokenized, each
 token is weighted by its rarity in the corpus (IDF, so that plot nouns
 such as "young" or "police" count little), and the weighted share of
 tokens that carry each emotion is measured. Each share is compared with
 the corpus (a z-score), so that "tense" means more tense than most
 titles, not merely tense. Tags combine the emotions that mean something
-in plot summaries (TAGS); the top one or two above Z_MIN are kept. No
-model is involved.
+in plot summaries (TAGS); the top one or two above Z_MIN are kept.
 """
 
 import json
@@ -18,6 +23,8 @@ from importlib import resources
 
 import duckdb
 import numpy as np
+
+from engine import vibe_model
 
 EMOTIONS = ("anger", "anticipation", "disgust", "fear", "joy", "sadness", "surprise", "trust")
 # The emotions that describe the tone of a plot (see TAGS), as tone_vectors() uses them.
@@ -31,8 +38,7 @@ TAGS = {
     "feel-good": ("joy",),
     "twisty": ("surprise",),
 }
-# TMDB's mood keywords are set by people, so where a title has any they
-# replace the lexicon's tags.
+# TMDB's mood keywords are set by people. They are the labels of the mood model.
 MOOD_KEYWORDS = {
     "tense": ("suspenseful", "intense", "tense", "frightened", "anxious", "horrified"),
     "melancholy": ("melancholy", "depressing", "somber", "sad", "sentimental"),
@@ -51,6 +57,16 @@ MIN_TOKENS = 20
 Z_TOKEN_CAP = 400
 Z_MIN = 0.75
 MAX_TAGS = 2
+# The mood model needs this many titles with a human mood keyword.
+MIN_LABELLED = 200
+# The model tags a title when the odds of the mood are this many times the usual odds.
+MODEL_MIN_ODDS = 2.0
+# A mood that fits a third of all titles does not filter much ("feel-good" is close to
+# "comedy" at odds 2.0), so the model gives a tag to this share of the titles at most.
+MAX_TAG_SHARE = 0.15
+# A human keyword is dropped when the model gives the mood under this share of the
+# usual odds: "amused" on a horror film is about the viewer, not a feel-good film.
+HUMAN_MIN_ODDS = 0.5
 TOKEN = re.compile(r"[a-z][a-z']+")
 
 
@@ -127,20 +143,56 @@ def inverse_document_frequency(documents: list[str]) -> dict[str, float]:
 
 
 def keyword_tags(con: duckdb.DuckDBPyConnection) -> dict[str, list[str]]:
-    """Tags per title from TMDB's mood keywords (see MOOD_KEYWORDS), most frequent tag first."""
+    """All tags per title from TMDB's mood keywords (see MOOD_KEYWORDS), most frequent tag first."""
     if not con.execute("SELECT count(*) FROM duckdb_tables() WHERE table_name = 'tmdb_keywords'").fetchone()[0]:
         return {}
     tag_of = {keyword: tag for tag, keywords in MOOD_KEYWORDS.items() for keyword in keywords}
     tags: dict[str, Counter[str]] = {}
     for title_id, keyword in con.execute("SELECT title_id, keyword FROM tmdb_keywords WHERE list_contains($k, keyword)", {"k": list(tag_of)}).fetchall():
         tags.setdefault(title_id, Counter())[tag_of[keyword]] += 1
-    return {title_id: [tag for tag, _ in counts.most_common(MAX_TAGS)] for title_id, counts in tags.items()}
+    return {title_id: [tag for tag, _ in counts.most_common()] for title_id, counts in tags.items()}
+
+
+def mood_features(con: duckdb.DuckDBPyConnection, human: dict[str, list[str]]) -> vibe_model.Features | None:
+    """The mood model's features, or None with fewer than MIN_LABELLED human-tagged titles."""
+    if len(human) < MIN_LABELLED:
+        return None
+    mood_keywords = {keyword for keywords in MOOD_KEYWORDS.values() for keyword in keywords}
+    return vibe_model.load_features(con, set(human), mood_keywords)
+
+
+def tag_thresholds(scores: vibe_model.Scores) -> dict[str, float]:
+    """The odds from which the model gives each tag: MODEL_MIN_ODDS, or more to keep to MAX_TAG_SHARE."""
+    limits = np.quantile(scores.odds, 1 - MAX_TAG_SHARE, axis=0)
+    return {tag: max(MODEL_MIN_ODDS, float(limit)) for tag, limit in zip(scores.tags, limits)}
+
+
+def choose_tags(human: list[str], odds: dict[str, float], thresholds: dict[str, float]) -> list[str]:
+    """Up to MAX_TAGS tags: the human tags that the model does not contradict, then the model's own.
+
+    `odds` is the model's odds ratio per tag (1.0 is the usual odds of the tag); the model
+    gives a tag from its `thresholds` entry (see tag_thresholds()), strongest first.
+    """
+    kept = [tag for tag in human if odds[tag] >= HUMAN_MIN_ODDS]
+    strength = {tag: odds[tag] / thresholds[tag] for tag in odds}
+    learned = [tag for tag in sorted(strength, key=lambda tag: -strength[tag]) if strength[tag] >= 1 and tag not in kept]
+    return (kept + learned)[:MAX_TAGS]
+
+
+def model_report(con: duckdb.DuckDBPyConnection) -> dict[str, dict[str, float]]:
+    """Held-out accuracy of the mood model per tag (see vibe_model.cross_validate()); empty without a model."""
+    human = keyword_tags(con)
+    features = mood_features(con, human)
+    if features is None:
+        return {}
+    return vibe_model.cross_validate(features, {title_id: set(tags) for title_id, tags in human.items()}, list(TAGS), MODEL_MIN_ODDS)
 
 
 def build(con: duckdb.DuckDBPyConnection) -> int:
-    """Write title_vibes from tmdb_text, with TMDB mood keywords overriding where present.
+    """Write title_vibes: the lexicon's emotion rates per title of tmdb_text, and the tags.
 
-    Returns the number of titles with at least one tag."""
+    With MIN_LABELLED human-tagged titles the tags come from choose_tags(); with fewer,
+    a human tag wins and the lexicon tags the rest. Returns the number of titles with a tag."""
     lexicon = load_lexicon()
     rows = con.execute("SELECT title_id, overview, tagline, reviews FROM tmdb_text").fetchall()
     idf = inverse_document_frequency([f"{overview or ''} {tagline or ''} {review_text(list(reviews or []))}" for _, overview, tagline, reviews in rows])
@@ -159,14 +211,20 @@ def build(con: duckdb.DuckDBPyConnection) -> int:
     spread[spread == 0] = 1
     z_scores = z_scored(rates, tokens, mean, spread, float(np.median(tokens[enough])) if enough.any() else 1.0)
 
-    curated = keyword_tags(con)
-    records = [
-        (title_id, int(count), *rate.tolist(), curated.get(title_id) or (tags_for(z) if count >= MIN_TOKENS else []))
-        for title_id, count, rate, z in zip(title_ids, tokens, rates, z_scores)
-    ]
-    for title_id, tags in curated.items():
-        if title_id not in set(title_ids):
-            records.append((title_id, 0, *[0.0] * len(EMOTIONS), tags))
+    human = keyword_tags(con)
+    features = mood_features(con, human)
+    if features is None:
+        tagged = {title_id: tags[:MAX_TAGS] for title_id, tags in human.items()}
+        for title_id, count, z in zip(title_ids, tokens, z_scores):
+            if title_id not in tagged and count >= MIN_TOKENS:
+                tagged[title_id] = tags_for(z)
+    else:
+        scores = vibe_model.score(features, {title_id: set(tags) for title_id, tags in human.items()}, list(TAGS))
+        thresholds = tag_thresholds(scores)
+        tagged = {title_id: choose_tags(human.get(title_id, []), odds, thresholds) for title_id, odds in scores.by_title().items()}
+    records = [(title_id, int(count), *rate.tolist(), tagged.get(title_id, [])) for title_id, count, rate in zip(title_ids, tokens, rates)]
+    texted = set(title_ids)
+    records += [(title_id, 0, *[0.0] * len(EMOTIONS), tags) for title_id, tags in tagged.items() if tags and title_id not in texted]
     columns = ", ".join(f"{emotion} DOUBLE" for emotion in EMOTIONS)
     con.execute(f"CREATE OR REPLACE TABLE title_vibes (title_id VARCHAR, tokens INTEGER, {columns}, tags VARCHAR[])")
     con.executemany(f"INSERT INTO title_vibes VALUES (?, ?, {', '.join('?' * len(EMOTIONS))}, ?)", records)
