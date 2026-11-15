@@ -73,6 +73,20 @@ def test_choose_tags_keeps_human_tags_unless_the_model_contradicts_them():
     assert vibes.choose_tags([], odds, usual | {"tense": 2.9}) == ["dark", "tense"]
 
 
+def test_choose_tags_drops_the_doubted_side_of_a_clash():
+    usual = {tag: 2.0 for tag in vibes.TAGS}
+    odds = {"tense": 1.5, "melancholy": 1.2, "dark": 0.8, "feel-good": 0.7, "twisty": 2.3}
+    # The model supports "tense" and doubts "feel-good"; the model's next tag takes the place.
+    assert vibes.choose_tags(["tense", "feel-good"], odds, usual) == ["tense", "twisty"]
+    # The other way: "dark" goes.
+    assert vibes.choose_tags(["dark", "feel-good"], odds | {"feel-good": 2.5}, usual) == ["feel-good", "twisty"]
+    # Both supported, or both doubted: both stay.
+    assert vibes.choose_tags(["tense", "feel-good"], odds | {"feel-good": 1.1}, usual) == ["tense", "feel-good"]
+    assert vibes.choose_tags(["dark", "feel-good"], odds, usual) == ["dark", "feel-good"]
+    # "melancholy" with "feel-good" is not a clash.
+    assert vibes.choose_tags(["melancholy", "feel-good"], odds, usual) == ["melancholy", "feel-good"]
+
+
 def test_thresholds_keep_a_common_tag_to_its_share_of_the_titles(monkeypatch):
     monkeypatch.setattr(vibes, "MAX_TAG_SHARE", 0.25)
     odds = np.array([[1.0, 9.0], [1.0, 8.0], [1.0, 7.0], [3.0, 6.0], [1.0, 5.0], [1.0, 4.0], [1.0, 3.0], [1.0, 1.0]])

@@ -67,6 +67,10 @@ MAX_TAG_SHARE = 0.15
 # A human keyword is dropped when the model gives the mood under this share of the
 # usual odds: "amused" on a horror film is about the viewer, not a feel-good film.
 HUMAN_MIN_ODDS = 0.5
+# Moods that do not go together. When a title has both and the model supports only one
+# (odds of 1.0 or more against less), the other is dropped: "amused" on Die Hard.
+# "feel-good" with "melancholy" is not a clash: bittersweet titles have both.
+CLASHES = frozenset(frozenset(("feel-good", other)) for other in ("tense", "dark"))
 TOKEN = re.compile(r"[a-z][a-z']+")
 
 
@@ -168,7 +172,7 @@ def tag_thresholds(scores: vibe_model.Scores) -> dict[str, float]:
 
 
 def choose_tags(human: list[str], odds: dict[str, float], thresholds: dict[str, float]) -> list[str]:
-    """Up to MAX_TAGS tags: the human tags that the model does not contradict, then the model's own.
+    """Up to MAX_TAGS tags: the human tags that the model does not contradict, then the model's own, without clashes.
 
     `odds` is the model's odds ratio per tag (1.0 is the usual odds of the tag); the model
     gives a tag from its `thresholds` entry (see tag_thresholds()), strongest first.
@@ -176,7 +180,17 @@ def choose_tags(human: list[str], odds: dict[str, float], thresholds: dict[str, 
     kept = [tag for tag in human if odds[tag] >= HUMAN_MIN_ODDS]
     strength = {tag: odds[tag] / thresholds[tag] for tag in odds}
     learned = [tag for tag in sorted(strength, key=lambda tag: -strength[tag]) if strength[tag] >= 1 and tag not in kept]
-    return (kept + learned)[:MAX_TAGS]
+    return without_clashes(kept + learned, odds)[:MAX_TAGS]
+
+
+def without_clashes(tags: list[str], odds: dict[str, float]) -> list[str]:
+    """`tags` without each tag that the model doubts while it supports a clashing tag (see CLASHES)."""
+    doubted = {
+        tag
+        for tag in tags
+        if odds[tag] < 1 and any(frozenset((tag, other)) in CLASHES and odds[other] >= 1 for other in tags)
+    }
+    return [tag for tag in tags if tag not in doubted]
 
 
 def model_report(con: duckdb.DuckDBPyConnection) -> dict[str, dict[str, float]]:
