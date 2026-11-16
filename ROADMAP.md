@@ -158,6 +158,8 @@ Each chunk is sized for about one evening.
 A scheduled Claude run picks up one chunk at a time, deploys it to winnie, and logs it on the Picks Lab page (https://claude.ai/artifact/5NHDVwrEAgvG42V32QKB15).
 - [x] Questions card on `/rate`: open questions from `.cache/questions.json` on winnie, answered with one tap or a short text, stored back in the same file. The worker reads answers from here and from Picks Lab.
   Done 2026-10-28: `lib/questions.js`, `GET /api/questions`, `POST /api/questions/:id/answer`, `public/questions.js`. An answer is an option, a text, or both; it is tagged with the selected profile.
+- [x] The questions inbox is on `/live` too (2026-11-16). The two open questions were about /live, but only /rate showed them, and since the first was asked (2026-11-14) all 11 of ngormley's answers were /live thumbs (5 want, 6 pass), none from /rate; both questions are still open.
+  Now `/live` has the same inbox button above the filters (it stays while the picks show) and the same dialog. The inbox styles moved from `rate.css` to `app.css`; a failed send shows its error in the question card, because the status line is behind the dialog. An answer is tagged with the single /live member (nobody for a household session). Page only, so no eval.
 - [x] Screenshot step: the worker captures `/rate` and `/live` after each deploy for the run log.
   Done 2026-11-10: the worker opens the page in the built-in browser at a phone size and uploads the PNG to Picks Lab when a run changes something visible.
 - [x] Priority from 2026-10-30: do section 13 (user requests; 13c reality TV is the most wanted) before any other unchecked item, the screenshot step included.
