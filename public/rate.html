@@ -111,7 +111,7 @@
 renderProfiles().then(() => {
 	if (!state.profile) return
 	renderTab()
-	loadQuestions()
+	loadQuestions(() => state.profile)
 })
 </script>
 </body>

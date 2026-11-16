@@ -15,6 +15,7 @@
 #editFilters { display: none; margin-bottom: var(--space-4); }
 #filters[hidden] + #editFilters { display: flex; }
 #status { margin-bottom: var(--space-3); }
+.inbox { margin-bottom: var(--space-4); }
 
 /* On phones the questions are taller than the screen, so the button stays at the bottom edge. */
 @media (max-width: 640px) {

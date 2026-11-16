@@ -1,4 +1,4 @@
-/* /rate page: the mode bar, the stage (stage.js) and the inbox. Shared components are in app.css. */
+/* /rate page: the mode bar and the stage (stage.js). Shared components are in app.css. */
 
 .rate { max-width: 82rem; margin: 0 auto; padding: 0 var(--gutter) var(--space-7); }
 
@@ -66,27 +66,6 @@
 	background: transparent;
 	color: var(--muted);
 	font-size: var(--text-lg);
-}
-
-.inbox {
-	gap: var(--space-2);
-	min-height: 2.5rem;
-	border-radius: var(--radius-pill);
-	background: var(--accent-soft);
-	border-color: rgb(124 92 255 / 0.55);
-	font-size: var(--text-sm);
-}
-.inbox::before {
-	content: "";
-	width: 0.5rem;
-	height: 0.5rem;
-	border-radius: 50%;
-	background: var(--accent-hover);
-	box-shadow: 0 0 0 0 var(--focus-glow);
-	animation: ping 2s infinite;
-}
-@keyframes ping {
-	70%, 100% { box-shadow: 0 0 0 0.5rem rgb(124 92 255 / 0); }
 }
 
 /* Mode header: filters, a note and a counter above the stage. */
@@ -333,16 +312,3 @@
 .toast:not(:has(button)) { padding-right: var(--space-5); }
 .toast:empty { display: none; }
 .toast span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-/* Questions from the picks worker, in the inbox dialog. */
-
-#questions { display: grid; gap: var(--space-4); }
-.question { display: grid; gap: var(--space-2); }
-.question + .question { padding-top: var(--space-4); border-top: 1px solid var(--border); }
-.question-label { font-size: var(--text-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent-hover); }
-.question-text { font-size: var(--text-lg); font-weight: 600; }
-.question-context { font-size: var(--text-sm); color: var(--muted); line-height: 1.55; }
-.question-options { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.question-free { display: flex; gap: var(--space-2); }
-.question-free input { flex: 1; }
-.question-done { font-size: var(--text-sm); color: var(--muted); }

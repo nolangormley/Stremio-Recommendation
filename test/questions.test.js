@@ -54,3 +54,16 @@ test('an unknown option, an unknown id, or a closed question is refused', () => 
 	assert.equal(answerQuestion('q-2', { option: 'C', text: '' }).status, 404)
 	assert.equal(stored().find((entry) => entry.id === 'q-1').status, 'open')
 })
+
+test('each page that loads the inbox script has the inbox button and dialog', () => {
+	const publicDir = path.join(__dirname, '..', 'public')
+	const pages = fs.readdirSync(publicDir)
+		.filter((name) => name.endsWith('.html'))
+		.map((name) => ({ name, html: fs.readFileSync(path.join(publicDir, name), 'utf8') }))
+		.filter(({ html }) => html.includes('src="questions.js"'))
+	assert.deepEqual(pages.map(({ name }) => name).sort(), ['live.html', 'rate.html'])
+	for (const { name, html } of pages) {
+		for (const id of ['inboxBtn', 'inbox', 'questions']) assert.ok(html.includes(`id="${id}"`), `${name} has #${id}`)
+		assert.match(html, /loadQuestions\(\(\) =>/, `${name} tells the inbox who answers`)
+	}
+})

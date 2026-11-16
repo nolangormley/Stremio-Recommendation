@@ -28,6 +28,8 @@
 		<p class="page-lede">Answer a few questions and get three picks. React to them and the next picks adjust right away.</p>
 	</div>
 
+	<button id="inboxBtn" class="inbox" hidden></button>
+
 	<div id="filters">
 		<div class="question">
 			<h2 class="eyebrow">Who's watching?</h2>
@@ -60,11 +62,24 @@
 	<div id="status" class="status"></div>
 	<div class="picks" id="picks"></div>
 </main>
+
+<dialog id="inbox" class="modal" aria-label="Questions">
+	<div class="modal-head">
+		<h2 class="modal-title">Questions from the picks worker</h2>
+		<button class="modal-close" aria-label="Close" onclick="this.closest('dialog').close()">✕</button>
+	</div>
+	<div class="modal-body"><div id="questions"></div></div>
+</dialog>
+
 <script src="dpad.js"></script>
 <script src="emblems.js"></script>
 <script src="media.js"></script>
 <script src="detail.js"></script>
 <script src="genres.js"></script>
 <script src="live.js"></script>
+<script src="questions.js"></script>
+<script>
+loadQuestions(() => (state.members.size === 1 ? [...state.members][0] : null))
+</script>
 </body>
 </html>

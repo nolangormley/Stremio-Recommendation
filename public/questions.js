@@ -1,7 +1,11 @@
 // Open questions from the Picks Lab worker, in the #inbox dialog. The inbox
-// button in the top bar shows how many are open. It uses state, api(), el() and setStatus() from rate.js.
+// button shows how many are open. /rate and /live load it; it uses api() and el() of the page script.
 
-async function loadQuestions() {
+// Gives the profile that answers, or null. Each page sets it with loadQuestions().
+let answeringProfile = () => null
+
+async function loadQuestions(profileOf) {
+	answeringProfile = profileOf
 	const container = document.getElementById('questions')
 	let open
 	try {
@@ -48,7 +52,7 @@ function questionCard(question) {
 async function sendAnswer(question, card, answer) {
 	card.querySelectorAll('button, input').forEach((control) => { control.disabled = true })
 	try {
-		await api(`/api/questions/${encodeURIComponent(question.id)}/answer`, { ...answer, profile: state.profile })
+		await api(`/api/questions/${encodeURIComponent(question.id)}/answer`, { ...answer, profile: answeringProfile() })
 		card.classList.add('answered')
 		card.replaceChildren(el('div', { className: 'question-done', textContent: 'Thanks. The worker reads this on its next run.' }))
 		setTimeout(() => {
@@ -57,6 +61,7 @@ async function sendAnswer(question, card, answer) {
 		}, 2000)
 	} catch (err) {
 		card.querySelectorAll('button, input').forEach((control) => { control.disabled = false })
-		setStatus(`Could not send the answer: ${err.message}`, true)
+		card.querySelector('.question-error')?.remove()
+		card.append(el('div', { className: 'question-error', textContent: `Could not send the answer: ${err.message}` }))
 	}
 }
