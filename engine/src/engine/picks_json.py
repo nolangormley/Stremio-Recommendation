@@ -39,6 +39,7 @@ def catalogs(
             "score": round(item.score, 4),
             "because": [str(catalog.names[index_of[seed]]) for seed in item.because],
             "link": item.link,
+            "becauseWanted": item.because_wanted,
             "vibes": catalog.vibes[index],
             "keywords": catalog.keywords[index],
         }

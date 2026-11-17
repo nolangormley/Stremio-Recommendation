@@ -84,6 +84,20 @@ def test_recommends_neighbors_of_liked_titles_and_explains_them(title_graph_and_
     assert "m6" in movies
 
 
+def test_a_pick_says_when_its_seeds_are_wants(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    wants_only = recommend.recommend(title_graph, catalog, {"alex": {"m1": {"verdict": "want"}}}, ["alex"])
+    assert (wants_only["series"][0].because, wants_only["series"][0].because_wanted) == (["m1"], True)
+
+    # "m2" has the same director as "m1", so it also adds to the show, but the profile has not seen it.
+    mixed = recommend.recommend(title_graph, catalog, {"alex": {**ALEX, "m2": {"verdict": "want"}}}, ["alex"])
+    assert (mixed["series"][0].because, mixed["series"][0].because_wanted) == (["m1"], False)
+
+    # A want that another member has rated is a seen title for the group.
+    household = {"alex": {"m1": {"verdict": "want"}}, "sam": {"m1": {"rating": 9}, "m4": {"rating": 5}, "m7": {"rating": 7}}}
+    assert not recommend.blend_profiles(title_graph, catalog, household, ["alex", "sam"]).wanted
+
+
 def test_genre_quality_ranks_ratings_within_each_genre_and_kind():
     with duckdb.connect() as con:
         con.execute("CREATE TABLE titles (title_id VARCHAR, kind VARCHAR, avg_rating DOUBLE, genres VARCHAR[])")
@@ -157,7 +171,7 @@ def test_catalogs_describe_each_profile_and_the_household(title_graph_and_catalo
     assert set(output) == {"profiles", "household", "keywords"}
     assert set(output["profiles"]) == {"alex", "sam"}
     show = output["profiles"]["alex"]["series"][0]
-    assert show == {"id": "s1", "name": "Show", "year": 2000, "score": show["score"], "because": ["Liked"], "link": "director A", "vibes": [], "keywords": []}
+    assert show == {"id": "s1", "name": "Show", "year": 2000, "score": show["score"], "because": ["Liked"], "link": "director A", "becauseWanted": False, "vibes": [], "keywords": []}
     assert all(item["id"] != "m2" for item in output["profiles"]["alex"]["movie"])
 
 

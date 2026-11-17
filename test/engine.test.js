@@ -84,6 +84,11 @@ test('metasFor names how the first seed links to the pick', () => {
 	assert.equal(engine.metasFor('graph-movie-profile-sam', picks)[0].description, 'Because you liked The Witch (director Robert Eggers), Hereditary.')
 })
 
+test('metasFor does not say "liked" for want-list seeds', () => {
+	const picks = { profiles: { sam: { movie: [{ id: 'tt9', name: 'Nine', year: 2019, score: 1, because: ['Meru', 'The Alpinist'], link: 'director Jimmy Chin', becauseWanted: true }], series: [] } } }
+	assert.equal(engine.metasFor('graph-movie-profile-sam', picks)[0].description, 'Because you want to watch Meru (director Jimmy Chin), The Alpinist.')
+})
+
 test('metasFor serves the drop-in row as series', () => {
 	assert.deepEqual(engine.metasFor('graph-dropin-profile-sam', PICKS).map((meta) => [meta.id, meta.type]), [['tt4', 'series']])
 	assert.deepEqual(engine.metasFor('graph-dropin-profile-alex-q', PICKS), [])

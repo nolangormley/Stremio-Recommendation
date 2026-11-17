@@ -175,7 +175,7 @@ function describeWhy(pick) {
 	if (pick.becauseTonight.length) parts.push(`Because you liked ${pick.becauseTonight.join(', ')} tonight`)
 	if (pick.because.length) {
 		const [first, ...rest] = pick.because
-		parts.push(`Because you liked ${[pick.link ? `${first} (${pick.link})` : first, ...rest].join(', ')}`)
+		parts.push(`Because you ${pick.becauseWanted ? 'want to watch' : 'liked'} ${[pick.link ? `${first} (${pick.link})` : first, ...rest].join(', ')}`)
 	}
 	return parts.join(' · ') || 'Popular and well rated, with your filters'
 }

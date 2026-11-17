@@ -22,7 +22,7 @@ import numpy as np
 
 from engine import formats
 from engine import graph as graph_module
-from engine import links, live_marks, recommend, remakes, similar_view
+from engine import links, live_marks, reasons, recommend, remakes, similar_view
 
 # Score added at the nearest neighbor of a reacted title; others get less, in
 # proportion to their similarity. Blended base scores are scaled to about 0-1.
@@ -202,7 +202,7 @@ class LiveEngine:
         want_cards = wants[: max(live_marks.WANT_CARDS - wants_on_screen, 0)]
         chosen = (want_cards + self._diverse(pool, scores, screen + want_cards))[:count]
         return {"picks": [
-            {**self._describe(candidate, scores, blend.reasons, liked_in_session), "wanted": candidate in marks.wanted}
+            {**self._describe(candidate, scores, blend, liked_in_session), "wanted": candidate in marks.wanted}
             for candidate in chosen
         ]}
 
@@ -230,14 +230,16 @@ class LiveEngine:
             "format": str(self._series_formats()[index]) or None,
         }
 
-    def _describe(self, index: int, scores: np.ndarray, reasons: dict, liked_in_session: dict[int, list[int]]) -> dict:
+    def _describe(self, index: int, scores: np.ndarray, blend: "recommend.Blend", liked_in_session: dict[int, list[int]]) -> dict:
         names = self.catalog.names
-        because = recommend.explain(self.graph, reasons, index)
+        explanation = reasons.explain(self.graph, blend.reasons, index, blend.wanted)
+        because = explanation.seeds
         return {
             **self._card(index),
             "score": round(float(scores[index]), 4),
             "because": [str(names[self.index_of[seed]]) for seed in because],
             "link": links.link_phrase(self.graph, self.index_of[because[0]], index) if because else None,
+            "becauseWanted": explanation.wanted,
             "becauseTonight": [str(names[seed]) for seed in dict.fromkeys(liked_in_session.get(index, []))][:2],
         }
 

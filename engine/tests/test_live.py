@@ -314,6 +314,15 @@ def test_one_want_list_card_per_screen(engine, paths):
     assert following[0]["wanted"] and following[0]["id"] != first
 
 
+def test_a_stronger_seen_seed_leaves_the_want_out_of_the_reason(engine, paths):
+    _, ratings, _ = paths
+    set_judgements(ratings, {"a2": {"verdict": "want", "ratedAt": "2026-11-01T00:00:00Z"}})
+    picks = engine.recommend(live.Request(members=["alex"], kind="movie", count=5))["picks"]
+    by_id = {pick["id"]: pick for pick in picks}
+    # "a3" has the director of "a1" (rated 9) and of the wanted "a2": the rating is the stronger seed.
+    assert (by_id["a3"]["because"], by_id["a3"]["becauseWanted"]) == (["Seed Thriller"], False)
+
+
 def test_the_first_want_changes_each_day():
     assert live_marks.rotate_wants([1, 2, 3], 0) == [1, 2, 3]
     assert live_marks.rotate_wants([1, 2, 3], 1) == [2, 3, 1]

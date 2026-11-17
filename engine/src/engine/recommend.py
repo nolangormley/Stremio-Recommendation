@@ -29,6 +29,7 @@ from engine import content_warnings, pairwise
 from engine.formats import DROP_IN
 from engine.graph import CORATING_WEIGHT, TONE_WEIGHT, Graph, blended_similarity
 from engine.links import link_phrase
+from engine.reasons import explain
 
 # NOT_INTERESTED_WEIGHT is in standard deviations of the profile's ratings
 # (tuned with `engine evaluate`, 2026-10-03). POPULARITY_PRIOR is added times
@@ -80,7 +81,6 @@ GENRE_QUALITY_SQL = """
 KNOWN_FRANCHISE_FACTOR = 0.5
 SPINOFF_MIN_NAME = 3
 SEED_BLOCK = 200
-EXPLAIN = 3
 # Diversity re-ranking (maximal marginal relevance): a pick's normalized score
 # is reduced by DIVERSITY times its similarity to the picks already placed, so
 # that one cluster (one director, one vibe) cannot fill the first screen.
@@ -139,6 +139,7 @@ class Recommendation:
     score: float
     because: list[str]  # The liked seeds that contribute most, as title ids.
     link: str | None = None  # How the first `because` seed links to the title (see `links.link_phrase`).
+    because_wanted: bool = False  # True when the `because` seeds are want-list titles (see reasons.py).
 
 
 def load_profiles(ratings_path: Path) -> dict[str, dict[str, dict]]:
@@ -392,6 +393,7 @@ class Blend:
     evidence: np.ndarray  # True where some member has positive taste evidence.
     judged: np.ndarray  # True where some member settled the title, or it is excluded.
     reasons: dict[int, list[tuple[float, int]]]
+    wanted: frozenset[int] = frozenset()  # Title indices on a member's want list that no member has seen.
 
 
 def blend_profiles(
@@ -411,9 +413,11 @@ def blend_profiles(
     evidence = np.zeros(len(graph.title_ids), dtype=bool)
     reasons: dict[int, list[tuple[float, int]]] = defaultdict(list)
     judged: set[str] = set(exclude)
+    unseen: set[str] = set()
     for member in members:
         judgements = profiles[member]
         judged.update(title_id for title_id, judgement in judgements.items() if settled(judgement))
+        unseen.update(title_id for title_id, judgement in judgements.items() if judgement.get("verdict") in UNSEEN_VERDICTS)
         scores, member_reasons = score_profile(graph, seed_weights(judgements, implicit=implicit))
         evidence |= scores > 0
         scores = scores + POPULARITY_PRIOR * catalog.popularity + ERA_PRIOR * catalog.era
@@ -429,13 +433,8 @@ def blend_profiles(
     judged_names = [str(name) for name in catalog.names[judged_mask] if len(str(name)) >= SPINOFF_MIN_NAME]
     spinoff = (catalog.spinoff_prefix != "") & np.isin(catalog.spinoff_prefix, judged_names)
     blended[np.isin(catalog.collections, known_collections) | spinoff] *= KNOWN_FRANCHISE_FACTOR
-    return Blend(scores=blended, evidence=evidence, judged=judged_mask, reasons=reasons)
-
-
-def explain(graph: Graph, reasons: dict[int, list[tuple[float, int]]], candidate: int) -> list[str]:
-    """The liked seeds that contribute most to `candidate`, as title ids."""
-    seeds = dict.fromkeys(str(graph.title_ids[seed]) for _, seed in sorted(reasons.get(candidate, []), reverse=True))
-    return list(seeds)[:EXPLAIN]
+    wanted = frozenset(np.flatnonzero(np.isin(graph.title_ids, list(unseen - judged))).tolist())
+    return Blend(scores=blended, evidence=evidence, judged=judged_mask, reasons=reasons, wanted=wanted)
 
 
 def mmr_order(
@@ -512,13 +511,15 @@ def recommend(
                 if collection in seen_collections:
                     continue
                 seen_collections.add(collection)
-            because = explain(graph, blend.reasons, int(candidate))
+            explanation = explain(graph, blend.reasons, int(candidate), blend.wanted)
+            because = explanation.seeds
             picked.append(Recommendation(
                 title_id=str(graph.title_ids[candidate]),
                 kind=str(catalog.kinds[candidate]),
                 score=float(blended[candidate]),
                 because=because,
                 link=link_phrase(graph, graph.title_index(because[0]), int(candidate)) if because else None,
+                because_wanted=explanation.wanted,
             ))
             if len(picked) == count:
                 break
