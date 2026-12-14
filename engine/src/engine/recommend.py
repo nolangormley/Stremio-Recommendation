@@ -157,7 +157,7 @@ def load_catalog(con: duckdb.DuckDBPyConnection, graph: Graph) -> Catalog:
     series_format = "coalesce(series_format.format, '')" if has_formats else "''"
     format_join = "LEFT JOIN series_format USING (title_id)" if has_formats else ""
     rows = con.execute(f"""
-        SELECT titles.kind, titles.name, coalesce(titles.start_year, 0) AS start_year,
+        SELECT titles.title_id AS title_id, titles.kind, titles.name, coalesce(titles.start_year, 0) AS start_year,
             coalesce(titles.avg_rating, 0) AS avg_rating, coalesce(titles.num_votes, 0) AS num_votes,
             ln(1 + coalesce(titles.num_votes, 0)) AS popularity,
             {collection} AS collection_id, {vibe_tags} AS vibes, coalesce(quality.genre_quality, 0.5) AS genre_quality,
@@ -165,6 +165,8 @@ def load_catalog(con: duckdb.DuckDBPyConnection, graph: Graph) -> Catalog:
         FROM titles {join} {vibe_join} {format_join} LEFT JOIN ({GENRE_QUALITY_SQL}) AS quality USING (title_id)
         ORDER BY titles.title_id
     """).fetchnumpy()
+    if not np.array_equal(rows["title_id"], graph.title_ids):
+        raise ValueError("catalog titles do not match the graph's title order")
     keywords = content_warnings.keyword_matches(con)
     return Catalog(
         kinds=rows["kind"],

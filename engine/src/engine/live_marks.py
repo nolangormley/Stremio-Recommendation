@@ -8,7 +8,7 @@ and the first one changes each day.
 """
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 PASS_COOLDOWN_DAYS = 14
 WANT_CARDS = 1
@@ -26,6 +26,18 @@ class Marks:
     passed_at: dict[int, datetime]  # The newest pass of each title.
 
 
+def parse_time(value: object) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        at = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=UTC)
+    return at.astimezone(UTC)
+
+
 def load_marks(profiles: dict[str, dict[str, dict]], members: list[str], index_of: dict[str, int]) -> Marks:
     wanted: set[int] = set()
     passed_at: dict[int, datetime] = {}
@@ -37,13 +49,16 @@ def load_marks(profiles: dict[str, dict[str, dict]], members: list[str], index_o
             if judgement.get("verdict") == "want":
                 wanted.add(index)
             elif judgement.get("verdict") == "pass":
-                at = datetime.fromisoformat(judgement["ratedAt"])
-                passed_at[index] = max(at, passed_at.get(index, at))
+                at = parse_time(judgement.get("ratedAt"))
+                if at is not None:
+                    passed_at[index] = max(at, passed_at.get(index, at))
     return Marks(wanted=frozenset(wanted), passed_at=passed_at)
 
 
 def cooling(marks: Marks, now: datetime) -> list[int]:
     """The titles passed less than PASS_COOLDOWN_DAYS before `now`."""
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=UTC)
     limit = now - timedelta(days=PASS_COOLDOWN_DAYS)
     return [index for index, at in marks.passed_at.items() if at > limit]
 

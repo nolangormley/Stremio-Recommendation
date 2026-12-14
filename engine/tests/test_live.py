@@ -120,7 +120,11 @@ def test_parse_request_validates_input():
     assert request == live.Request(members=["alex"], kind="series", genres=["Comedy"], year_min=2000,
                                    vibes=[], session={"a1": "up"}, shown=["b1"], screen=[], count=4)
     assert live.parse_request({"members": ["alex"], "kind": "either"}).kind is None
-    for bad in ({}, {"members": []}, {"members": ["alex"], "yearMin": "2000"}, {"members": ["alex"], "session": {"a1": "love"}}):
+    for bad in (
+        [], {}, {"members": []}, {"members": ["alex"], "yearMin": "2000"}, {"members": ["alex"], "session": {"a1": "love"}},
+        {"members": ["alex"], "genres": "Comedy"}, {"members": ["alex"], "vibes": ["tense", 4]},
+        {"members": ["alex"], "shown": "a1"}, {"members": ["alex"], "count": -1}, {"members": ["alex"], "count": True},
+    ):
         with pytest.raises(ValueError):
             live.parse_request(bad)
 
@@ -168,7 +172,7 @@ def test_picks_are_diverse_and_avoid_the_cards_on_screen(engine):
     assert "b2" in plain  # The comedy gets in ahead of a second thriller.
     with_screen = ids(engine.recommend(live.Request(members=["alex"], kind="movie", count=1, screen=["a2"], shown=["a2"])))
     assert with_screen == ["b2"]
-    assert live.parse_request({"members": ["alex"], "screen": ["a2", 3]}).screen == ["a2"]
+    assert live.parse_request({"members": ["alex"], "screen": ["a2"]}).screen == ["a2"]
 
 
 def test_vibe_filter_options_and_cards(engine):
@@ -178,7 +182,7 @@ def test_vibe_filter_options_and_cards(engine):
     assert set(ids(tense)) == {"a2", "a3"}
     assert tense["picks"][0]["vibes"] == ["tense"] or tense["picks"][0]["vibes"] == ["tense", "grim"]
     assert ids(engine.recommend(live.Request(members=["alex"], vibes=["joyful", "grim"], count=5))) == ["b2", "a3"] or set(ids(engine.recommend(live.Request(members=["alex"], vibes=["joyful", "grim"], count=5)))) == {"b2", "a3"}
-    assert live.parse_request({"members": ["alex"], "vibes": ["tense", 4]}).vibes == ["tense"]
+    assert live.parse_request({"members": ["alex"], "vibes": ["tense"]}).vibes == ["tense"]
 
 
 def test_drop_in_filter_uses_the_household_labels(paths, tmp_path):
@@ -240,7 +244,7 @@ def test_parse_similar_request_validates_input():
     assert live.parse_similar_request({"id": "a1", "members": ["alex"], "count": 5}) == live.SimilarRequest(
         title_id="a1", members=["alex"], count=5)
     assert live.parse_similar_request({"query": "heat", "kind": "movie"}) == live.SimilarRequest(query="heat", kind="movie", members=[])
-    for bad in ({}, {"id": 3}, {"id": "a1", "members": "alex"}, {"id": "a1", "count": 0}):
+    for bad in ([], {}, {"id": 3}, {"id": "a1", "members": "alex"}, {"id": "a1", "count": 0}, {"id": "a1", "count": True}):
         with pytest.raises(ValueError):
             live.parse_similar_request(bad)
 
@@ -332,6 +336,20 @@ def test_the_first_want_changes_each_day():
     late = datetime(2026, 11, 14, 23, 0).astimezone()
     assert live_marks.day_number(late + timedelta(hours=4)) == live_marks.day_number(late)
     assert live_marks.day_number(late + timedelta(hours=6)) == live_marks.day_number(late) + 1
+
+
+def test_marks_ignore_missing_or_naive_pass_timestamps():
+    profiles = {
+        "alex": {
+            "a1": {"verdict": "pass"},
+            "a2": {"verdict": "pass", "ratedAt": "2020-01-01T00:00:00"},
+            "a3": {"verdict": "pass", "ratedAt": "not a date"},
+        }
+    }
+    marks = live_marks.load_marks(profiles, ["alex"], {"a1": 0, "a2": 1, "a3": 2})
+    assert set(marks.passed_at) == {1}
+    assert live_marks.cooling(marks, datetime(2026, 11, 20, tzinfo=timezone.utc)) == []
+    assert live_marks.cooling(marks, datetime(2026, 11, 20)) == []
 
 
 def test_marks_keep_the_newest_pass_of_a_group():

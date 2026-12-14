@@ -46,6 +46,31 @@ def test_folds_leave_holdout_judgements_out_of_training_and_baselines(title_grap
     assert weights == {"m1": 0.5}
 
 
+def test_folds_label_verdict_only_judgements(title_graph_and_catalog):
+    title_graph, _ = title_graph_and_catalog
+    judgements = {
+        "m1": {"verdict": "loved"},
+        "m2": {"verdict": "want"},
+        "m4": {"verdict": "disliked"},
+        "m7": {"verdict": "maybe"},
+        "s1": {"notInterested": True},
+    }
+    folds = evaluate.make_folds(title_graph, judgements, folds=1, repeats=1)
+    fold = folds[0]
+    names = lambda indices: sorted(str(title_graph.title_ids[i]) for i in indices)  # noqa: E731
+    assert names(fold.liked) == ["m1", "m2"]
+    assert names(fold.negative) == ["m4", "s1"]
+    assert fold.liked_rated.size == 0 and fold.negative_rated.size == 0
+    assert not set(names(fold.liked) + names(fold.negative)) & set(fold.train)
+
+
+def test_seed_ids_include_implicit_history_seeds_but_not_holdout():
+    judgements = {"m1": {"rating": 9}, "m9": {"verdict": "want", "holdout": True}}
+    history = [{"id": "m2", "type": "movie", "minutes": 100, "fraction": 1.0}, {"id": "m9", "type": "movie", "minutes": 100, "fraction": 1.0}]
+    seeds = evaluate.seed_ids(judgements, frozenset({"m4"}), history)
+    assert seeds == ["m1", "m2", "m4"]
+
+
 def test_eval_scoring_matches_production_scoring(title_graph_and_catalog):
     title_graph, catalog = title_graph_and_catalog
     params = evaluate.Params(popularity=0.0, era=0.0, genre_quality=0.0, decade=0.0, floor=0.0)

@@ -242,7 +242,7 @@ def fetch_titles(session: Session, cache_dir: Path, titles: Iterable[Title], lim
         except QuotaReached as error:
             log(f"stopped: {error}")
             break
-        except (urllib.error.URLError, TimeoutError, ValueError) as error:
+        except (urllib.error.URLError, TimeoutError, ValueError, KeyError, TypeError) as error:
             counts["failed"] += 1
             failures += 1
             log(f"{title.imdb_id}: {error}")
@@ -263,7 +263,8 @@ def backfill_order(con: duckdb.DuckDBPyConnection, records: dict[str, dict], fir
     rows = con.execute("SELECT title_id, name, start_year, kind FROM titles ORDER BY num_votes DESC, title_id").fetchall()
     titles = {title_id: Title(title_id, name, year, kind) for title_id, name, year, kind in rows}
     first_ids = [title_id for title_id in dict.fromkeys(first) if title_id in titles]
-    rest = [title_id for title_id in titles if title_id not in set(first_ids)]
+    first_set = set(first_ids)
+    rest = [title_id for title_id in titles if title_id not in first_set]
     rest.sort(key=lambda title_id: title_id in records)  # Stable: keeps the vote order within each group.
     return [titles[title_id] for title_id in first_ids + rest if not is_fresh(records.get(title_id), now)]
 

@@ -151,14 +151,15 @@ def run_evaluation(
 def run_fit(ratings_path: Path, profile: str, watched_path: Path | None, repeats: int, history_path: Path | None) -> None:
     judgements = recommend.load_profiles(ratings_path)[profile]
     watched = frozenset(json.loads(watched_path.read_text())) if watched_path else frozenset()
-    implicit = evaluate.without_holdout_ids(recommend.implicit_weights(load_history(history_path)), judgements)
+    history = load_history(history_path)
+    implicit = evaluate.without_holdout_ids(recommend.implicit_weights(history), judgements)
     training = evaluate.training_judgements(judgements)
 
     with duckdb.connect(DB_PATH, read_only=True) as con:
         title_graph = graph.load(con)
         catalog = recommend.load_catalog(con, title_graph)
     print("building component cache...", flush=True)
-    cache = fit.build_cache(title_graph, sorted(set(training) | set(watched)), catalog)
+    cache = fit.build_cache(title_graph, evaluate.seed_ids(judgements, watched, history), catalog)
     start = fit.starting_weights(
         cache, graph.TYPE_WEIGHTS, graph.CORATING_WEIGHT, graph.TMDB_RECS_WEIGHT,
         {"popularity": recommend.POPULARITY_PRIOR, "era": recommend.ERA_PRIOR},

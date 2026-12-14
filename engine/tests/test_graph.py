@@ -81,6 +81,12 @@ def test_features_that_link_nothing_are_dropped(con):
     assert edge_weight(con, "tt01", "genre:Thriller") is not None
 
 
+def test_load_ignores_stale_edges(con):
+    con.execute("INSERT INTO graph_edges VALUES ('tt99', 'genre:Drama', 1.0)")
+    title_graph = graph.load(con)
+    assert list(title_graph.title_ids) == [title[0] for title in TITLES]
+
+
 def test_loaded_rows_are_unit_length(con):
     title_graph = graph.load(con)
     norms = np.sqrt(np.asarray(title_graph.matrix.multiply(title_graph.matrix).sum(axis=1)).ravel())

@@ -24,6 +24,8 @@ LIKED = 0.5  # In SDs above the profile mean.
 DISLIKED = -0.5
 RECALL_DEPTH = 100
 MAX_NEIGHBORS = 400
+POSITIVE_VERDICTS = {"want", "loved"}
+NEGATIVE_VERDICTS = {"disliked"}
 # The addon's weightForRating() for its TMDB catalog.
 TMDB_RATING_WEIGHTS = ((3, 0.0), (5, 0.5), (7, 1.0), (9, 1.75), (10, 2.5))
 
@@ -58,6 +60,7 @@ class Fold:
     liked: np.ndarray  # Title indices.
     negative: np.ndarray
     negative_rated: np.ndarray
+    liked_rated: np.ndarray
 
 
 @dataclass
@@ -102,6 +105,13 @@ def without_holdout_ids(weights: dict[str, float], judgements: dict[str, dict]) 
     return {title_id: weight for title_id, weight in weights.items() if title_id not in holdout_ids}
 
 
+def seed_ids(judgements: dict[str, dict], watched: frozenset[str], history: list[dict]) -> list[str]:
+    """Every title that can be a training seed: judgements, watched titles and implicit history seeds."""
+    holdout_ids = {title_id for title_id, judgement in judgements.items() if judgement.get("holdout")}
+    implicit = set(recommend.implicit_weights(history, 1.0)) - holdout_ids
+    return sorted(set(training_judgements(judgements)) | set(watched) | implicit)
+
+
 def make_folds(
     graph: Graph, judgements: dict[str, dict], folds: int, repeats: int, seed: int = 0
 ) -> list[Fold]:
@@ -120,8 +130,10 @@ def make_folds(
                 labels[title_id] = "liked"
             elif z <= DISLIKED:
                 labels[title_id] = "disliked"
-        elif judgement.get("notInterested"):
+        elif judgement.get("notInterested") or judgement.get("verdict") in NEGATIVE_VERDICTS:
             labels[title_id] = "not_interested"
+        elif judgement.get("verdict") in POSITIVE_VERDICTS:
+            labels[title_id] = "verdict_liked"
 
     labeled = np.array(sorted(labels))
     result = []
@@ -135,9 +147,10 @@ def make_folds(
 
             result.append(Fold(
                 train={t: j for t, j in visible.items() if t not in hidden_set},
-                liked=indices("liked"),
+                liked=indices("liked", "verdict_liked"),
                 negative=indices("disliked", "not_interested"),
                 negative_rated=indices("disliked"),
+                liked_rated=indices("liked"),
             ))
     return result
 
@@ -216,7 +229,7 @@ def evaluate(
         train_mask = np.zeros(len(graph.title_ids), dtype=bool)
         train_mask[[index_of[t] for t in fold.train if t in index_of]] = True
         result.auc.append(auc(scores[fold.liked], scores[fold.negative]))
-        result.auc_rated.append(auc(scores[fold.liked], scores[fold.negative_rated]))
+        result.auc_rated.append(auc(scores[fold.liked_rated], scores[fold.negative_rated]))
         for kind, values in (("movie", result.auc_movie), ("series", result.auc_series)):
             values.append(auc(scores[fold.liked[kinds[fold.liked] == kind]], scores[fold.negative[kinds[fold.negative] == kind]]))
         result.recall.append(recall_at_depth(scores, fold, train_mask, kinds))
@@ -276,8 +289,7 @@ def run(
         related.setdefault(title_id, []).append(rec)
 
     fold_list = make_folds(graph, judgements, folds, repeats)
-    visible = training_judgements(judgements)
-    cache = NeighborCache(graph, sorted(set(visible) | set(watched)), catalog)
+    cache = NeighborCache(graph, seed_ids(judgements, watched, history), catalog)
 
     def engine_score(params: Params) -> Callable[[Fold], np.ndarray]:
         def score(fold: Fold) -> np.ndarray:
@@ -302,8 +314,6 @@ HEADER = f"{'method':<62} {'auc':>13} {'auc_rated':>13} {'movie/series':>13} {'r
 
 
 # The test set: holdout judgements, scored with everything else as training.
-POSITIVE_VERDICTS = {"want", "loved"}
-NEGATIVE_VERDICTS = {"disliked"}
 BOOTSTRAP_ROUNDS = 2000
 
 
@@ -362,7 +372,7 @@ def run_holdout(
     for title_id, rec in con.execute("SELECT title_id, rec_title_id FROM tmdb_recommendations ORDER BY title_id, rank").fetchall():
         related.setdefault(title_id, []).append(rec)
     train = training_judgements(judgements)
-    cache = NeighborCache(graph, sorted(set(train) | set(watched)), catalog)
+    cache = NeighborCache(graph, seed_ids(judgements, watched, history), catalog)
 
     def result(name: str, scores: np.ndarray) -> HoldoutResult:
         low, high = bootstrap_interval(scores[positive], scores[negative])

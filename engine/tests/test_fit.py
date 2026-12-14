@@ -33,7 +33,7 @@ def test_fit_weights_separates_a_clear_signal():
     rng = np.random.default_rng(0)
     matrix = rng.random((40, 2))
     matrix[:20, 0] += 1.0
-    fold = evaluate.Fold(train={}, liked=np.arange(20), negative=np.arange(20, 40), negative_rated=np.array([], dtype=np.int64))
+    fold = evaluate.Fold(train={}, liked=np.arange(20), negative=np.arange(20, 40), negative_rated=np.array([], dtype=np.int64), liked_rated=np.arange(20))
     start = np.array([1.0, 1.0])
 
     fitted = fit.fit_weights([matrix], [fold], start, l2=0.0)
@@ -68,7 +68,7 @@ def test_nested_cv_runs_on_the_fixture(title_graph_and_catalog):
 def test_kind_pairs_keep_only_same_kind_pairs():
     matrix = np.arange(12, dtype=float).reshape(6, 2)
     kinds = np.array(["movie", "movie", "series", "series", "movie", "series"])
-    fold = evaluate.Fold(train={}, liked=np.array([0, 2]), negative=np.array([1, 3, 4, 5]), negative_rated=np.array([], dtype=np.int64))
+    fold = evaluate.Fold(train={}, liked=np.array([0, 2]), negative=np.array([1, 3, 4, 5]), negative_rated=np.array([], dtype=np.int64), liked_rated=np.array([0, 2]))
     pairs = fit.kind_pairs(matrix, fold, kinds)
     assert [(p.shape[0], n.shape[0]) for p, n in pairs] == [(1, 2), (1, 2)]
     assert fit.kind_pairs(matrix, fold, None)[0][1].shape[0] == 4

@@ -177,9 +177,10 @@ class LiveEngine:
         allowed[live_marks.cooling(marks, now)] = False
         wanted = np.zeros(len(allowed), dtype=bool)
         wanted[list(marks.wanted)] = True
-        # The want-list order comes from all the wants that match, so it does not shift during a session.
+        # The want-list order comes from the cached blend scores and all the
+        # wants that match, so it does not shift during a session.
         matching_wants = np.flatnonzero(allowed & wanted)
-        wants = live_marks.rotate_wants(matching_wants[np.argsort(-scores[matching_wants])].tolist(), live_marks.day_number(now))
+        wants = live_marks.rotate_wants(matching_wants[np.argsort(-blend.scores[matching_wants])].tolist(), live_marks.day_number(now))
         wants = [want for want in wants if self.graph.title_ids[want] not in hidden]
         allowed &= ~wanted & ~np.isin(self.graph.title_ids, list(hidden))
 
@@ -282,12 +283,14 @@ class LiveEngine:
 
 
 def parse_similar_request(body: dict) -> SimilarRequest:
+    if not isinstance(body, dict):
+        raise ValueError("request body must be a JSON object")
     title_id, query, members, count = body.get("id"), body.get("query"), body.get("members") or [], body.get("count")
     if not isinstance(title_id, str) and not isinstance(query, str):
         raise ValueError("id or query must be a string")
     if not isinstance(members, list) or not all(isinstance(member, str) for member in members):
         raise ValueError("members must be a list of profile names")
-    if count is not None and (not isinstance(count, int) or count < 1):
+    if count is not None and (isinstance(count, bool) or not isinstance(count, int) or count < 1):
         raise ValueError("count must be a positive integer")
     return SimilarRequest(
         title_id=title_id if isinstance(title_id, str) else None,
@@ -299,33 +302,43 @@ def parse_similar_request(body: dict) -> SimilarRequest:
 
 
 def parse_request(body: dict) -> Request:
+    if not isinstance(body, dict):
+        raise ValueError("request body must be a JSON object")
     members = body.get("members")
     if not isinstance(members, list) or not members or not all(isinstance(member, str) for member in members):
         raise ValueError("members must be a non-empty list of profile names")
 
-    def optional_int(name: str) -> int | None:
+    def optional_int(name: str, minimum: int | None = None) -> int | None:
         value = body.get(name)
         if value is None:
             return None
-        if not isinstance(value, int):
+        if isinstance(value, bool) or not isinstance(value, int):
             raise ValueError(f"{name} must be an integer")
+        if minimum is not None and value < minimum:
+            raise ValueError(f"{name} must be at least {minimum}")
+        return value
+
+    def string_list(name: str) -> list[str]:
+        value = body.get(name) or []
+        if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+            raise ValueError(f"{name} must be a list of strings")
         return value
 
     session = body.get("session") or {}
-    if not isinstance(session, dict) or not all(reaction in ("up", "neutral", "down") for reaction in session.values()):
+    if not isinstance(session, dict) or not all(isinstance(title_id, str) and reaction in ("up", "neutral", "down") for title_id, reaction in session.items()):
         raise ValueError('session must map title ids to "up", "neutral", or "down"')
     return Request(
         members=members,
         kind=body.get("kind") if body.get("kind") in ("movie", "series", "dropin") else None,
-        genres=[genre for genre in body.get("genres") or [] if isinstance(genre, str)],
+        genres=string_list("genres"),
         year_min=optional_int("yearMin"),
         year_max=optional_int("yearMax"),
         max_runtime=optional_int("maxRuntime"),
-        vibes=[vibe for vibe in body.get("vibes") or [] if isinstance(vibe, str)],
+        vibes=string_list("vibes"),
         session=session,
-        shown=[title_id for title_id in body.get("shown") or [] if isinstance(title_id, str)],
-        screen=[title_id for title_id in body.get("screen") or [] if isinstance(title_id, str)],
-        count=optional_int("count") or 3,
+        shown=string_list("shown"),
+        screen=string_list("screen"),
+        count=optional_int("count", 1) or 3,
     )
 
 
@@ -353,6 +366,8 @@ def make_handler(engine: LiveEngine, log: Callable[[str], None]) -> type[BaseHTT
                 return
             try:
                 body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}")
+                if not isinstance(body, dict):
+                    raise ValueError("request body must be a JSON object")
                 if self.path == "/series":
                     ids = body.get("ids")
                     if not isinstance(ids, list) or not all(isinstance(title_id, str) for title_id in ids):

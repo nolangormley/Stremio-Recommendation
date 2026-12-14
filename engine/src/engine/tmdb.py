@@ -97,14 +97,31 @@ def pending_titles(con: duckdb.DuckDBPyConnection, limit: int | None) -> list[tu
     ).fetchall()
 
 
+def _transaction(con: duckdb.DuckDBPyConnection, work: Callable[[], None]) -> None:
+    con.execute("BEGIN TRANSACTION")
+    try:
+        work()
+    except Exception:
+        con.execute("ROLLBACK")
+        raise
+    con.execute("COMMIT")
+
+
 def save(con: duckdb.DuckDBPyConnection, batch: list[TitleDetails]) -> None:
-    con.executemany(
-        "INSERT INTO tmdb_titles VALUES (?, ?, ?, ?)",
-        [(item.title_id, item.tmdb_id, item.collection_id, item.collection_name) for item in batch],
-    )
     keyword_rows = [(item.title_id, keyword_id, name) for item in batch for keyword_id, name in item.keywords]
-    if keyword_rows:
-        con.executemany("INSERT INTO tmdb_keywords VALUES (?, ?, ?)", keyword_rows)
+
+    def write() -> None:
+        ids = [(item.title_id,) for item in batch]
+        con.executemany("DELETE FROM tmdb_keywords WHERE title_id = ?", ids)
+        con.executemany("DELETE FROM tmdb_titles WHERE title_id = ?", ids)
+        con.executemany(
+            "INSERT INTO tmdb_titles VALUES (?, ?, ?, ?)",
+            [(item.title_id, item.tmdb_id, item.collection_id, item.collection_name) for item in batch],
+        )
+        if keyword_rows:
+            con.executemany("INSERT INTO tmdb_keywords VALUES (?, ?, ?)", keyword_rows)
+
+    _transaction(con, write)
 
 
 def _fetch_all(fetch: Fetch, titles: list[tuple[str, str]], workers: int) -> Iterator[TitleDetails | Exception]:
@@ -207,9 +224,14 @@ def fetch_recommendations(
             if result is None:
                 continue
             title_id, recs = result
-            if recs:
-                con.executemany("INSERT INTO tmdb_recommendations VALUES (?, ?, ?)", [(title_id, rank, rec) for rank, rec in enumerate(recs)])
-            con.execute("INSERT INTO tmdb_recommendations_done VALUES (?)", [title_id])
+
+            def write(title_id: str = title_id, recs: list[str] = recs) -> None:
+                con.execute("DELETE FROM tmdb_recommendations WHERE title_id = ?", [title_id])
+                if recs:
+                    con.executemany("INSERT INTO tmdb_recommendations VALUES (?, ?, ?)", [(title_id, rank, rec) for rank, rec in enumerate(recs)])
+                con.execute("INSERT INTO tmdb_recommendations_done VALUES (?)", [title_id])
+
+            _transaction(con, write)
             fetched += 1
             if fetched % 1000 == 0:
                 log(f"fetched {fetched:,} / {len(todo):,}")
@@ -292,9 +314,14 @@ def fetch_networks(
             if result is None:
                 continue
             title_id, found = result
-            if found:
-                con.executemany("INSERT INTO tmdb_networks VALUES (?, ?, ?)", [(title_id, *network) for network in found])
-            con.execute("INSERT INTO tmdb_networks_done VALUES (?)", [title_id])
+
+            def write(title_id: str = title_id, found: list[tuple[int, str]] = found) -> None:
+                con.execute("DELETE FROM tmdb_networks WHERE title_id = ?", [title_id])
+                if found:
+                    con.executemany("INSERT INTO tmdb_networks VALUES (?, ?, ?)", [(title_id, *network) for network in found])
+                con.execute("INSERT INTO tmdb_networks_done VALUES (?)", [title_id])
+
+            _transaction(con, write)
             fetched += 1
             if fetched % 1000 == 0:
                 log(f"fetched {fetched:,} / {len(todo):,}")

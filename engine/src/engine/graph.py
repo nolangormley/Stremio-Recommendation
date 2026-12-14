@@ -229,10 +229,18 @@ def load(
     title_rows = con.execute("SELECT title_id, kind FROM titles ORDER BY title_id").fetchall()
     title_ids = np.array([row[0] for row in title_rows])
     is_series = np.array([row[1] == "series" for row in title_rows])
-    edges = con.execute("SELECT title_id, feature_id, weight FROM graph_edges").fetchnumpy()
+    edges = con.execute("SELECT title_id, feature_id, weight FROM graph_edges ORDER BY title_id, feature_id").fetchnumpy()
 
-    feature_ids, columns = np.unique(edges["feature_id"], return_inverse=True)
     rows = np.searchsorted(title_ids, edges["title_id"])
+    # Drop stale edges whose title is no longer in titles, and check that every
+    # edge maps to its own title row.
+    inside = rows < len(title_ids)
+    valid_rows = np.flatnonzero(inside)
+    inside[valid_rows] = title_ids[rows[valid_rows]] == edges["title_id"][valid_rows]
+    if not inside.all():
+        edges = {key: values[inside] for key, values in edges.items()}
+        rows = rows[inside]
+    feature_ids, columns = np.unique(edges["feature_id"], return_inverse=True)
     is_director = np.array([str(feature_id).startswith("director:") for feature_id in feature_ids])
     weights = np.where(is_series[rows] & is_director[columns], edges["weight"] * series_director_weight, edges["weight"])
     matrix = sparse.csr_matrix(

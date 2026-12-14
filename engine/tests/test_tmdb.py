@@ -93,6 +93,14 @@ def test_enrich_respects_limit_in_vote_order(con):
     assert con.execute("SELECT title_id FROM tmdb_titles").fetchall() == [("tt01",)]
 
 
+def test_save_replaces_a_title_without_duplicate_keywords(con):
+    tmdb.create_tables(con)
+    tmdb.save(con, [tmdb.TitleDetails("tt01", 11, None, None, [(1, "one")])])
+    tmdb.save(con, [tmdb.TitleDetails("tt01", 11, None, None, [(2, "two")])])
+    assert con.execute("SELECT * FROM tmdb_titles").fetchall() == [("tt01", 11, None, None)]
+    assert con.execute("SELECT * FROM tmdb_keywords ORDER BY keyword_id").fetchall() == [("tt01", 2, "two")]
+
+
 def test_make_fetch_retries_rate_limits(monkeypatch):
     attempts = []
 
