@@ -11,10 +11,37 @@ function el(tag, props = {}, children = []) {
 	return node
 }
 
-function setStatus(message, error = false) {
+function setStatus(message, error = false, retry = null) {
 	const status = document.getElementById('status')
 	status.classList.toggle('error', error)
-	status.textContent = message
+	if (!message) {
+		status.replaceChildren()
+		return
+	}
+	const text = el('span', { className: 'status-text', textContent: message })
+	if (retry) {
+		const button = el('button', { className: 'btn-sm', type: 'button', textContent: 'Retry', onclick: retry })
+		status.replaceChildren(text, button)
+	} else status.replaceChildren(text)
+}
+
+async function responseJson(res) {
+	const text = await res.text()
+	let data = {}
+	try { data = text ? JSON.parse(text) : {} } catch { data = {} }
+	if (!res.ok) throw new Error(data.error || res.statusText)
+	return data
+}
+
+function externalLink(href, label) {
+	const link = el('a', { href, target: '_blank', rel: 'noopener', textContent: `${label} ↗` })
+	link.setAttribute('aria-label', `${label} (opens in a new tab)`)
+	return link
+}
+
+function setResultCount(count) {
+	const node = document.getElementById('resultCount')
+	if (node) node.textContent = count === null ? '' : `${count} result${count === 1 ? '' : 's'}.`
 }
 
 // "DDD: 11 yes, 1 no" with a link to the title's DDD page, or why there are no votes.
@@ -25,7 +52,7 @@ function dddLine(result, pending) {
 	if (!ddd.found) return el('div', { className: 'source', textContent: 'Not on Does The Dog Die.' })
 	return el('div', { className: 'source' }, [
 		`Does The Dog Die, "Is someone sexually assaulted?": ${ddd.yes} yes, ${ddd.no} no. `,
-		el('a', { href: ddd.url, target: '_blank', rel: 'noopener', textContent: 'DDD page ↗' })
+		externalLink(ddd.url, 'DDD page')
 	])
 }
 
@@ -35,7 +62,7 @@ function ucmLine(result) {
 	if (!result.ucm.found) return el('div', { className: 'source', textContent: 'Not on Unconsenting Media.' })
 	return el('div', { className: 'source' }, [
 		`${result.ucm.flags}. `,
-		el('a', { href: result.ucm.url, target: '_blank', rel: 'noopener', textContent: 'Unconsenting Media page ↗' })
+		externalLink(result.ucm.url, 'Unconsenting Media page')
 	])
 }
 
@@ -65,21 +92,23 @@ function resultCard(result, pending) {
 	const meta = [result.year, result.type === 'series' ? 'Series' : 'Movie'].filter(Boolean).join(' · ')
 	const links = result.links
 		? el('div', { className: 'links' }, [
-			el('a', { href: result.links.imdb, target: '_blank', rel: 'noopener', textContent: 'IMDb ↗' }),
-			el('a', { href: result.links.rottenTomatoes, target: '_blank', rel: 'noopener', textContent: 'Rotten Tomatoes ↗' })
+			externalLink(result.links.imdb, 'IMDb'),
+			externalLink(result.links.rottenTomatoes, 'Rotten Tomatoes')
 		])
 		: ''
-	return el('article', { className: 'title-card title-card--row result' }, [
+	const article = el('article', { className: 'title-card title-card--row result' }, [
 		poster,
 		el('div', { className: 'title-card-body' }, [
 			el('h2', { className: 'title-card-title', textContent: result.name }),
 			el('div', { className: 'title-card-meta', textContent: meta }),
 			verdict(result, pending),
-			result.id ? labelPicker(result, () => search(new URLSearchParams(location.search).get('q'))) : '',
+			result.id ? labelPicker(result, refreshResults, 'household') : '',
 			el('p', { className: 'title-card-overview', textContent: result.overview }),
 			links
 		])
 	])
+	article.dataset.tmdbId = String(result.tmdbId)
+	return article
 }
 
 let searchToken = 0
@@ -91,23 +120,26 @@ async function search(query) {
 	setStatus('')
 	history.replaceState(null, '', `?q=${encodeURIComponent(query)}`)
 	try {
+		lastQuery = query
 		const res = await fetch(`/api/check?q=${encodeURIComponent(query)}`)
-		const data = await res.json()
-		if (!res.ok) throw new Error(data.error || res.statusText)
+		const data = await responseJson(res)
 		if (token !== searchToken) return
 		setStatus(data.results.length ? '' : 'No movie or show with that name on TMDB.')
 		const pending = data.dddEnabled && data.results.some((result) => result.id && !result.ddd)
 		list.replaceChildren(...data.results.map((result) => resultCard(result, pending)))
+		setResultCount(data.results.length)
 		if (pending) {
+			const retry = () => retryDdd(query, list, token)
 			try {
 				await lookUpDdd(query, list, token)
 			} catch (err) {
-				if (token === searchToken) setStatus(`DDD lookup failed: ${err.message}`, true)
+				if (token === searchToken) setStatus(`DDD lookup failed: ${err.message}`, true, retry)
 			}
 		}
 	} catch (err) {
 		if (token !== searchToken) return
 		list.replaceChildren()
+		setResultCount(null)
 		setStatus(`Search failed: ${err.message}`, true)
 	}
 }
@@ -115,9 +147,46 @@ async function search(query) {
 // The second request: the server fetches the missing DDD votes (a few seconds per title).
 async function lookUpDdd(query, list, token) {
 	const res = await fetch(`/api/check?q=${encodeURIComponent(query)}&ddd=1`)
-	const data = await res.json()
-	if (!res.ok) throw new Error(data.error || res.statusText)
-	if (token === searchToken) list.replaceChildren(...data.results.map((result) => resultCard(result, false)))
+	const data = await responseJson(res)
+	if (token === searchToken) {
+		list.replaceChildren(...data.results.map((result) => resultCard(result, false)))
+		setResultCount(data.results.length)
+	}
+}
+
+async function retryDdd(query, list, token) {
+	setStatus('Checking Does The Dog Die…')
+	try {
+		await lookUpDdd(query, list, token)
+		setStatus('')
+	} catch (err) {
+		if (token === searchToken) setStatus(`DDD lookup failed: ${err.message}`, true, () => retryDdd(query, list, token))
+	}
+}
+
+let lastQuery = ''
+
+async function refreshResults() {
+	const token = searchToken
+	const query = lastQuery
+	const focused = document.activeElement
+	try {
+		const res = await fetch(`/api/check?q=${encodeURIComponent(query)}&ddd=1`)
+		const data = await responseJson(res)
+		if (token !== searchToken) return
+		const list = document.getElementById('results')
+		for (const result of data.results) {
+			const old = [...list.children].find((node) => node.dataset?.tmdbId === String(result.tmdbId))
+			if (!old) continue
+			const next = resultCard(result, false)
+			const hadFocus = old.contains(focused)
+			old.replaceWith(next)
+			if (hadFocus) next.querySelector('select')?.focus({ preventScroll: true })
+		}
+		setResultCount(data.results.length)
+	} catch (err) {
+		if (token === searchToken) setStatus(`Could not refresh results: ${err.message}`, true)
+	}
 }
 
 const input = document.getElementById('q')

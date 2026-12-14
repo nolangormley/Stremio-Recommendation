@@ -21,12 +21,18 @@ function cardChips(card) {
 	])
 }
 
+function externalLink(href, label) {
+	const link = el('a', { href, target: '_blank', rel: 'noopener', textContent: `${label} ↗` })
+	link.setAttribute('aria-label', `${label} (opens in a new tab)`)
+	return link
+}
+
 // Returns [controls, player]. The player is empty and hidden until the first open.
 function mediaControls(card) {
 	const player = el('div', { className: 'trailer', hidden: true })
 	const controls = [
-		el('a', { href: card.links.rottenTomatoes, target: '_blank', rel: 'noopener', textContent: 'Rotten Tomatoes ↗' }),
-		el('a', { href: card.links.imdb, target: '_blank', rel: 'noopener', textContent: 'IMDb ↗' })
+		externalLink(card.links.rottenTomatoes, 'Rotten Tomatoes'),
+		externalLink(card.links.imdb, 'IMDb')
 	]
 	if (card.trailer) {
 		const button = el('button', { className: 'btn-sm', textContent: '▶ Trailer' })

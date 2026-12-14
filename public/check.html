@@ -25,15 +25,17 @@
 <main class="page page-narrow">
 	<div class="page-head">
 		<h1 class="page-title">Content check</h1>
-		<p class="page-lede">Looks for sexual assault in the title's TMDB keywords. A flag is good evidence. No flag is not a promise: keywords miss some titles (A Clockwork Orange has none).</p>
+		<p class="page-lede">Looks for sexual assault using three sources: TMDB keywords, Unconsenting Media entries and Does The Dog Die votes. A flag is good evidence; no flag is not a promise (A Clockwork Orange has none). Each result has a household warning label that overrides every automatic source, including Stremio posters.</p>
 	</div>
 
 	<form id="search" class="search">
+		<label for="q" class="sr-only">Search for a movie or show</label>
 		<input id="q" type="search" placeholder="Movie or show name" autocomplete="off" enterkeyhint="search" maxlength="100">
 		<button type="submit" class="btn-primary">Check</button>
 	</form>
 
-	<div id="status" class="status"></div>
+	<div id="status" class="status" role="status" aria-live="polite"></div>
+	<div id="resultCount" class="sr-only" role="status" aria-live="polite"></div>
 	<div class="results" id="results"></div>
 </main>
 <script src="dpad.js"></script>

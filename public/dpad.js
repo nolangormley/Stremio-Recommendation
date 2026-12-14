@@ -76,6 +76,7 @@ if (typeof module !== 'undefined') {
 
 function installDpad() {
 	const dpad = { active: false, element: null, center: null }
+	let keyboardNav = false
 
 	// An open dialog (.modal) keeps focus inside it.
 	function visibleControls() {
@@ -107,10 +108,14 @@ function installDpad() {
 		dpad.center = rectCenter(event.target.getBoundingClientRect())
 	})
 
-	document.addEventListener('pointerdown', () => { dpad.active = false })
+	document.addEventListener('pointerdown', () => {
+		dpad.active = false
+		keyboardNav = false
+	})
 
 	// Capture phase, so the arrow keys move focus before page shortcuts see them.
 	document.addEventListener('keydown', (event) => {
+		if (!event.metaKey && !event.ctrlKey && !event.altKey) keyboardNav = true
 		const direction = DPAD_DIRECTIONS[event.key]
 		if (!direction || event.metaKey || event.ctrlKey || event.altKey) return
 		if (keepsArrow(event.target, direction)) return
@@ -129,10 +134,11 @@ function installDpad() {
 		dpad.active = true
 	}, true)
 
-	// Pages rebuild cards after each answer. Put focus back near the same place.
+	// Pages rebuild cards after each answer. Put focus back near the same place,
+	// for TV remotes and keyboard users alike.
 	let pending = false
 	new MutationObserver(() => {
-		if (!dpad.active || pending || !dpad.element || dpad.element.isConnected) return
+		if (!(dpad.active || keyboardNav) || pending || !dpad.element || dpad.element.isConnected) return
 		pending = true
 		requestAnimationFrame(() => {
 			pending = false

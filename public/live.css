@@ -12,9 +12,40 @@
 .question { display: grid; gap: var(--space-3); }
 .question .hint { text-transform: none; letter-spacing: 0; font-weight: 400; margin-left: var(--space-1); }
 #go { min-height: 3.25rem; font-size: var(--text-base); }
-#editFilters { display: none; margin-bottom: var(--space-4); }
-#filters[hidden] + #editFilters { display: flex; }
-#status { margin-bottom: var(--space-3); }
+#goHelp { margin: 0; text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--muted); }
+#goHelp:empty { display: none; }
+.filter-summary {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-3);
+	margin-bottom: var(--space-4);
+	padding: var(--space-3) var(--space-4);
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	font-size: var(--text-sm);
+	color: var(--muted);
+}
+#summaryText { min-width: 0; overflow-wrap: anywhere; }
+#statusBar {
+	position: fixed;
+	left: 50%;
+	bottom: max(var(--space-4), env(safe-area-inset-bottom));
+	z-index: 50;
+	transform: translateX(-50%);
+	max-width: calc(100vw - 2 * var(--space-4));
+	padding: var(--space-2) var(--space-3);
+	color: var(--text);
+	background: rgb(31 34 42 / 0.94);
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius-pill);
+	box-shadow: var(--shadow);
+	backdrop-filter: blur(12px);
+}
+#statusBar.error { color: var(--danger); }
+#status { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.picks.stale { opacity: 0.45; }
 .inbox { margin-bottom: var(--space-4); }
 
 /* On phones the questions are taller than the screen, so the button stays at the bottom edge. */

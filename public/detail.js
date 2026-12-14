@@ -6,16 +6,19 @@
 // It uses el() from the page and cardChips() and mediaControls() from media.js.
 
 // `stack` holds the cards opened, the last on top; `responses` keeps each /api/similar answer for going back.
-const detail = { stack: [], responses: new Map(), members: [], dialog: null }
+const detail = { stack: [], responses: new Map(), members: [], dialog: null, navigating: false }
 // Keys that a TV remote or a browser sends for Back.
 const BACK_KEYS = ['GoBack', 'BrowserBack']
 
 function detailDialog() {
 	if (!detail.dialog) {
-		detail.dialog = el('dialog', { className: 'modal', ariaLabel: 'Title details' })
+		detail.dialog = el('dialog', { className: 'modal' })
+		detail.dialog.setAttribute('aria-labelledby', 'detailTitle')
 		// Escape cancels the dialog; go back one title instead of closing all of them.
 		detail.dialog.addEventListener('cancel', (event) => {
 			event.preventDefault()
+			if (detail.navigating || !detail.stack.length) return
+			detail.navigating = true
 			history.back()
 		})
 		document.body.append(detail.dialog)
@@ -33,8 +36,12 @@ function detailTrigger(node, card, members, { focus = true } = {}) {
 	if (focus) {
 		node.tabIndex = 0
 		node.setAttribute('role', 'button')
+		node.setAttribute('aria-label', `Details for ${card.name}`)
 		node.onkeydown = (event) => {
-			if (event.key === 'Enter') openDetail(card, members())
+			if (event.key === 'Enter' || event.key === ' ') {
+				event.preventDefault()
+				openDetail(card, members())
+			}
 		}
 	}
 	return node
@@ -47,14 +54,20 @@ function openDetail(card, members) {
 	}
 	detail.stack.push(card)
 	history.pushState({ detail: detail.stack.length }, '')
-	showTop()
 	if (!detailDialog().open) detailDialog().showModal()
+	showTop()
+}
+
+function focusDetailTitle() {
+	const title = document.getElementById('detailTitle')
+	if (title) title.focus({ preventScroll: true })
 }
 
 function showTop() {
 	const card = detail.stack.at(-1)
 	renderDetail(card, detail.responses.get(card.id) || null)
 	detailDialog().scrollTop = 0
+	focusDetailTitle()
 	if (!detail.responses.has(card.id)) loadDetail(card)
 }
 
@@ -62,7 +75,9 @@ async function loadDetail(card) {
 	const params = new URLSearchParams({ id: card.id, members: detail.members.join(',') })
 	try {
 		const res = await fetch(`/api/similar?${params}`)
-		const data = await res.json()
+		const text = await res.text()
+		let data = {}
+		try { data = text ? JSON.parse(text) : {} } catch { data = {} }
 		if (!res.ok) throw new Error(data.error || res.statusText)
 		detail.responses.set(card.id, data)
 		if (detail.stack.at(-1) === card) renderDetail(card, data)
@@ -110,13 +125,17 @@ function similarSection(data) {
 // `data` is null while loading, else the /api/similar response or { error }.
 function renderDetail(opened, data) {
 	const card = data?.title ? { ...opened, ...data.title, overview: data.title.overview || opened.overview } : opened
-	const [media, player] = data?.title ? mediaControls(card) : [null, null]
+	const [media, player] = card.links ? mediaControls(card) : [null, null]
 	const kind = card.kind || card.type
 	detailDialog().replaceChildren(
 		el('div', { className: 'modal-head' }, [
 			...(detail.stack.length > 1 ? [el('button', { className: 'btn-ghost btn-sm', textContent: '← Back', onclick: () => history.back() })] : []),
-			el('div', { className: 'modal-title', textContent: card.name }),
-			el('button', { className: 'modal-close btn-ghost btn-sm', textContent: '✕', ariaLabel: 'Close', onclick: () => history.go(-detail.stack.length) })
+			el('h2', { className: 'modal-title', id: 'detailTitle', tabIndex: -1, textContent: card.name }),
+			(() => {
+				const close = el('button', { className: 'modal-close btn-ghost btn-sm', textContent: '✕', onclick: () => history.go(-detail.stack.length) })
+				close.setAttribute('aria-label', 'Close')
+				return close
+			})()
 		]),
 		el('div', { className: 'modal-body' }, [
 			el('div', { className: 'detail' }, [
@@ -128,7 +147,7 @@ function renderDetail(opened, data) {
 					labelPicker(card, () => {
 						detail.responses.delete(opened.id)
 						loadDetail(opened)
-					}),
+					}, detail.members),
 					el('p', { textContent: card.overview || '' }),
 					...(media ? [media, player] : []),
 					el('a', { href: `stremio:///detail/${kind}/${card.id}`, textContent: 'Open in Stremio' })
@@ -140,6 +159,7 @@ function renderDetail(opened, data) {
 }
 
 window.addEventListener('popstate', () => {
+	detail.navigating = false
 	if (!detail.stack.length) return
 	detail.stack = detail.stack.slice(0, history.state?.detail || 0)
 	if (detail.stack.length) showTop()

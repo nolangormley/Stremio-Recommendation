@@ -38,26 +38,42 @@ async function init() {
 	const form = document.getElementById('settings')
 	const output = document.getElementById('installUrl')
 	const status = document.getElementById('status')
-	const { config: fields = [] } = await (await fetch('/manifest.json')).json()
-	for (const [prefix, legend] of GROUPS) {
-		const group = fields.filter((field) => field.key.startsWith(prefix))
-		if (group.length) form.append(el('fieldset', {}, [el('legend', { textContent: legend }), ...group.map(settingRow)]))
-	}
-	const update = () => {
-		output.value = installUrl(fields, form)
-		status.textContent = ''
-	}
-	form.addEventListener('change', update)
-	update()
-	document.getElementById('copy').addEventListener('click', async () => {
-		try {
-			await navigator.clipboard.writeText(output.value)
-			status.textContent = 'Copied. In Stremio, open Add-ons and paste it into the search box.'
-		} catch {
-			output.select()
-			status.textContent = 'Select the address and copy it.'
+	form.replaceChildren()
+	status.classList.remove('error')
+	status.replaceChildren()
+	try {
+		const res = await fetch('/manifest.json')
+		const text = await res.text()
+		let manifest = {}
+		try { manifest = text ? JSON.parse(text) : {} } catch { manifest = {} }
+		if (!res.ok) throw new Error(manifest.error || res.statusText)
+		const { config: fields = [] } = manifest
+		for (const [prefix, legend] of GROUPS) {
+			const group = fields.filter((field) => field.key.startsWith(prefix))
+			if (group.length) form.append(el('fieldset', {}, [el('legend', { textContent: legend }), ...group.map(settingRow)]))
 		}
-	})
+		const update = () => {
+			output.value = installUrl(fields, form)
+			status.textContent = ''
+		}
+		form.onchange = update
+		update()
+		document.getElementById('copy').onclick = async () => {
+			try {
+				await navigator.clipboard.writeText(output.value)
+				status.textContent = 'Copied. In Stremio, open Add-ons and paste it into the search box.'
+			} catch {
+				output.select()
+				status.textContent = 'Select the address and copy it.'
+			}
+		}
+	} catch (err) {
+		status.classList.add('error')
+		status.replaceChildren(
+			el('span', { textContent: `Could not load settings: ${err.message}` }),
+			el('button', { className: 'btn-sm', type: 'button', textContent: 'Retry', onclick: () => init() })
+		)
+	}
 }
 
 init()

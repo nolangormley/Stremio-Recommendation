@@ -3,7 +3,7 @@
 // was only played briefly. It uses state, api(), el(), setStatus() and
 // saveJudgement() from rate.js, and renderStage() from stage.js.
 
-const watchHistory = { items: [], undoStack: [], epoch: 0 }
+const watchHistory = { items: [], undoStack: [], epoch: 0, error: null }
 
 async function loadHistory() {
 	const epoch = ++watchHistory.epoch
@@ -11,12 +11,14 @@ async function loadHistory() {
 	const container = document.getElementById('historyCard')
 	stageEmpty(container, 'Loading…', true)
 	watchHistory.undoStack = []
+	watchHistory.error = null
 	try {
 		const items = await api(`/api/watched?${new URLSearchParams({ profile })}`)
 		if (epoch !== watchHistory.epoch || profile !== state.profile || state.tab !== 'history') return
 		watchHistory.items = items
 	} catch (err) {
 		if (epoch !== watchHistory.epoch || profile !== state.profile || state.tab !== 'history') return
+		watchHistory.error = err.message
 		watchHistory.items = []
 		setStatus(`Could not load history: ${err.message}`, true)
 	}
@@ -25,6 +27,14 @@ async function loadHistory() {
 
 function renderHistory() {
 	const container = document.getElementById('historyCard')
+	if (watchHistory.error) {
+		document.getElementById('historyCounter').textContent = ''
+		stageError(container, `Could not load history: ${watchHistory.error}`, () => {
+			watchHistory.error = null
+			loadHistory()
+		})
+		return
+	}
 	const left = watchHistory.items.length
 	document.getElementById('historyCounter').textContent = left ? `${left} left` : ''
 	const item = watchHistory.items[0]
@@ -58,25 +68,31 @@ function resolveHistory(judgement, message) {
 function skipHistory() {
 	const item = watchHistory.items.shift()
 	if (!item) return
+	const only = watchHistory.items.length === 0
 	watchHistory.items.push(item)
 	watchHistory.undoStack.push({ item, saved: false })
+	actionToast(only ? `${item.name}: only title left, stayed here` : `Skipped ${item.name}`, undoHistory)
 	renderHistory()
 }
 
 function undoHistory() {
 	const last = watchHistory.undoStack.pop()
-	if (!last) return
-	setStatus('')
+	if (!last) return false
 	if (last.saved) saveJudgement(last.item.id, { undo: true })
 	else watchHistory.items.pop()
 	watchHistory.items.unshift(last.item)
 	renderHistory()
+	return true
 }
 
 document.addEventListener('keydown', (event) => {
 	if (state.tab !== 'history' || !state.profile || event.metaKey || event.ctrlKey || event.altKey) return
 	if (shortcutBlocked(event)) return
 	const item = watchHistory.items[0]
+	if (event.key === 'GoBack' || event.key === 'BrowserBack') {
+		if (undoHistory()) event.preventDefault()
+		return
+	}
 	const key = event.key.toLowerCase()
 	if (/^[0-9]$/.test(key) && item) {
 		const rating = key === '0' ? 10 : Number(key)

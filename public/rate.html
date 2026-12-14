@@ -23,12 +23,13 @@
 </header>
 
 <main class="rate">
+	<h1 class="sr-only">Rate titles</h1>
 	<div class="rate-bar">
-		<nav class="modes" aria-label="Rating modes">
-			<button data-tab="deck">Quick-fire</button>
-			<button data-tab="history">History</button>
-			<button data-tab="feedback">Feedback</button>
-			<button data-tab="formats">Drop-in</button>
+		<nav class="modes" role="tablist" aria-label="Rating modes">
+			<button id="tab-deck" role="tab" aria-controls="deckView" data-tab="deck">Quick-fire</button>
+			<button id="tab-history" role="tab" aria-controls="historyView" data-tab="history">History</button>
+			<button id="tab-feedback" role="tab" aria-controls="feedbackView" data-tab="feedback">Feedback</button>
+			<button id="tab-formats" role="tab" aria-controls="formatsView" data-tab="formats">Drop-in</button>
 		</nav>
 		<div class="rate-who">
 			<button id="inboxBtn" class="inbox" hidden></button>
@@ -40,7 +41,7 @@
 	<div id="setup" class="empty" hidden>Add a person to start rating.</div>
 
 	<div id="app" hidden>
-		<section id="deckView">
+		<section id="deckView" role="tabpanel" aria-labelledby="tab-deck">
 			<div class="mode-head">
 				<div class="filters" role="group" aria-label="Kind">
 					<button data-type="">All</button>
@@ -53,7 +54,7 @@
 			<p class="keys" id="deckKeys"><kbd>1</kbd>–<kbd>9</kbd> <kbd>0</kbd> rate · <kbd>N</kbd> haven't seen · <kbd>X</kbd> not interested · <kbd>D</kbd> barely watched · <kbd>S</kbd> skip · <kbd>Z</kbd> undo</p>
 		</section>
 
-		<section id="historyView" hidden>
+		<section id="historyView" role="tabpanel" aria-labelledby="tab-history" hidden>
 			<div class="mode-head">
 				<p class="mode-note">Titles from your Stremio history that you have not rated yet.</p>
 				<span id="historyCounter" class="mode-count"></span>
@@ -62,7 +63,7 @@
 			<div class="mode-foot"><p class="keys"><kbd>1</kbd>–<kbd>9</kbd> <kbd>0</kbd> rate · <kbd>D</kbd> barely watched · <kbd>S</kbd> skip · <kbd>Z</kbd> undo</p><button id="refreshBtn" class="btn-ghost btn-sm">Rebuild recommendations now</button></div>
 		</section>
 
-		<section id="feedbackView" hidden>
+		<section id="feedbackView" role="tabpanel" aria-labelledby="tab-feedback" hidden>
 			<div class="mode-head">
 				<div class="filters" role="group" aria-label="Feedback set">
 					<button data-feedback-mode="picks">Picks</button>
@@ -75,7 +76,7 @@
 			<p class="keys"><kbd>1</kbd> loved · <kbd>2</kbd> fine · <kbd>3</kbd> didn't like · <kbd>4</kbd> yes · <kbd>5</kbd> not sure · <kbd>6</kbd> not for me · <kbd>S</kbd> skip · <kbd>Z</kbd> undo</p>
 		</section>
 
-		<section id="formatsView" hidden>
+		<section id="formatsView" role="tabpanel" aria-labelledby="tab-formats" hidden>
 			<div class="mode-head">
 				<p class="mode-note">Can you start on any episode, like a sitcom, or do you need to watch in order? The answers sort the Drop-in row in Stremio.</p>
 				<span id="formatCounter" class="mode-count"></span>
@@ -86,15 +87,35 @@
 	</div>
 </main>
 
-<dialog id="inbox" class="modal" aria-label="Questions">
+<dialog id="addProfileDialog" class="modal" aria-labelledby="addProfileTitle">
 	<div class="modal-head">
-		<h2 class="modal-title">Questions from the picks worker</h2>
+		<h2 class="modal-title" id="addProfileTitle">Add a person</h2>
+		<button type="button" id="addProfileClose" class="modal-close btn-ghost btn-sm" aria-label="Close">✕</button>
+	</div>
+	<form id="addProfileForm" class="modal-body" novalidate>
+		<label class="profile-field" for="profileName">
+			<span>Name</span>
+			<input id="profileName" type="text" maxlength="24" autocomplete="off">
+		</label>
+		<p class="mode-note">Use 1-24 letters, digits, spaces, - or _.</p>
+		<p class="question-context">A new profile needs a server restart and a Stremio addon reinstall before its rows appear in Stremio.</p>
+		<p id="addProfileError" class="question-error" role="alert"></p>
+		<div class="filters">
+			<button type="submit" class="btn-primary">Add person</button>
+			<button type="button" id="addProfileCancel" class="btn-ghost">Cancel</button>
+		</div>
+	</form>
+</dialog>
+
+<dialog id="inbox" class="modal" aria-labelledby="inboxTitle">
+	<div class="modal-head">
+		<h2 class="modal-title" id="inboxTitle">Questions from the picks worker</h2>
 		<button class="modal-close" aria-label="Close" onclick="this.closest('dialog').close()">✕</button>
 	</div>
 	<div class="modal-body"><div id="questions"></div></div>
 </dialog>
 
-<div id="status" class="status toast" role="status"></div>
+<div id="statusBar" class="status toast" hidden><span id="status" role="status" aria-live="polite"></span></div>
 
 <script src="keys.js"></script>
 <script src="dpad.js"></script>
@@ -109,11 +130,7 @@
 <script src="formats.js"></script>
 <script src="questions.js"></script>
 <script>
-renderProfiles().then(() => {
-	if (!state.profile) return
-	renderTab()
-	loadQuestions(() => state.profile)
-})
+initRatePage()
 </script>
 </body>
 </html>

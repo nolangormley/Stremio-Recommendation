@@ -19,7 +19,8 @@ const formatDeck = {
 	undoStack: [],
 	progress: null,
 	fetching: null,
-	epoch: 0
+	epoch: 0,
+	error: null
 }
 
 function resetFormats() {
@@ -29,6 +30,7 @@ function resetFormats() {
 	formatDeck.handled = new Set()
 	formatDeck.undoStack = []
 	formatDeck.progress = null
+	formatDeck.error = null
 }
 
 function saveFormat(id, format) {
@@ -46,12 +48,17 @@ function fetchFormats() {
 	const request = api(`/api/formats?${new URLSearchParams({ profile })}`)
 		.then((data) => {
 			if (epoch !== formatDeck.epoch || profile !== state.profile) return
+			formatDeck.error = null
 			const queued = new Set(formatDeck.queue.map((card) => card.id))
 			formatDeck.queue.push(...data.cards.filter((card) => !formatDeck.handled.has(card.id) && !queued.has(card.id)))
 			formatDeck.progress = data.progress
 			for (const card of formatDeck.queue.slice(0, 3)) new Image().src = card.poster
 		})
-		.catch((err) => { if (epoch === formatDeck.epoch) setStatus(`Could not load shows: ${err.message}`, true) })
+		.catch((err) => {
+			if (epoch !== formatDeck.epoch) return
+			formatDeck.error = err.message
+			setStatus(`Could not load shows: ${err.message}`, true)
+		})
 		.finally(() => { if (formatDeck.fetching === request) formatDeck.fetching = null })
 	formatDeck.fetching = request
 	return request
@@ -66,11 +73,15 @@ async function loadFormats() {
 
 function renderFormats() {
 	const progress = formatDeck.progress
-	document.getElementById('formatCounter').textContent = progress ? `${progress.done} / ${progress.target} labelled` : ''
+	document.getElementById('formatCounter').textContent = progress ? `${progress.done} / ${progress.target} decided` : ''
 	const container = document.getElementById('formatCard')
 	const card = formatDeck.queue[0]
 	if (!card) {
-		stageEmpty(container, 'No more shows to label. Rate or watch more shows to add some.')
+		if (formatDeck.error) {
+			stageError(container, `Could not load shows: ${formatDeck.error}`, () => loadFormats())
+			return
+		}
+		stageEmpty(container, 'No more shows to decide. Rate or watch more shows to add some.')
 		return
 	}
 	if (formatDeck.queue.length < FORMAT_REFILL_BELOW) fetchFormats()
@@ -91,7 +102,7 @@ function decideFormat(answer) {
 	if (!card) return
 	saveFormat(card.id, answer.format)
 	formatDeck.handled.add(card.id)
-	formatDeck.undoStack.push({ card, format: answer.format })
+	formatDeck.undoStack.push({ card, format: answer.format, saved: true })
 	if (formatDeck.progress && answer.format !== 'unsure') formatDeck.progress.done += 1
 	actionToast(`${card.name}: ${answer.label.toLowerCase()}`, undoFormat)
 	renderFormats()
@@ -101,23 +112,32 @@ function skipFormat() {
 	const card = formatDeck.queue.shift()
 	if (!card) return
 	formatDeck.handled.add(card.id)
+	formatDeck.undoStack.push({ card, saved: false })
+	actionToast(`Skipped ${card.name}`, undoFormat)
 	renderFormats()
 }
 
 function undoFormat() {
 	const last = formatDeck.undoStack.pop()
-	if (!last) return
+	if (!last) return false
 	setStatus('')
-	saveFormat(last.card.id, null)
+	if (last.saved) {
+		saveFormat(last.card.id, null)
+		if (formatDeck.progress && last.format !== 'unsure') formatDeck.progress.done -= 1
+	}
 	formatDeck.handled.delete(last.card.id)
 	formatDeck.queue.unshift(last.card)
-	if (formatDeck.progress && last.format !== 'unsure') formatDeck.progress.done -= 1
 	renderFormats()
+	return true
 }
 
 document.addEventListener('keydown', (event) => {
 	if (state.tab !== 'formats' || !state.profile || event.metaKey || event.ctrlKey || event.altKey) return
 	if (shortcutBlocked(event)) return
+	if (event.key === 'GoBack' || event.key === 'BrowserBack') {
+		if (undoFormat()) event.preventDefault()
+		return
+	}
 	const key = event.key.toLowerCase()
 	const answer = FORMAT_ANSWERS.find((option) => option.key === key)
 	if (answer) decideFormat(answer)

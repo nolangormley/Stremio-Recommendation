@@ -25,47 +25,51 @@
 <main class="page">
 	<div class="page-head">
 		<h1 class="page-title">What should we watch?</h1>
-		<p class="page-lede">Answer a few questions and get three picks. React to them and the next picks adjust right away.</p>
+		<p class="page-lede">Answer a few questions and get three picks. React to them and the next picks adjust right away. One person: 👍 saves want and 👎 marks not tonight. A household session saves nothing; reactions only tune these picks.</p>
 	</div>
 
 	<button id="inboxBtn" class="inbox" hidden></button>
 
 	<div id="filters">
-		<div class="question">
-			<h2 class="eyebrow">Who's watching?</h2>
+		<div class="question" role="group" aria-labelledby="membersHeading">
+			<h2 class="eyebrow" id="membersHeading">Who's watching?</h2>
 			<div class="chips" id="members"></div>
 		</div>
-		<div class="question">
-			<h2 class="eyebrow">Movie or show?</h2>
+		<div class="question" role="group" aria-labelledby="kindHeading">
+			<h2 class="eyebrow" id="kindHeading">Movie or show?</h2>
 			<div class="chips" id="kind"></div>
 		</div>
-		<div class="question">
-			<h2 class="eyebrow">Genre <span class="hint">any if none picked</span></h2>
+		<div class="question" role="group" aria-labelledby="genresHeading">
+			<h2 class="eyebrow" id="genresHeading">Genre <span class="hint">any if none picked</span></h2>
 			<div class="chips" id="genres"></div>
 		</div>
-		<div class="question">
-			<h2 class="eyebrow">When was it made?</h2>
+		<div class="question" role="group" aria-labelledby="eraHeading">
+			<h2 class="eyebrow" id="eraHeading">When was it made?</h2>
 			<div class="chips" id="era"></div>
 		</div>
-		<div class="question" id="vibeQuestion" hidden>
-			<h2 class="eyebrow">Vibe <span class="hint">any if none picked</span></h2>
+		<div class="question" id="vibeQuestion" role="group" aria-labelledby="vibeHeading" hidden>
+			<h2 class="eyebrow" id="vibeHeading">Vibe <span class="hint">any if none picked</span></h2>
 			<div class="chips" id="vibes"></div>
 		</div>
-		<div class="question" id="runtimeQuestion">
-			<h2 class="eyebrow">How long?</h2>
+		<div class="question" id="runtimeQuestion" role="group" aria-labelledby="runtimeHeading">
+			<h2 class="eyebrow" id="runtimeHeading">How long?</h2>
 			<div class="chips" id="runtime"></div>
 		</div>
-		<button id="go" class="btn-primary">Show me something</button>
+		<button id="go" class="btn-primary" type="button" disabled>Show me something</button>
+		<p id="goHelp" class="hint" role="status" aria-live="polite">Loading options…</p>
 	</div>
-	<button id="editFilters" class="btn-block">Change what we're looking for</button>
+	<div id="filterSummary" class="filter-summary" hidden>
+		<span id="summaryText"></span>
+		<button id="editFilters" class="btn-sm" type="button">Edit</button>
+	</div>
 
-	<div id="status" class="status"></div>
-	<div class="picks" id="picks"></div>
+	<div id="statusBar" class="status live-status" hidden><span id="status" role="status" aria-live="polite"></span></div>
+	<div class="picks" id="picks" tabindex="-1"></div>
 </main>
 
-<dialog id="inbox" class="modal" aria-label="Questions">
+<dialog id="inbox" class="modal" aria-labelledby="inboxTitle">
 	<div class="modal-head">
-		<h2 class="modal-title">Questions from the picks worker</h2>
+		<h2 class="modal-title" id="inboxTitle">Questions from the picks worker</h2>
 		<button class="modal-close" aria-label="Close" onclick="this.closest('dialog').close()">✕</button>
 	</div>
 	<div class="modal-body"><div id="questions"></div></div>

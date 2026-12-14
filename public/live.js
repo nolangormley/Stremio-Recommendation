@@ -6,6 +6,7 @@
 const PICKS_SHOWN = 3
 const RETRIES = 10
 const THIS_YEAR = new Date().getFullYear()
+const REDUCED_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 const KINDS = [
 	{ label: 'Any', value: null },
 	{ label: 'Movie', value: 'movie' },
@@ -28,6 +29,8 @@ const RUNTIMES = [
 
 const saved = loadSaved()
 const state = {
+	optionsLoaded: false,
+	optionsError: null,
 	members: new Set(saved.members || []),
 	kind: saved.kind ?? null,
 	genres: new Set(saved.genres || []),
@@ -61,9 +64,17 @@ function el(tag, props = {}, children = []) {
 }
 
 function setStatus(message, { error = false, undo = null } = {}) {
-	const status = document.getElementById('status')
-	status.classList.toggle('error', error)
-	status.replaceChildren(message, ...(undo ? [el('button', { textContent: 'Undo', onclick: undo })] : []))
+	const bar = document.getElementById('statusBar')
+	const text = document.getElementById('status')
+	bar.classList.toggle('error', error)
+	bar.querySelectorAll('button').forEach((button) => button.remove())
+	text.textContent = message
+	if (!message && !undo) {
+		bar.hidden = true
+		return
+	}
+	if (undo) bar.append(el('button', { textContent: 'Undo', onclick: undo }))
+	bar.hidden = false
 }
 
 async function api(path, body) {
@@ -72,7 +83,9 @@ async function api(path, body) {
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify(body)
 	})
-	const data = await res.json()
+	const text = await res.text()
+	let data = {}
+	try { data = text ? JSON.parse(text) : {} } catch { data = {} }
 	if (!res.ok) throw Object.assign(new Error(data.error || res.statusText), { status: res.status })
 	return data
 }
@@ -93,15 +106,22 @@ async function withRetry(call) {
 // Questions
 
 function chips(containerId, options, isActive, onPick) {
-	document.getElementById(containerId).replaceChildren(...options.map((option, index) => el('button', {
-		textContent: option.label,
-		className: isActive(option, index) ? 'active' : '',
-		onclick: () => {
-			onPick(option, index)
-			save()
-			renderQuestions()
-		}
-	})))
+	document.getElementById(containerId).replaceChildren(...options.map((option, index) => {
+		const active = isActive(option, index)
+		const button = el('button', {
+			type: 'button',
+			textContent: option.label,
+			className: active ? 'active' : '',
+			onclick: () => {
+				onPick(option, index)
+				save()
+				renderQuestions()
+			}
+		})
+		if (option.more) button.setAttribute('aria-expanded', String(Boolean(option.expanded)))
+		else button.setAttribute('aria-pressed', String(active))
+		return button
+	}))
 }
 
 function renderQuestions(profiles = state.profiles, genres = state.genreNames, vibes = state.vibeNames) {
@@ -114,7 +134,7 @@ function renderQuestions(profiles = state.profiles, genres = state.genreNames, v
 	})
 	chips('kind', KINDS, (option) => option.value === state.kind, (option) => { state.kind = option.value })
 	const { shown, hidden, hasMore } = visibleGenres(genres, state.genres, state.genresExpanded)
-	const toggle = hasMore ? [{ label: hidden ? `More genres (${hidden})` : 'Fewer genres', more: true }] : []
+	const toggle = hasMore ? [{ label: hidden ? `More genres (${hidden})` : 'Fewer genres', more: true, expanded: state.genresExpanded }] : []
 	chips('genres', [...shown.map((name) => ({ label: name, value: name })), ...toggle], (option) => state.genres.has(option.value), (option) => {
 		if (option.more) state.genresExpanded = !state.genresExpanded
 		else if (state.genres.has(option.value)) state.genres.delete(option.value)
@@ -128,7 +148,17 @@ function renderQuestions(profiles = state.profiles, genres = state.genreNames, v
 	chips('era', ERAS, (_, index) => index === state.era, (_, index) => { state.era = index })
 	chips('runtime', RUNTIMES, (_, index) => index === state.runtime, (_, index) => { state.runtime = index })
 	document.getElementById('runtimeQuestion').hidden = state.kind === 'series' || state.kind === 'dropin'
-	document.getElementById('go').disabled = !state.members.size
+	renderGoState()
+}
+
+function renderGoState() {
+	const button = document.getElementById('go')
+	const help = document.getElementById('goHelp')
+	const ready = state.optionsLoaded && !state.optionsError
+	button.disabled = !ready || !state.members.size
+	if (!ready) help.textContent = state.optionsError ? `Could not load options: ${state.optionsError}` : 'Loading options…'
+	else if (!state.members.size) help.textContent = 'Pick at least one person.'
+	else help.textContent = ''
 }
 
 // Picks
@@ -157,18 +187,27 @@ async function fetchPicks(count) {
 }
 
 async function showPicks() {
+	if (!state.optionsLoaded || state.optionsError) {
+		renderGoState()
+		return
+	}
 	const epoch = ++state.epoch
 	document.getElementById('filters').hidden = true
+	document.getElementById('summaryText').textContent = summarizeFilters()
+	document.getElementById('filterSummary').hidden = false
 	state.shown = []
 	state.slots = []
 	state.reacting = new Set()
 	state.history = []
 	setStatus('')
-	document.getElementById('picks').replaceChildren(el('div', { className: 'empty loading', textContent: 'Finding something…' }))
+	const picks = document.getElementById('picks')
+	picks.classList.remove('stale')
+	picks.replaceChildren(el('div', { className: 'empty loading', textContent: 'Finding something…' }))
+	revealPicks()
 	try {
-		const picks = await fetchPicks(PICKS_SHOWN)
+		const found = await fetchPicks(PICKS_SHOWN)
 		if (epoch !== state.epoch) return
-		state.slots = picks
+		state.slots = found
 		setStatus(state.slots.length ? '' : 'Nothing matches. Try fewer filters.')
 	} catch (err) {
 		if (epoch !== state.epoch) return
@@ -176,6 +215,33 @@ async function showPicks() {
 		setStatus(`Could not get picks: ${err.message}`, { error: true })
 	}
 	renderPicks()
+	revealPicks()
+}
+
+function revealPicks() {
+	const picks = document.getElementById('picks')
+	picks.scrollIntoView({ block: 'start', behavior: REDUCED_MOTION ? 'auto' : 'smooth' })
+	picks.focus({ preventScroll: true })
+}
+
+function summarizeFilters() {
+	const parts = []
+	if (state.members.size) parts.push([...state.members].join(' + '))
+	if (state.kind) parts.push(KINDS.find((option) => option.value === state.kind).label)
+	if (state.genres.size) parts.push([...state.genres].join(', '))
+	if (state.vibes.size) parts.push([...state.vibes].join(', '))
+	parts.push(ERAS[state.era].label)
+	if (!['series', 'dropin'].includes(state.kind)) parts.push(RUNTIMES[state.runtime].label)
+	return parts.join(' · ')
+}
+
+function reactionButton(emoji, label, className, ariaLabel, busy, onclick) {
+	const icon = el('span', { textContent: emoji })
+	icon.setAttribute('aria-hidden', 'true')
+	const button = el('button', { className, disabled: busy, onclick }, [icon, el('span', { textContent: label })])
+	button.setAttribute('aria-label', ariaLabel)
+	button.title = ariaLabel
+	return button
 }
 
 function describeWhy(pick) {
@@ -203,9 +269,9 @@ function pickCard(pick, slot) {
 			el('div', { className: 'why', textContent: describeWhy(pick) }),
 			media,
 			el('div', { className: 'pick-actions' }, [
-				el('button', { textContent: '👍', className: 'high', title: 'More like this', disabled: busy, onclick: () => react(slot, 'up') }),
-				el('button', { textContent: '😐', title: 'Not this one', disabled: busy, onclick: () => react(slot, 'neutral') }),
-				el('button', { textContent: '👎', className: 'low', title: 'Less like this', disabled: busy, onclick: () => react(slot, 'down') }),
+				reactionButton('👍', 'More like this', 'high', 'More like this', busy, () => react(slot, 'up')),
+				reactionButton('😐', 'Not this one', '', 'Not this one', busy, () => react(slot, 'neutral')),
+				reactionButton('👎', 'Less like this', 'low', 'Less like this, not tonight', busy, () => react(slot, 'down')),
 				el('a', { className: 'btn btn-primary', href: `stremio:///detail/${pick.kind}/${pick.id}`, textContent: 'Open in Stremio' })
 			])
 		]),
@@ -268,7 +334,7 @@ async function react(slot, reaction) {
 
 function undo() {
 	const last = state.history.pop()
-	if (!last) return
+	if (!last) return false
 	delete state.session[last.pick.id]
 	if (VERDICT_FOR[last.reaction]) {
 		persist(last.pick.id, null).catch((err) => setStatus(`Could not save: ${err.message}`, { error: true }))
@@ -277,12 +343,23 @@ function undo() {
 	state.slots[last.slot] = last.pick
 	setStatus('', state.history.length ? { undo } : {})
 	renderPicks()
+	return true
 }
+
+document.addEventListener('keydown', (event) => {
+	if (event.key !== 'GoBack' && event.key !== 'BrowserBack') return
+	if (event.defaultPrevented || document.querySelector('dialog[open]')) return
+	if (undo()) event.preventDefault()
+})
 
 document.getElementById('go').onclick = showPicks
 document.getElementById('editFilters').onclick = () => {
 	document.getElementById('filters').hidden = false
-	window.scrollTo({ top: 0, behavior: 'smooth' })
+	document.getElementById('filterSummary').hidden = true
+	document.getElementById('picks').classList.add('stale')
+	window.scrollTo({ top: 0, behavior: REDUCED_MOTION ? 'auto' : 'smooth' })
+	const heading = document.getElementById('membersHeading')
+	if (heading) heading.focus({ preventScroll: true })
 }
 
 withRetry(() => api('/api/live/options'))
@@ -290,7 +367,12 @@ withRetry(() => api('/api/live/options'))
 		for (const member of state.members) if (!profiles.includes(member)) state.members.delete(member)
 		if (!state.members.size && profiles.length === 1) state.members.add(profiles[0])
 		for (const vibe of state.vibes) if (!vibes.includes(vibe)) state.vibes.delete(vibe)
+		state.optionsLoaded = true
+		state.optionsError = null
 		renderQuestions(profiles, genres, vibes)
-		setStatus('')
 	})
-	.catch((err) => setStatus(`Could not load options: ${err.message}`, { error: true }))
+	.catch((err) => {
+		state.optionsError = err.message
+		renderGoState()
+		setStatus(`Could not load options: ${err.message}`, { error: true })
+	})

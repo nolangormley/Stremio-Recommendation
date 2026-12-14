@@ -28,7 +28,8 @@ const feedback = {
 	undoStack: [],
 	progress: null,
 	fetching: null,
-	epoch: 0
+	epoch: 0,
+	error: null
 }
 
 function resetFeedback() {
@@ -38,6 +39,7 @@ function resetFeedback() {
 	feedback.handled = new Set()
 	feedback.undoStack = []
 	feedback.progress = null
+	feedback.error = null
 }
 
 function fetchFeedback() {
@@ -49,13 +51,16 @@ function fetchFeedback() {
 	const request = api(`/api/feedback?${params}`)
 		.then((data) => {
 			if (epoch !== feedback.epoch || profile !== state.profile || mode !== feedback.mode) return
+			feedback.error = null
 			const queued = new Set(feedback.queue.map((card) => card.id))
 			feedback.queue.push(...data.cards.filter((card) => !feedback.handled.has(card.id) && !queued.has(card.id)))
 			feedback.progress = data.progress
 			for (const card of feedback.queue.slice(0, 3)) new Image().src = card.poster
 		})
 		.catch((err) => {
-			if (epoch === feedback.epoch) setStatus(`Could not load feedback: ${err.message}`, true)
+			if (epoch !== feedback.epoch) return
+			feedback.error = err.message
+			setStatus(`Could not load feedback: ${err.message}`, true)
 		})
 		.finally(() => { if (feedback.fetching === request) feedback.fetching = null })
 	feedback.fetching = request
@@ -64,7 +69,9 @@ function fetchFeedback() {
 
 async function loadFeedback() {
 	document.querySelectorAll('[data-feedback-mode]').forEach((btn) => {
-		btn.classList.toggle('active', btn.dataset.feedbackMode === feedback.mode)
+		const active = btn.dataset.feedbackMode === feedback.mode
+		btn.classList.toggle('active', active)
+		btn.setAttribute('aria-pressed', String(active))
 	})
 	document.getElementById('feedbackNote').textContent = MODE_NOTES[feedback.mode]
 	resetFeedback()
@@ -81,6 +88,10 @@ function renderFeedback() {
 
 	const card = feedback.queue[0]
 	if (!card) {
+		if (feedback.error) {
+			stageError(container, `Could not load feedback: ${feedback.error}`, () => loadFeedback())
+			return
+		}
 		const message = feedback.mode === 'test'
 			? (progress ? 'Test set done. Thanks! Switch to Picks.' : 'The test set is built on the next refresh.')
 			: 'No more picks right now. They refill after the next rebuild.'
@@ -113,7 +124,7 @@ function decideFeedback(verdict) {
 	const source = card.source ? { source: card.source } : {}
 	saveJudgement(card.id, { ...verdict.judgement, ...holdout, ...source })
 	feedback.handled.add(card.id)
-	feedback.undoStack.push(card)
+	feedback.undoStack.push({ card, saved: true })
 	if (feedback.progress) feedback.progress.done += 1
 	actionToast(`${card.name}: ${verdict.label.toLowerCase()}`, undoFeedback)
 	renderFeedback()
@@ -123,18 +134,23 @@ function skipFeedback() {
 	const card = feedback.queue.shift()
 	if (!card) return
 	feedback.handled.add(card.id)
+	feedback.undoStack.push({ card, saved: false })
+	actionToast(`Skipped ${card.name}`, undoFeedback)
 	renderFeedback()
 }
 
 function undoFeedback() {
-	const card = feedback.undoStack.pop()
-	if (!card) return
+	const last = feedback.undoStack.pop()
+	if (!last) return false
 	setStatus('')
-	saveJudgement(card.id, { undo: true })
-	feedback.handled.delete(card.id)
-	feedback.queue.unshift(card)
-	if (feedback.progress) feedback.progress.done -= 1
+	if (last.saved) {
+		saveJudgement(last.card.id, { undo: true })
+		if (feedback.progress) feedback.progress.done -= 1
+	}
+	feedback.handled.delete(last.card.id)
+	feedback.queue.unshift(last.card)
 	renderFeedback()
+	return true
 }
 
 document.querySelectorAll('[data-feedback-mode]').forEach((btn) => {
@@ -148,6 +164,10 @@ document.querySelectorAll('[data-feedback-mode]').forEach((btn) => {
 document.addEventListener('keydown', (event) => {
 	if (state.tab !== 'feedback' || !state.profile || event.metaKey || event.ctrlKey || event.altKey) return
 	if (shortcutBlocked(event)) return
+	if (event.key === 'GoBack' || event.key === 'BrowserBack') {
+		if (undoFeedback()) event.preventDefault()
+		return
+	}
 	const key = event.key.toLowerCase()
 	const verdict = VERDICTS.find((option) => option.key === key)
 	if (verdict) decideFeedback(verdict)

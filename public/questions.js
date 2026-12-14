@@ -12,6 +12,7 @@ async function loadQuestions(profileOf) {
 		open = await api('/api/questions')
 	} catch {
 		container.replaceChildren()
+		updateInbox()
 		return
 	}
 	container.replaceChildren(...open.map(questionCard))
@@ -29,23 +30,36 @@ function updateInbox() {
 document.getElementById('inboxBtn').onclick = () => document.getElementById('inbox').showModal()
 
 function questionCard(question) {
-	const textInput = el('input', { type: 'text', placeholder: 'Or say it in your own words', maxLength: 500 })
+	const textId = `question-text-${encodeURIComponent(question.id)}`
+	const inputId = `question-input-${encodeURIComponent(question.id)}`
+	const textInput = el('input', { type: 'text', id: inputId, placeholder: 'Or say it in your own words', maxLength: 500 })
+	const questionText = el('div', { className: 'question-text', id: textId, textContent: question.question })
+	const options = el('div', { className: 'question-options' }, question.options.map((option) => el('button', {
+		type: 'button',
+		textContent: option,
+		onclick: () => sendAnswer(question, card, { option, text: textInput.value })
+	})))
+	options.setAttribute('role', 'group')
+	options.setAttribute('aria-labelledby', textId)
 	const card = el('div', { className: 'question' }, [
 		el('div', { className: 'question-label', textContent: 'Question from the picks worker' }),
-		el('div', { className: 'question-text', textContent: question.question }),
+		questionText,
 		question.context ? el('p', { className: 'question-context', textContent: question.context }) : '',
-		el('div', { className: 'question-options' }, question.options.map((option) => el('button', {
-			textContent: option,
-			onclick: () => sendAnswer(question, card, { option, text: textInput.value })
-		}))),
+		options,
 		el('form', {
 			className: 'question-free',
 			onsubmit: (event) => {
 				event.preventDefault()
 				if (textInput.value.trim()) sendAnswer(question, card, { text: textInput.value })
 			}
-		}, [textInput, el('button', { type: 'submit', textContent: 'Send' })])
+		}, [
+			el('label', { className: 'sr-only', htmlFor: inputId, textContent: 'Or say it in your own words' }),
+			textInput,
+			el('button', { type: 'submit', textContent: 'Send' })
+		])
 	])
+	card.setAttribute('role', 'group')
+	card.setAttribute('aria-labelledby', textId)
 	return card
 }
 
@@ -54,7 +68,10 @@ async function sendAnswer(question, card, answer) {
 	try {
 		await api(`/api/questions/${encodeURIComponent(question.id)}/answer`, { ...answer, profile: answeringProfile() })
 		card.classList.add('answered')
-		card.replaceChildren(el('div', { className: 'question-done', textContent: 'Thanks. The worker reads this on its next run.' }))
+		const done = el('div', { className: 'question-done', textContent: 'Thanks. The worker reads this on its next run.' })
+		done.setAttribute('role', 'status')
+		card.replaceChildren(done)
+		updateInbox()
 		setTimeout(() => {
 			card.remove()
 			updateInbox()
@@ -62,6 +79,8 @@ async function sendAnswer(question, card, answer) {
 	} catch (err) {
 		card.querySelectorAll('button, input').forEach((control) => { control.disabled = false })
 		card.querySelector('.question-error')?.remove()
-		card.append(el('div', { className: 'question-error', textContent: `Could not send the answer: ${err.message}` }))
+		const error = el('div', { className: 'question-error', textContent: `Could not send the answer: ${err.message}` })
+		error.setAttribute('role', 'alert')
+		card.append(error)
 	}
 }

@@ -18,6 +18,7 @@ const RATING_BUCKETS = [
 	{ label: 'Loved it', hint: 'a favorite', from: 8, to: 10 }
 ]
 const TWO_TAP = typeof matchMedia === 'function' && matchMedia('(hover: none) and (pointer: coarse)').matches
+const REDUCED_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
 const scoreHue = (score) => Math.round(((score - 1) / 9) * 135)
 
@@ -41,12 +42,20 @@ function renderStage(container, { card, eyebrow, prompt, controls, secondary = [
 	backdrop.onerror = () => backdrop.remove()
 	const [mediaRow, player] = media && card.links ? mediaControls(card) : ['', '']
 
+	const art = el('div', { className: 'stage-art' }, [
+		el('img', { className: 'stage-blur', src: card.poster || '', alt: '' }),
+		backdrop
+	])
+	art.setAttribute('aria-hidden', 'true')
+	const upNextAside = el('aside', { className: 'stage-next' }, [
+		el('div', { className: 'stage-next-label', textContent: 'Up next' }),
+		el('div', { className: 'stage-next-row' }, upNext.slice(0, UP_NEXT).map((next) => el('img', { src: next.poster || '', alt: '', title: next.name, loading: 'lazy', onerror() { this.remove() } })))
+	])
+	upNextAside.setAttribute('aria-label', 'Up next')
+	const progressPct = Number.isFinite(progress) ? Math.min(100, Math.max(0, progress)) : 0
 	container.replaceChildren(el('article', { className: 'stage' }, [
-		el('div', { className: 'stage-art', ariaHidden: 'true' }, [
-			el('img', { className: 'stage-blur', src: card.poster || '', alt: '' }),
-			backdrop
-		]),
-		progress ? el('div', { className: 'stage-progress' }, [el('div', { style: `width: ${Math.min(100, progress)}%` })]) : '',
+		art,
+		progress != null ? el('div', { className: 'stage-progress' }, [el('div', { style: `width: ${progressPct}%` })]) : '',
 		el('div', { className: 'stage-inner' }, [
 			detailTrigger(el('img', { className: 'stage-poster', src: card.poster || '', alt: '' }), card, members),
 			el('div', { className: 'stage-info' }, [
@@ -61,10 +70,7 @@ function renderStage(container, { card, eyebrow, prompt, controls, secondary = [
 				controls,
 				secondary.length ? el('div', { className: 'stage-secondary' }, secondary) : ''
 			]),
-			upNext.length ? el('aside', { className: 'stage-next', ariaLabel: 'Up next' }, [
-				el('div', { className: 'stage-next-label', textContent: 'Up next' }),
-				el('div', { className: 'stage-next-row' }, upNext.slice(0, UP_NEXT).map((next) => el('img', { src: next.poster || '', alt: '', title: next.name, loading: 'lazy', onerror() { this.remove() } })))
-			]) : ''
+			upNext.length ? upNextAside : ''
 		])
 	]))
 	preloadStage(upNext.slice(0, 2))
@@ -135,7 +141,7 @@ function bucketStrip(onRate, card) {
 			})),
 			quietButton('Back', showBuckets))
 		// The scores and Back are taller than the buckets, so on a short screen they go below the fold.
-		strip.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+		strip.scrollIntoView({ block: 'nearest', behavior: REDUCED_MOTION ? 'auto' : 'smooth' })
 	}
 	showBuckets()
 	return strip
@@ -160,24 +166,49 @@ function clearToastTimer() {
 	toastToken += 1
 }
 function actionToast(message, onUndo) {
-	const status = document.getElementById('status')
+	const bar = document.getElementById('statusBar')
+	const text = document.getElementById('status')
 	clearTimeout(toastTimer)
 	const token = ++toastToken
-	status.classList.remove('error')
-	status.replaceChildren(el('span', { textContent: message }), ...(onUndo ? [el('button', {
-		className: 'btn-sm',
-		textContent: 'Undo',
-		onclick: () => {
-			setStatus('')
-			onUndo()
-		}
-	})] : []))
-	toastTimer = setTimeout(() => { if (token === toastToken) setStatus('') }, TOAST_MS)
+	bar.classList.remove('error')
+	bar.querySelectorAll('button').forEach((node) => node.remove())
+	text.textContent = message
+	let button = null
+	const arm = () => {
+		clearTimeout(toastTimer)
+		toastTimer = setTimeout(() => { if (token === toastToken) setStatus('') }, TOAST_MS)
+	}
+	if (onUndo) {
+		button = el('button', {
+			className: 'btn-sm',
+			textContent: 'Undo',
+			onclick: () => {
+				setStatus('')
+				onUndo()
+			}
+		})
+		button.onfocus = () => clearTimeout(toastTimer)
+		button.onblur = arm
+		button.onpointerenter = () => clearTimeout(toastTimer)
+		button.onpointerleave = () => { if (document.activeElement !== button) arm() }
+	}
+	if (button) bar.append(button)
+	bar.hidden = false
+	arm()
 }
 
 function stageEmpty(container, message, loading = false) {
 	container.replaceChildren(el('div', { className: 'stage stage-empty' }, [
 		el('div', { className: 'empty' + (loading ? ' loading' : ''), textContent: message })
+	]))
+}
+
+function stageError(container, message, onRetry) {
+	container.replaceChildren(el('div', { className: 'stage stage-empty' }, [
+		el('div', { className: 'empty error-panel' }, [
+			el('p', { textContent: message }),
+			el('button', { className: 'btn-sm', type: 'button', textContent: 'Retry', onclick: () => onRetry() })
+		])
 	]))
 }
 

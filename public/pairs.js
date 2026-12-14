@@ -17,9 +17,10 @@ function renderPair(container, card, onAnswer) {
 			el('div', { className: 'stage-secondary' }, [
 				quietButton('About the same', () => onAnswer('tie')),
 				quietButton('Skip', () => onAnswer('skip'))
-			])
+			]),
+			pairKeys()
 		])
-	]), pairKeys())
+	]))
 }
 
 function pairKeys() {
