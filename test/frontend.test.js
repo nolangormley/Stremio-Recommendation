@@ -171,6 +171,21 @@ test('pages load shared dom helpers and do not block first paint on Google Fonts
 	assert.doesNotMatch(read('live.css'), /\.question\b/)
 })
 
+test('live reactions replace all three picks, tag saves, and undo the whole screen', () => {
+	const live = read('live.js')
+	assert.match(live, /source: 'live'/)
+	assert.match(live, /found = await fetchPicks\(PICKS_SHOWN, \[\]\)/)
+	assert.match(live, /state\.slots = .*found\.slice\(0, PICKS_SHOWN\)/)
+	assert.match(live, /function uniquePicks/)
+	assert.match(live, /slots: before\.slots/)
+	assert.match(live, /session: before\.session/)
+	assert.match(live, /state\.slots = last\.slots\.slice\(\)/)
+	assert.match(live, /state\.session = \{ \.\.\.last\.session \}/)
+	assert.match(live, /'Not tonight'/)
+	assert.match(live, /VERDICT_FOR = \{ up: 'want', down: 'pass' \}/)
+	assert.match(read('feedback.js'), /holdout: true, testSet: true/)
+})
+
 test('minor lows: profile form replaces prompt, check retry, profile error handling', () => {
 	assert.doesNotMatch(read('rate.js'), /window\.prompt\(|\bprompt\(/)
 	assert.match(read('rate.html'), /id="addProfileDialog"/)

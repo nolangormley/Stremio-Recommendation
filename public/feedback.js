@@ -120,7 +120,7 @@ function renderFeedback() {
 function decideFeedback(verdict) {
 	const card = feedback.queue.shift()
 	if (!card) return
-	const holdout = feedback.mode === 'test' ? { holdout: true } : {}
+	const holdout = feedback.mode === 'test' || card.testSet ? { holdout: true, testSet: true } : {}
 	const source = card.source ? { source: card.source } : {}
 	saveJudgement(card.id, { ...verdict.judgement, ...holdout, ...source })
 	feedback.handled.add(card.id)

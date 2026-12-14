@@ -1,7 +1,7 @@
 // The /live page: answer a few questions, get picks, react to them.
-// A reaction retunes the next picks at once. For a single person, a
-// thumbs-up is saved as "want to watch" and a thumbs-down as a mild "pass"
-// (not tonight). A household session saves nothing to either profile.
+// Any reaction retunes and replaces all three picks at once. For a single
+// person, a thumbs-up is saved as "want to watch" and a thumbs-down as "pass"
+// (not tonight, no taste penalty). A household session saves nothing.
 
 const PICKS_SHOWN = 3
 const RETRIES = 10
@@ -128,7 +128,7 @@ function renderGoState() {
 
 // Picks
 
-function requestBody(count) {
+function requestBody(count, screen = state.slots.filter(Boolean).map((pick) => pick.id)) {
 	const era = ERAS[state.era]
 	return {
 		members: [...state.members],
@@ -140,15 +140,23 @@ function requestBody(count) {
 		maxRuntime: state.kind === 'series' || state.kind === 'dropin' ? null : RUNTIMES[state.runtime].value,
 		session: state.session,
 		shown: state.shown,
-		screen: state.slots.filter(Boolean).map((pick) => pick.id),
+		screen,
 		count
 	}
 }
 
-async function fetchPicks(count) {
-	const { picks } = await withRetry(() => api('/api/live', requestBody(count)))
-	state.shown.push(...picks.map((pick) => pick.id))
-	return picks
+function uniquePicks(picks) {
+	const seen = new Set(state.shown)
+	return picks.filter((pick) => {
+		if (!pick || !pick.id || seen.has(pick.id)) return false
+		seen.add(pick.id)
+		return true
+	})
+}
+
+async function fetchPicks(count, screen) {
+	const { picks } = await withRetry(() => api('/api/live', requestBody(count, screen)))
+	return uniquePicks(picks)
 }
 
 async function showPicks() {
@@ -170,8 +178,9 @@ async function showPicks() {
 	picks.replaceChildren(el('div', { className: 'empty loading', textContent: 'Finding something…' }))
 	revealPicks()
 	try {
-		const found = await fetchPicks(PICKS_SHOWN)
+		const found = await fetchPicks(PICKS_SHOWN, [])
 		if (epoch !== state.epoch) return
+		state.shown.push(...found.map((pick) => pick.id))
 		state.slots = found
 		setStatus(state.slots.length ? '' : 'Nothing matches. Try fewer filters.')
 	} catch (err) {
@@ -221,7 +230,7 @@ function describeWhy(pick) {
 
 function pickCard(pick, slot) {
 	const [media, player] = mediaControls(pick)
-	const busy = state.reacting.has(slot)
+	const busy = state.reacting.size > 0
 	const runtime = pick.runtime && pick.kind === 'movie' ? `${Math.floor(pick.runtime / 60)}h ${pick.runtime % 60}m` : null
 	const meta = [pick.year, pick.kind === 'series' ? 'Show' : 'Movie', runtime, `IMDb ${pick.rating}`, pick.genres.join(', ')]
 	return el('article', { className: 'title-card title-card--row pick' }, [
@@ -236,7 +245,7 @@ function pickCard(pick, slot) {
 			el('div', { className: 'pick-actions' }, [
 				reactionButton('👍', 'More like this', 'high', 'More like this', busy, () => react(slot, 'up')),
 				reactionButton('😐', 'Not this one', '', 'Not this one', busy, () => react(slot, 'neutral')),
-				reactionButton('👎', 'Less like this', 'low', 'Less like this, not tonight', busy, () => react(slot, 'down')),
+				reactionButton('👎', 'Not tonight', 'low', 'Not tonight', busy, () => react(slot, 'down')),
 				el('a', { className: 'btn btn-primary', href: `stremio:///detail/${pick.kind}/${pick.id}`, textContent: 'Open in Stremio' })
 			])
 		]),
@@ -257,7 +266,7 @@ let persistQueue = Promise.resolve()
 function persist(id, verdict) {
 	if (state.members.size !== 1) return Promise.resolve()
 	const [profile] = state.members
-	const body = verdict ? { profile, id, verdict } : { profile, id, undo: true }
+	const body = verdict ? { profile, id, verdict, source: 'live' } : { profile, id, undo: true }
 	const run = persistQueue.then(() => api('/api/ratings', body))
 	persistQueue = run.catch(() => {})
 	return run
@@ -265,20 +274,22 @@ function persist(id, verdict) {
 
 async function react(slot, reaction) {
 	const pick = state.slots[slot]
-	if (!pick || state.reacting.has(slot)) return
+	if (!pick || state.reacting.size) return
 	const epoch = state.epoch
+	const before = { slots: state.slots.slice(), session: { ...state.session } }
 	state.reacting.add(slot)
 	renderPicks()
 	state.session[pick.id] = reaction
 	let saveError = null
-	const save = VERDICT_FOR[reaction]
-		? persist(pick.id, VERDICT_FOR[reaction]).catch((err) => { saveError = err })
+	const verdict = VERDICT_FOR[reaction]
+	const save = verdict
+		? persist(pick.id, verdict).catch((err) => { saveError = err })
 		: Promise.resolve()
 
-	let replacement = null
+	let found = []
 	let pickError = null
 	try {
-		;[replacement] = await fetchPicks(1)
+		found = await fetchPicks(PICKS_SHOWN, [])
 	} catch (err) {
 		pickError = err
 	}
@@ -287,10 +298,17 @@ async function react(slot, reaction) {
 		state.reacting.delete(slot)
 		return
 	}
-	state.slots[slot] = replacement || null
-	state.history.push({ slot, pick, replacement, reaction })
+	state.slots = pickError ? before.slots : found.slice(0, PICKS_SHOWN)
+	if (!pickError) state.shown.push(...found.map((item) => item.id))
+	state.history.push({
+		pick,
+		reaction,
+		slots: before.slots,
+		session: before.session,
+		added: pickError ? [] : found.map((item) => item.id)
+	})
 	state.reacting.delete(slot)
-	const said = { up: '👍 More like that.', neutral: '😐 Skipped.', down: '👎 Less like that.' }[reaction]
+	const said = { up: '👍 More like that.', neutral: '😐 Skipped.', down: '👎 Not tonight.' }[reaction]
 	if (pickError) setStatus(`Could not get more picks: ${pickError.message}`, { error: true })
 	else if (saveError) setStatus(`Could not save: ${saveError.message}`, { error: true })
 	else setStatus(said, { undo })
@@ -300,12 +318,13 @@ async function react(slot, reaction) {
 function undo() {
 	const last = state.history.pop()
 	if (!last) return false
-	delete state.session[last.pick.id]
+	state.slots = last.slots.slice()
+	state.session = { ...last.session }
+	const added = new Set(last.added || [])
+	state.shown = state.shown.filter((id) => !added.has(id))
 	if (VERDICT_FOR[last.reaction]) {
 		persist(last.pick.id, null).catch((err) => setStatus(`Could not save: ${err.message}`, { error: true }))
 	}
-	if (last.replacement) state.shown = state.shown.filter((id) => id !== last.replacement.id)
-	state.slots[last.slot] = last.pick
 	setStatus('', state.history.length ? { undo } : {})
 	renderPicks()
 	return true

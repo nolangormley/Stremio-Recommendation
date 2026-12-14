@@ -48,6 +48,7 @@ test('the test set is fixed from the first exploration titles, with progress', a
 	assert.deepEqual(ids(first), ['tte0', 'tte1', 'tte2', 'tte3', 'tte4'])
 	assert.deepEqual(first.progress, { done: 0, total: TEST_SET_SIZE })
 	assert.equal(first.cards[1].type, 'series')
+	assert.ok(first.cards.every((card) => card.testSet === true))
 
 	// A new exploration sample later does not change the stored test set.
 	fs.writeFileSync(path.join(cacheDir, PICKS_FILE), JSON.stringify({ profiles: { alex: { movie: [], series: [], explore: [] } } }))
@@ -64,6 +65,7 @@ test('picks mix engine titles with one exploration title in every few', async ()
 	assert.deepEqual(ids(result), ['ttm0', 'tts0', 'ttm1', `tte${TEST_SET_SIZE}`, 'tts1', 'ttm2', 'tts2', `tte${TEST_SET_SIZE + 1}`])
 	assert.equal(result.cards.filter((card) => card.id.startsWith('tte')).length, 8 / EXPLORE_EVERY)
 	assert.ok(result.cards.every((card) => card.source === (card.id.startsWith('tte') ? 'explore' : 'engine')))
+	assert.ok(result.cards.every((card) => !card.testSet))
 	assert.equal(result.progress, null)
 })
 

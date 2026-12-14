@@ -3,9 +3,9 @@
 The graph stays in memory. A request names who is watching, the filters
 (kind, genres, era, runtime), the session reactions so far, and the titles
 already shown. The base scores of each group of members are cached until
-ratings.json changes. A thumbs-up or thumbs-down adds or removes score near
-that title, and the neighbors of each reacted title are cached, so a new
-request costs milliseconds.
+ratings.json changes. A thumbs-up adds score near that title; a thumbs-down is
+"not tonight" and only hides the title. The neighbors of each reacted title
+are cached, so a new request costs milliseconds.
 """
 
 import json
@@ -23,11 +23,12 @@ import numpy as np
 
 from engine import formats
 from engine import graph as graph_module
-from engine import links, live_marks, reasons, recommend, remakes, similar_view
+from engine import links, live_marks, reasons, recommend, remakes, similar_view, test_sets
 
 # Score added at the nearest neighbor of a reacted title; others get less, in
 # proportion to their similarity. Blended base scores are scaled to about 0-1.
-SESSION_REACTIONS = {"up": 0.6, "down": -0.6}
+# A thumbs-down is "not tonight", not a taste signal, so it adds no score.
+SESSION_REACTIONS = {"up": 0.6, "down": 0.0}
 SESSION_NEIGHBORS = 100
 COUNT_LIMIT = 20
 SIMILAR_COUNT = 12
@@ -64,9 +65,11 @@ class SimilarRequest:
 
 class LiveEngine:
     def __init__(
-        self, db_path: Path, ratings_path: Path, watched_path: Path | None, history_path: Path | None = None, format_labels_path: Path | None = None
+        self, db_path: Path, ratings_path: Path, watched_path: Path | None, history_path: Path | None = None,
+        format_labels_path: Path | None = None, test_sets_path: Path | None = None,
     ):
         self.ratings_path = ratings_path
+        self.test_sets_path = test_sets_path if test_sets_path is not None else test_sets.default_path(ratings_path)
         self.watched_path = watched_path
         self.history_path = history_path
         self.format_labels_path = format_labels_path
@@ -90,14 +93,16 @@ class LiveEngine:
         self._group_locks: dict[tuple, Lock] = {}
         self.clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
         self._neighbors: OrderedDict[int, tuple[np.ndarray, np.ndarray]] = OrderedDict()
-        self._neighbor_stamp: tuple[int, int, int] | None = None
+        self._neighbor_stamp: tuple[int, int, int, int] | None = None
         self._lock = Lock()
 
-    def _stamp(self) -> tuple[int, int, int]:
+    def _stamp(self) -> tuple[int, int, int, int]:
         def mtime(path: Path | None) -> int:
             return path.stat().st_mtime_ns if path and path.exists() else 0
 
-        return mtime(self.ratings_path), mtime(self.watched_path), mtime(self.history_path)
+        return (
+            mtime(self.ratings_path), mtime(self.watched_path), mtime(self.history_path), mtime(self.test_sets_path)
+        )
 
     def _blend(self, members: list[str]) -> recommend.Blend:
         return self._group(members)[0]
@@ -128,7 +133,13 @@ class LiveEngine:
             watched = frozenset(json.loads(self.watched_path.read_text())) if self.watched_path and self.watched_path.exists() else frozenset()
             history = json.loads(self.history_path.read_text()) if self.history_path and self.history_path.exists() else []
             implicit = recommend.implicit_weights(history)
-            blend = recommend.blend_profiles(self.graph, self.catalog, profiles, members, watched, implicit)
+            holdouts = {
+                member: test_sets.resolve_holdout_ids(profiles[member], member, self.test_sets_path)
+                for member in members
+            }
+            blend = recommend.blend_profiles(
+                self.graph, self.catalog, profiles, members, watched, implicit, holdout_ids_by_profile=holdouts
+            )
             group = (blend, live_marks.load_marks(profiles, members, self.index_of))
             with self._lock:
                 # One entry per group of members, all dropped when ratings or the watched list change.
@@ -201,7 +212,7 @@ class LiveEngine:
         for title_id, reaction in (request.session or {}).items():
             weight = SESSION_REACTIONS.get(reaction)
             index = self.index_of.get(title_id)
-            if weight is None or index is None:
+            if not weight or index is None:
                 continue
             neighbors, similarities = self._title_neighbors(index)
             if similarities.size and similarities[0] > 0:
@@ -432,9 +443,9 @@ def make_handler(engine: LiveEngine, log: Callable[[str], None]) -> type[BaseHTT
 
 def serve(
     db_path: Path, ratings_path: Path, watched_path: Path | None, port: int, log: Callable[[str], None] = print,
-    history_path: Path | None = None, format_labels_path: Path | None = None
+    history_path: Path | None = None, format_labels_path: Path | None = None, test_sets_path: Path | None = None
 ) -> None:
-    engine = LiveEngine(db_path, ratings_path, watched_path, history_path, format_labels_path)
+    engine = LiveEngine(db_path, ratings_path, watched_path, history_path, format_labels_path, test_sets_path)
     server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(engine, log))
     log(f"live engine ready on 127.0.0.1:{port} (pid {os.getpid()})")
     server.serve_forever()

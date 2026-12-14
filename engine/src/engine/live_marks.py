@@ -1,7 +1,8 @@
 """Want-list and "not tonight" rules for the /live picks.
 
-A thumbs-up on /live saves "want" and a thumbs-down saves "pass". Both stay
-recommendable, and both score high, so without these rules the page opens
+A thumbs-up on /live saves "want" and a thumbs-down is "not tonight": a "pass"
+verdict, or a `passAt` timestamp on an existing want so the want is kept. Both
+stay recommendable, and both score high, so without these rules the page opens
 with titles that the person answered before. A passed title stays away for
 PASS_COOLDOWN_DAYS. Want-list titles get at most WANT_CARDS card on screen,
 and the first one changes each day.
@@ -46,12 +47,16 @@ def load_marks(profiles: dict[str, dict[str, dict]], members: list[str], index_o
             index = index_of.get(title_id)
             if index is None:
                 continue
-            if judgement.get("verdict") == "want":
+            wanted_here = judgement.get("verdict") == "want"
+            if wanted_here:
                 wanted.add(index)
-            elif judgement.get("verdict") == "pass":
+            # A preserved want records the not-tonight time in `passAt`; a bare
+            # pass verdict uses ratedAt. Both cool the title without changing taste.
+            at = parse_time(judgement.get("passAt"))
+            if at is None and not wanted_here and judgement.get("verdict") == "pass":
                 at = parse_time(judgement.get("ratedAt"))
-                if at is not None:
-                    passed_at[index] = max(at, passed_at.get(index, at))
+            if at is not None:
+                passed_at[index] = max(at, passed_at.get(index, at))
     return Marks(wanted=frozenset(wanted), passed_at=passed_at)
 
 

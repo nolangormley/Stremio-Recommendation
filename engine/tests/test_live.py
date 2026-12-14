@@ -91,6 +91,11 @@ def test_session_reactions_retune_and_hide(engine):
     assert ids(tuned)[0] == "b2"
     assert tuned["picks"][0]["becauseTonight"] == ["Comedy Show"]
 
+    # A thumbs-down is "not tonight": it hides the card without penalizing its neighbors.
+    down = engine.recommend(live.Request(members=["alex"], kind="movie", session={"a3": "down"}, count=5))
+    assert "a3" not in ids(down)
+    assert ids(down).index("a2") < ids(down).index("b2")
+
     shown = engine.recommend(live.Request(members=["alex"], kind="movie", shown=["a2"], count=5))
     assert "a2" not in ids(shown)
 
@@ -361,6 +366,20 @@ def test_marks_keep_the_newest_pass_of_a_group():
     assert marks.wanted == {1}
     assert live_marks.cooling(marks, datetime(2026, 11, 20, tzinfo=timezone.utc)) == [0]
     assert live_marks.cooling(marks, datetime(2026, 11, 25, tzinfo=timezone.utc)) == []
+
+
+def test_marks_keep_a_want_with_pass_at_and_cool_it():
+    profiles = {
+        "alex": {
+            "a1": {"verdict": "want", "ratedAt": "2026-11-01T00:00:00Z", "passAt": "2026-11-14T14:10:22Z"},
+            "a2": {"verdict": "want", "ratedAt": "2026-11-01T00:00:00Z"},
+            "a3": {"verdict": "pass", "ratedAt": "2026-11-14T14:10:22Z", "source": "live"},
+        }
+    }
+    marks = live_marks.load_marks(profiles, ["alex"], {"a1": 0, "a2": 1, "a3": 2})
+    assert marks.wanted == {0, 1}
+    assert live_marks.cooling(marks, datetime(2026, 11, 20, tzinfo=timezone.utc)) == [0, 2]
+    assert live_marks.cooling(marks, datetime(2026, 11, 29, tzinfo=timezone.utc)) == []
 
 
 def test_neighbor_cache_is_bounded_and_clears_when_data_changes(engine, paths, monkeypatch):

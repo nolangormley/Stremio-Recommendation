@@ -110,7 +110,56 @@ test('parseJudgement accepts the "maybe" verdict for unseen titles', () => {
 test('parseJudgement keeps the source of a Feedback pick', () => {
 	assert.deepEqual(ratings.parseJudgement({ verdict: 'want', source: 'explore' }), { judgement: { verdict: 'want', source: 'explore' } })
 	assert.deepEqual(ratings.parseJudgement({ notInterested: true, source: 'engine' }), { judgement: { notInterested: true, source: 'engine' } })
+	assert.deepEqual(ratings.parseJudgement({ verdict: 'want', source: 'live' }), { judgement: { verdict: 'want', source: 'live' } })
 	assert.match(ratings.parseJudgement({ verdict: 'want', source: 'tv' }).error, /source must be one of/)
+})
+
+test('parseJudgement persists the fixed test-set marker and stores it', () => {
+	assert.deepEqual(
+		ratings.parseJudgement({ verdict: 'want', holdout: true, testSet: true }),
+		{ judgement: { verdict: 'want', holdout: true, testSet: true } }
+	)
+	assert.deepEqual(ratings.parseJudgement({ verdict: 'loved', testSet: true }), { judgement: { verdict: 'loved', testSet: true } })
+	assert.deepEqual(ratings.parseJudgement({ verdict: 'want', testSet: false }), { judgement: { verdict: 'want' } })
+
+	ratings.createProfile('alex')
+	ratings.judge('alex', 'tt1', ratings.parseJudgement({ verdict: 'want', holdout: true, testSet: true }).judgement)
+	const stored = ratings.forProfile('alex').tt1
+	assert.equal(stored.holdout, true)
+	assert.equal(stored.testSet, true)
+})
+
+test('a pass keeps an existing want and records passAt, and undo restores the want', () => {
+	ratings.createProfile('alex')
+	const want = ratings.judge('alex', 'tt1', ratings.parseJudgement({ verdict: 'want', source: 'live' }).judgement)
+	const passed = ratings.judge('alex', 'tt1', ratings.parseJudgement({ verdict: 'pass', source: 'live' }).judgement)
+
+	assert.equal(passed.verdict, 'want')
+	assert.equal(passed.ratedAt, want.ratedAt)
+	assert.equal(passed.source, 'live')
+	assert.equal(typeof passed.passAt, 'string')
+	assert.deepEqual(ratings.forProfile('alex').tt1, passed)
+
+	const restored = ratings.undoJudgement('alex', 'tt1')
+	assert.deepEqual(restored, want)
+	assert.deepEqual(ratings.forProfile('alex').tt1, want)
+})
+
+test('a pass over a non-want judgement stores the pass verdict', () => {
+	ratings.createProfile('alex')
+	ratings.judge('alex', 'tt1', ratings.parseJudgement({ verdict: 'want', holdout: true, testSet: true }).judgement)
+	ratings.judge('alex', 'tt2', ratings.parseJudgement({ rating: 7 }).judgement)
+	const passed = ratings.judge('alex', 'tt2', ratings.parseJudgement({ verdict: 'pass', source: 'live' }).judgement)
+	assert.equal(passed.verdict, 'pass')
+	assert.equal(passed.source, 'live')
+	assert.equal(passed.rating, undefined)
+
+	// A later want clears an older pass time instead of inheriting it.
+	ratings.judge('alex', 'tt3', ratings.parseJudgement({ verdict: 'want', source: 'live' }).judgement)
+	ratings.judge('alex', 'tt3', ratings.parseJudgement({ verdict: 'pass', source: 'live' }).judgement)
+	const wantedAgain = ratings.judge('alex', 'tt3', ratings.parseJudgement({ verdict: 'want', source: 'live' }).judgement)
+	assert.equal(wantedAgain.verdict, 'want')
+	assert.equal(wantedAgain.passAt, undefined)
 })
 
 test('rerate adds a second rating next to the first, and null removes the last one', () => {

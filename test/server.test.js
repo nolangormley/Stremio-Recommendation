@@ -33,6 +33,24 @@ test('POST /api/ratings saves a judgement, and undo puts the earlier one back', 
 	assert.deepEqual(ratings.forProfile('alex'), {})
 })
 
+test('POST /api/ratings preserves a live want on pass and stores the test-set marker', async () => {
+	const want = (await post('/api/ratings', { profile: 'alex', id: 'tt10', verdict: 'want', source: 'live' })).data
+	const passed = (await post('/api/ratings', { profile: 'alex', id: 'tt10', verdict: 'pass', source: 'live' })).data
+	assert.equal(passed.verdict, 'want')
+	assert.equal(passed.source, 'live')
+	assert.equal(passed.ratedAt, want.ratedAt)
+	assert.equal(typeof passed.passAt, 'string')
+	assert.equal(passed.testSet, undefined)
+
+	const undone = (await post('/api/ratings', { profile: 'alex', id: 'tt10', undo: true })).data
+	assert.deepEqual(undone, want)
+
+	const marked = (await post('/api/ratings', { profile: 'alex', id: 'tt11', verdict: 'loved', holdout: true, testSet: true })).data
+	assert.equal(marked.holdout, true)
+	assert.equal(marked.testSet, true)
+	assert.equal((await post('/api/ratings', { profile: 'alex', id: 'tt11', verdict: 'loved', source: 'tv' })).status, 400)
+})
+
 test('POST /api/ratings rejects an unknown profile and a missing or invalid id', async () => {
 	assert.equal((await post('/api/ratings', { profile: 'ghost', id: 'tt1', rating: 8 })).status, 400)
 	assert.equal((await post('/api/ratings', { profile: 'alex', rating: 8 })).status, 400)
