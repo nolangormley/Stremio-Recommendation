@@ -22,9 +22,12 @@ createServer(addonInterface).listen(PORT, () => {
 })
 
 startLiveEngine()
+let shuttingDown = false
 for (const signal of ['SIGTERM', 'SIGINT']) {
-	process.on(signal, () => {
-		stopLiveEngine()
+	process.on(signal, async () => {
+		if (shuttingDown) return
+		shuttingDown = true
+		await stopLiveEngine()
 		process.exit(0)
 	})
 }

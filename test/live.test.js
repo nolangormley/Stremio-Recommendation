@@ -35,3 +35,11 @@ test('liveRequest reports a missing engine as starting (503)', async () => {
 	await assert.rejects(liveRequest('/options'), (err) => err.status === 503 && /starting/.test(err.message))
 	process.env.LIVE_ENGINE_PORT = port
 })
+
+test('the restart delay backs off and has a cap', () => {
+	const { nextRestartDelay } = require('../lib/live')
+	assert.equal(nextRestartDelay(0), 5000)
+	assert.equal(nextRestartDelay(1), 10000)
+	assert.equal(nextRestartDelay(2), 20000)
+	assert.equal(nextRestartDelay(50), 5 * 60 * 1000)
+})
