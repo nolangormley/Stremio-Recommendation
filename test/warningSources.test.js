@@ -10,7 +10,8 @@ const ucm = require('../lib/ucm')
 const { resolveWarnings, withWarningSources } = require('../lib/warningSources')
 const overrides = require('../lib/warningOverrides')
 
-const { DEFAULT_SETTINGS } = require('../lib/warningSettings')
+const { RULES } = require('../lib/contentWarnings')
+const { DEFAULT_SETTINGS, SEVERITY, levelsFollowSharedOrder, mostSevere } = require('../lib/warningSettings')
 
 function writeDdd(imdbId, yes, no, severity) {
 	fs.mkdirSync(ddd.DIR, { recursive: true })
@@ -49,6 +50,36 @@ test('an Unconsenting Media entry beats DDD votes, and a household label beats b
 
 	overrides.saveOverride('tt1', 'none', 'ngormley')
 	assert.deepEqual(resolveWarnings('tt1', []), [])
+})
+
+test('withWarningSources reads the household labels once per call', () => {
+	overrides.saveOverride('tt1', 'implied', 'sam')
+	const file = path.join(cacheDir, overrides.FILE)
+	const original = fs.readFileSync
+	let reads = 0
+	fs.readFileSync = (...args) => {
+		if (String(args[0]) === file) reads += 1
+		return original(...args)
+	}
+	try {
+		const cards = withWarningSources([{ id: 'tt1' }, { id: 'tt2' }, { id: 'tt3' }])
+		assert.equal(reads, 1)
+		assert.equal(cards[0].label, 'implied')
+		assert.deepEqual(resolveWarnings('tt1', [], DEFAULT_SETTINGS, {}), [])
+		assert.equal(reads, 1)
+	} finally {
+		fs.readFileSync = original
+	}
+})
+
+test('the shared warning rule order drives JS and Python verdict precedence', () => {
+	assert.deepEqual(SEVERITY, ['rape', 'sexual_assault', 'implied'])
+	assert.ok(levelsFollowSharedOrder(RULES.ucm.levels.map(([, level]) => level)))
+	assert.ok(levelsFollowSharedOrder(RULES.ddd.severity.map(([, level]) => level)))
+	assert.ok(SEVERITY.includes(RULES.ddd.unclear_severity))
+	assert.equal(mostSevere(['implied', 'rape']), 'rape')
+	assert.equal(mostSevere(['implied', null]), 'implied')
+	assert.equal(levelsFollowSharedOrder(['implied', 'rape']), false)
 })
 
 test('a source that is off is skipped, also its clears', () => {

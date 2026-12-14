@@ -69,6 +69,51 @@ test('readRecord rejects ids that are not IMDb ids', () => {
 	assert.equal(ddd.readRecord(undefined), null)
 })
 
+test('readRecord parses a record again only when its file changes', () => {
+	const file = path.join(ddd.DIR, 'tt7.json')
+	writeRecord(record('tt7', 2, 0))
+	const original = fs.readFileSync
+	let reads = 0
+	fs.readFileSync = (...args) => {
+		if (String(args[0]) === file) reads += 1
+		return original(...args)
+	}
+	try {
+		assert.equal(ddd.readRecord('tt7').ddd_id, 7)
+		assert.equal(ddd.readRecord('tt7').ddd_id, 7)
+		assert.equal(reads, 1)
+		fs.writeFileSync(file, JSON.stringify(record('tt7', 9, 0, { Explicit: 6 })))
+		const later = new Date(Date.now() + 5000)
+		fs.utimesSync(file, later, later)
+		assert.equal(ddd.readRecord('tt7').topics['182'].yes, 9)
+		assert.equal(reads, 2)
+		fs.rmSync(file)
+		assert.equal(ddd.readRecord('tt7'), null)
+	} finally {
+		fs.readFileSync = original
+	}
+})
+
+test('DDD and UCM engine jobs share one queue', async () => {
+	const ucm = require('../lib/ucm')
+	let release
+	const gate = new Promise((resolve) => { release = resolve })
+	const order = []
+	const slow = async () => {
+		order.push('ddd-start')
+		await gate
+		order.push('ddd-end')
+		return { stdout: '' }
+	}
+	const first = ddd.fetchTitles([{ id: 'tt8' }], slow)
+	const second = ucm.runSync({ exec: async () => { order.push('ucm'); return { stdout: '' } }, log: () => {} })
+	await new Promise((resolve) => setTimeout(resolve, 10))
+	assert.deepEqual(order, ['ddd-start'])
+	release()
+	await Promise.all([first, second])
+	assert.deepEqual(order, ['ddd-start', 'ddd-end', 'ucm'])
+})
+
 test('fetchTitles asks the engine only for titles without a fresh record, one run at a time', async () => {
 	writeRecord(record('tt1', 2, 0))
 	writeRecord(record('tt2', 2, 0, null, new Date(Date.now() - 100 * DAY_MS).toISOString()))

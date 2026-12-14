@@ -19,6 +19,8 @@
 		<!-- The refresh runs `uv`, which Homebrew installs. -->
 		<key>PATH</key>
 		<string>/opt/homebrew/bin:/usr/bin:/bin</string>
+		<key>NODE_ENV</key>
+		<string>production</string>
 	</dict>
 	<key>RunAtLoad</key>
 	<true/>

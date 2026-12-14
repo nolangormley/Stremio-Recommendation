@@ -58,6 +58,32 @@ test('catalogsFor adds a household catalog only for two or more profiles', () =>
 	assert.deepEqual(engine.catalogsFor(['sam'])[2], { type: 'series', id: 'graph-dropin-profile-sam', name: 'Drop-in picks for sam' })
 })
 
+test('metasFor reads the household labels once for the whole row', () => {
+	const picks = {
+		profiles: { sam: { movie: [
+			{ id: 'tt1', name: 'One', year: 2001, because: ['Seed'] },
+			{ id: 'tt2', name: 'Two', year: 2002, because: ['Seed'] },
+			{ id: 'tt3', name: 'Three', year: 2003, because: ['Seed'] }
+		], series: [] } }
+	}
+	const overridesFile = path.join(cacheDir, 'warning-overrides.json')
+	fs.writeFileSync(overridesFile, JSON.stringify({ tt1: { level: 'implied', by: 'sam', labeledAt: new Date().toISOString() } }))
+	const original = fs.readFileSync
+	let reads = 0
+	fs.readFileSync = (...args) => {
+		if (String(args[0]) === overridesFile) reads += 1
+		return original(...args)
+	}
+	try {
+		const metas = engine.metasFor('graph-movie-profile-sam', picks)
+		assert.equal(reads, 1)
+		assert.match(metas.find((meta) => meta.id === 'tt1').description, /^Warning: implied/)
+	} finally {
+		fs.readFileSync = original
+		fs.rmSync(overridesFile, { force: true })
+	}
+})
+
 test('metasFor maps a profile catalog to Stremio metas', () => {
 	assert.deepEqual(engine.metasFor('graph-movie-profile-alex-q', PICKS), [{
 		id: 'tt1',

@@ -59,6 +59,19 @@ test('a null label clears it', async () => {
 	assert.deepEqual(cards.map((card) => card.id), ['tts3', 'tts2'])
 })
 
+test('labelQueue bounds the ids sent per series lookup', async () => {
+	const libraryItems = Array.from({ length: 30 }, (_, ii) => played(`tts${ii}`, 'series', `2026-01-${String(ii + 1).padStart(2, '0')}`))
+	const calls = []
+	const batched = async (ids) => {
+		calls.push(ids)
+		return ids.map((id) => ({ id, name: `Show ${id}`, year: 2020 }))
+	}
+	const { cards } = await formatLabels.labelQueue({ libraryItems, seriesInfo: batched, count: 5, batchSize: 10 })
+	assert.equal(calls.length, 1)
+	assert.equal(calls[0].length, 10)
+	assert.equal(cards.length, 5)
+})
+
 test('the engine is not asked when nothing is left to label', async () => {
 	fs.writeFileSync(path.join(cacheDir, 'ratings.json'), JSON.stringify({ profiles: { alex: {} } }))
 	const failing = async () => { throw new Error('should not be called') }

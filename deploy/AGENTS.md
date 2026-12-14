@@ -2,7 +2,8 @@
 
 The addon runs on the Mac mini `winnie` (user `nolan`) from `~/apps/stremio_fork`, on port 7070, because the macOS AirPlay Receiver holds 7000.
 
-- `com.ngormley.stremio-addon.plist`: a user LaunchAgent. It starts the server at login, restarts it if it exits, and runs it under `caffeinate -is` so that winnie does not sleep. The log is `~/Library/Logs/stremio-addon.log`.
+- `com.ngormley.stremio-addon.plist`: a user LaunchAgent. It starts the server at login, restarts it if it exits, and runs it under `caffeinate -is` so that winnie does not sleep. The log is `~/Library/Logs/stremio-addon.log`; the plist sets `NODE_ENV=production`.
+- Log rotation: launchd has no built-in rotation, so `~/Library/Logs/stremio-addon.log` grows with the live engine's requests. Routine HTTP access lines from the live engine are no longer logged (`live.py`), and `stremio-addon.newsyslog.conf` is an example `/etc/newsyslog.d/` entry (daily, capped at 5 x 10 MB). Install it on winnie with `sudo cp deploy/stremio-addon.newsyslog.conf /etc/newsyslog.d/stremio-addon.conf`. Because launchd holds the original file open, run `launchctl kickstart -k gui/$(id -u)/com.ngormley.stremio-addon` after the first rotation (or let a wrapper reopen the log).
 - Install or reload it on winnie:
   `cp deploy/com.ngormley.stremio-addon.plist ~/Library/LaunchAgents/ && launchctl bootout gui/$(id -u)/com.ngormley.stremio-addon; launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.ngormley.stremio-addon.plist`
 - Update the code: push from the laptop (`git push winnie graph-engine`), then on winnie run `git pull`, `npm ci --omit=dev`, `uv sync --no-dev` (in `engine/`), and `launchctl kickstart -k gui/$(id -u)/com.ngormley.stremio-addon`.

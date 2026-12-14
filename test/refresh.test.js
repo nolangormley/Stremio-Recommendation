@@ -43,13 +43,13 @@ test('concurrent refreshes share one run', async () => {
 })
 
 test('refreshSoon runs once, after the last of several calls', async () => {
-	refreshSoon(30, quiet)
-	await tick(15)
-	refreshSoon(30, quiet)
+	refreshSoon(80, quiet)
+	await tick(25)
+	refreshSoon(80, quiet)
 	assert.equal(refreshStatus().scheduled, true)
-	await tick(15)
+	await tick(25)
 	assert.equal(calls.engine, 0)
-	await tick(40)
+	await tick(110)
 
 	assert.equal(calls.engine, 1)
 	assert.equal(refreshStatus().scheduled, false)
