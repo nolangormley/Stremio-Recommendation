@@ -84,3 +84,22 @@ test('a profile without picks gets an empty queue', async () => {
 	const result = await feedbackQueue({ profile: 'nobody', judgements: {}, mode: 'test', count: 5, tmdbClient: fakeTmdb() })
 	assert.deepEqual(result, { cards: [], progress: null })
 })
+
+test('feedback cards carry TMDB keyword matches, including stored test-set cards', async () => {
+	const picks = {
+		profiles: {
+			alex: {
+				movie: [{ ...item('ttm', 0), keywords: ['rape'] }],
+				series: [],
+				explore: range(TEST_SET_SIZE).map((ii) => ({ ...item('tte', ii, 'movie'), ...(ii === 0 ? { keywords: ['sexual abuse'] } : {}) }))
+			}
+		},
+		keywords: { ttm0: ['rape'], tte0: ['sexual abuse'], tte1: ['rape'] }
+	}
+	fs.writeFileSync(path.join(cacheDir, PICKS_FILE), JSON.stringify(picks))
+	const saved = await feedbackQueue({ profile: 'alex', judgements: {}, mode: 'test', count: 2, tmdbClient: fakeTmdb() })
+	assert.deepEqual(saved.cards.map((card) => card.keywords), [['sexual abuse'], ['rape']])
+
+	const picksResult = await feedbackQueue({ profile: 'alex', judgements: {}, mode: 'picks', count: 1, tmdbClient: fakeTmdb() })
+	assert.deepEqual(picksResult.cards[0].keywords, ['rape'])
+})
