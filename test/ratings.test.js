@@ -60,6 +60,15 @@ test('parseJudgement rejects bad ratings and conflicting flags', () => {
 	assert.match(ratings.parseJudgement({ dismissed: true, notInterested: true }).error, /exclusive/)
 })
 
+test('parseJudgement requires an explicit judgement or an explicit null clear', () => {
+	assert.match(ratings.parseJudgement({}).error, /required/)
+	assert.match(ratings.parseJudgement({ unseen: false }).error, /required/)
+	assert.match(ratings.parseJudgement({ raitng: 8 }).error, /required/)
+	assert.match(ratings.parseJudgement({ holdout: true }).error, /required/)
+	assert.match(ratings.parseJudgement({ rating: null, unseen: true }).error, /exclusive/)
+	assert.deepEqual(ratings.parseJudgement({ rating: null }), { judgement: null })
+})
+
 test('notInterested is stored', () => {
 	ratings.createProfile('alex')
 	ratings.judge('alex', 'tt1', { notInterested: true })
@@ -111,6 +120,7 @@ test('compare stores the winner, a tie, and removes an answer on undo', () => {
 	ratings.judge('pairs', 'tt2', { rating: 7 })
 	assert.ok(ratings.compare('pairs', 'tt1', 'tt2', 'best').error)
 	assert.ok(ratings.compare('pairs', 'tt1', 'tt1', 'first').error)
+	assert.ok(ratings.compare('pairs', 'tt1', 'tt2').error)
 
 	ratings.compare('pairs', 'tt1', 'tt2', 'second')
 	assert.deepEqual(ratings.forProfile('pairs').tt2.beats, ['tt1'])

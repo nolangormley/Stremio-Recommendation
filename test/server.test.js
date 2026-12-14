@@ -37,3 +37,21 @@ test('POST /api/ratings rejects an unknown profile and a missing id', async () =
 	assert.equal((await post('/api/ratings', { profile: 'ghost', id: 'tt1', rating: 8 })).status, 400)
 	assert.equal((await post('/api/ratings', { profile: 'alex', rating: 8 })).status, 400)
 })
+
+test('POST /api/ratings rejects an empty or misspelled judgement without clearing the stored one', async () => {
+	await post('/api/ratings', { profile: 'alex', id: 'tt2', rating: 6 })
+	assert.equal((await post('/api/ratings', { profile: 'alex', id: 'tt2' })).status, 400)
+	assert.equal((await post('/api/ratings', { profile: 'alex', id: 'tt2', raitng: 9 })).status, 400)
+	assert.equal((await post('/api/ratings', { profile: 'alex', id: 'tt2', unseen: false })).status, 400)
+	assert.equal(ratings.forProfile('alex').tt2.rating, 6)
+})
+
+test('POST /api/comparisons requires an explicit outcome and keeps the stored answer', async () => {
+	await post('/api/ratings', { profile: 'alex', id: 'tt3', rating: 7 })
+	await post('/api/ratings', { profile: 'alex', id: 'tt4', rating: 7 })
+	assert.equal((await post('/api/comparisons', { profile: 'alex', first: 'tt3', second: 'tt4', outcome: 'first' })).status, 200)
+	assert.equal((await post('/api/comparisons', { profile: 'alex', first: 'tt3', second: 'tt4' })).status, 400)
+	assert.deepEqual(ratings.forProfile('alex').tt3.beats, ['tt4'])
+	assert.equal((await post('/api/comparisons', { profile: 'alex', first: 'tt3', second: 'tt4', outcome: null })).status, 200)
+	assert.equal(ratings.forProfile('alex').tt3.beats, undefined)
+})
