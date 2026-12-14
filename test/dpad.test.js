@@ -1,6 +1,11 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { pickTarget, nearestTo } = require('../public/dpad')
+const { pickTarget, nearestTo, keepsArrow } = require('../public/dpad')
+
+const control = (kind) => ({
+	matches: (query) => (kind === 'input' && query.startsWith('textarea, input'))
+		|| (kind === 'select' && query.startsWith('select,'))
+})
 
 const box = (left, top, width = 40, height = 40) => ({ left, top, width, height, right: left + width, bottom: top + height })
 
@@ -42,4 +47,14 @@ test('prefers an overlapping control over a nearer one off to the side', () => {
 test('nearestTo finds the control at the same place after a re-render', () => {
 	assert.equal(nearestTo({ x: 120, y: 70 }, scale), 7)
 	assert.equal(nearestTo({ x: 0, y: 0 }, []), -1)
+})
+
+test('keepsArrow leaves text field case movement and select value changes to the browser', () => {
+	assert.equal(keepsArrow(control('input'), 'left'), true)
+	assert.equal(keepsArrow(control('input'), 'right'), true)
+	assert.equal(keepsArrow(control('input'), 'up'), false)
+	assert.equal(keepsArrow(control('select'), 'up'), true)
+	assert.equal(keepsArrow(control('select'), 'down'), true)
+	assert.equal(keepsArrow(control('select'), 'left'), false)
+	assert.equal(keepsArrow(control('none'), 'down'), false)
 })

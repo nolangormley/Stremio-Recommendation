@@ -59,8 +59,17 @@ function nearestTo(point, candidates) {
 	return best
 }
 
+// Inside a text field, left and right move the caret; up and down leave the field.
+// In a select, up and down change the value; left and right leave the control.
+function keepsArrow(target, direction) {
+	const textField = target.matches?.('textarea, input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio])')
+	if (textField && (direction === 'left' || direction === 'right')) return true
+	const select = target.matches?.('select, [role="listbox"]')
+	return Boolean(select && (direction === 'up' || direction === 'down'))
+}
+
 if (typeof module !== 'undefined') {
-	module.exports = { pickTarget, nearestTo }
+	module.exports = { pickTarget, nearestTo, keepsArrow }
 } else {
 	installDpad()
 }
@@ -93,12 +102,6 @@ function installDpad() {
 		return current && current !== document.body && current.isConnected
 	}
 
-	// Inside a text field, left and right move the caret; up and down leave the field.
-	function keepsArrow(target, direction) {
-		const textField = target.matches?.('textarea, input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio])')
-		return textField && (direction === 'left' || direction === 'right')
-	}
-
 	document.addEventListener('focusin', (event) => {
 		dpad.element = event.target
 		dpad.center = rectCenter(event.target.getBoundingClientRect())
@@ -111,17 +114,19 @@ function installDpad() {
 		const direction = DPAD_DIRECTIONS[event.key]
 		if (!direction || event.metaKey || event.ctrlKey || event.altKey) return
 		if (keepsArrow(event.target, direction)) return
+		const previous = document.activeElement
+		if (!hasLiveFocus()) {
+			focusNearestToLast()
+		} else {
+			const controls = visibleControls().filter((node) => node !== document.activeElement)
+			const index = pickTarget(document.activeElement.getBoundingClientRect(), controls.map((node) => node.getBoundingClientRect()), direction)
+			if (index >= 0) focusControl(controls[index])
+		}
+		// Leave the arrow key alone when focus did not move, so the page can scroll.
+		if (document.activeElement === previous) return
 		event.preventDefault()
 		event.stopImmediatePropagation()
 		dpad.active = true
-
-		if (!hasLiveFocus()) {
-			focusNearestToLast()
-			return
-		}
-		const controls = visibleControls().filter((node) => node !== document.activeElement)
-		const index = pickTarget(document.activeElement.getBoundingClientRect(), controls.map((node) => node.getBoundingClientRect()), direction)
-		if (index >= 0) focusControl(controls[index])
 	}, true)
 
 	// Pages rebuild cards after each answer. Put focus back near the same place.

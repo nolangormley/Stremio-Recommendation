@@ -70,6 +70,7 @@ function undoHistory() {
 
 document.addEventListener('keydown', (event) => {
 	if (state.tab !== 'history' || !state.profile || event.metaKey || event.ctrlKey || event.altKey) return
+	if (shortcutBlocked(event)) return
 	const item = watchHistory.items[0]
 	const key = event.key.toLowerCase()
 	if (/^[0-9]$/.test(key) && item) {

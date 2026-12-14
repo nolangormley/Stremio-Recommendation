@@ -283,6 +283,7 @@ function undo() {
 
 document.addEventListener('keydown', (event) => {
 	if (state.tab !== 'deck' || !state.profile || event.metaKey || event.ctrlKey || event.altKey) return
+	if (shortcutBlocked(event)) return
 	const key = event.key.toLowerCase()
 	if (state.queue[0]?.pair) {
 		const action = { 1: 'first', 2: 'second', e: 'tie', s: 'skip' }[key]

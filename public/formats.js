@@ -102,6 +102,7 @@ function undoFormat() {
 
 document.addEventListener('keydown', (event) => {
 	if (state.tab !== 'formats' || !state.profile || event.metaKey || event.ctrlKey || event.altKey) return
+	if (shortcutBlocked(event)) return
 	const key = event.key.toLowerCase()
 	const answer = FORMAT_ANSWERS.find((option) => option.key === key)
 	if (answer) decideFormat(answer)

@@ -137,6 +137,7 @@ document.querySelectorAll('[data-feedback-mode]').forEach((btn) => {
 
 document.addEventListener('keydown', (event) => {
 	if (state.tab !== 'feedback' || !state.profile || event.metaKey || event.ctrlKey || event.altKey) return
+	if (shortcutBlocked(event)) return
 	const key = event.key.toLowerCase()
 	const verdict = VERDICTS.find((option) => option.key === key)
 	if (verdict) decideFeedback(verdict)
