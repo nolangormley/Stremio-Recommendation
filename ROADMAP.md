@@ -386,6 +386,15 @@ The top findings of a full review of the addon, engine, frontend and UX.
 - [x] Engine processes run in their own process group; timeouts and shutdown stop the whole group, the live engine handles spawn errors and restarts with backoff up to 5 min, and shutdown waits for it (`lib/process.js`, `lib/live.js`, `index.js`).
 - [x] Backups have remote command timeouts, one run at a time, per-destination state, a `host:dir` target check, a presence check when the content is unchanged, and an atomic local copy (`lib/backup.js`).
 
+## 20. Full review P1 fixes (2026-12-14)
+Correctness and data-integrity fixes from the same review.
+- [x] Stale API responses no longer overwrite newer profile/mode/filter state: deck, History, Feedback and Drop-in use epochs, `/check` uses a token, and a failed DDD lookup keeps the TMDB results. `/live` clears screen slots on a new Show, locks a card while a reaction is in flight, and keeps the first error visible.
+- [x] Rating answers, comparisons, formats and `/live` saves run through ordered queues, so a quick undo cannot reach the server before its answer. `setStatus` cancels a toast timer, so a later error is not cleared after five seconds.
+- [x] The deck helpers (`ratingAnchors`, `pairCard`, `rerateCard`) use `effectiveRating()` (mean of rating and re-rates), matching the engine. `topUp()` stops on empty pages or `total_pages` and retries a page after an external-id failure.
+- [x] Details and `/check` cache updates are serialized; poster renders share one in-flight request and use unique temporary files.
+- [x] Profile validation rejects reserved names (`household`, `__proto__`, `constructor`, `prototype`); profile and title lookups use own properties; rating, format, comparison and warning routes validate IMDb ids through `lib/ids.js`; `/api/warnings` attributes unknown profiles to the household; `/check` shows no Unconsenting Media status for a result without an IMDb id.
+- [x] Engine: CV labels verdict-only judgements; implicit history seeds are included in `NeighborCache` and `fit`; TMDB writes use transactions and replace old rows; `graph_edges` loads in deterministic order, drops stale edges and `load_catalog()` checks alignment; `/live` rejects non-object bodies, non-list fields, booleans and non-positive counts; `live_marks` handles missing or naive timestamps; want rotation uses cached blend scores; DDD backfill stops rebuilding a set per title and counts malformed API payloads as failures.
+
 ## Notes
 - winnie is at 192.168.1.162 since the internet provider change (2026-11-01; before: 10.0.0.229). The addon URL is `http://192.168.1.162:7070/manifest.json`. The old address hangs about 75 s, so a Stremio install that still uses it loads slowly or not at all.
   The user changed internet providers and chose the new address (2026-11-01): docs and worker links use 192.168.1.162. The TV still showed the old series row (Suits, The Blacklist) because Stremio uses the old URL; reinstall the addon from a computer.
