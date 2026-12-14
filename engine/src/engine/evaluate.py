@@ -17,8 +17,8 @@ from dataclasses import dataclass, field, replace
 import duckdb
 import numpy as np
 
-from engine import recommend
-from engine.graph import CORATING_WEIGHT, TONE_WEIGHT, Graph
+from engine import recommend, test_sets
+from engine.graph import CORATING_WEIGHT, SHARED_SHRINKAGE, TONE_WEIGHT, TMDB_RECS_WEIGHT, Graph
 
 LIKED = 0.5  # In SDs above the profile mean.
 DISLIKED = -0.5
@@ -26,6 +26,8 @@ RECALL_DEPTH = 100
 MAX_NEIGHBORS = 400
 POSITIVE_VERDICTS = {"want", "loved"}
 NEGATIVE_VERDICTS = {"disliked"}
+RANKING_KS = (5, 10)
+DIVERSITY_DEPTH = 10
 # The addon's weightForRating() for its TMDB catalog.
 TMDB_RATING_WEIGHTS = ((3, 0.0), (5, 0.5), (7, 1.0), (9, 1.75), (10, 2.5))
 
@@ -71,6 +73,8 @@ class Result:
     auc_movie: list[float] = field(default_factory=list)
     auc_series: list[float] = field(default_factory=list)
     recall: list[float] = field(default_factory=list)
+    collections: list[float] = field(default_factory=list)
+    similarity: list[float] = field(default_factory=list)
 
     def row(self) -> str:
         def summary(values: list[float]) -> str:
@@ -81,7 +85,8 @@ class Result:
 
         return (
             f"{self.name:<62} {summary(self.auc):>13} {summary(self.auc_rated):>13} "
-            f"{mean(self.auc_movie) + '/' + mean(self.auc_series):>13} {summary(self.recall):>13}"
+            f"{mean(self.auc_movie) + '/' + mean(self.auc_series):>13} {summary(self.recall):>13} "
+            f"{mean(self.collections):>8} {mean(self.similarity):>7}"
         )
 
 
@@ -94,29 +99,35 @@ def auc(positive: np.ndarray, negative: np.ndarray) -> float:
     return float((greater + 0.5 * ties) / (positive.size * negative.size))
 
 
-def training_judgements(judgements: dict[str, dict]) -> dict[str, dict]:
-    """The judgements that are not test-set (holdout) answers."""
-    return {title_id: judgement for title_id, judgement in judgements.items() if not judgement.get("holdout")}
+def training_judgements(judgements: dict[str, dict], holdout_ids: frozenset[str] | None = None) -> dict[str, dict]:
+    """The judgements that are not fixed test-set answers."""
+    holdout = test_sets.effective_holdout_ids(judgements, holdout_ids)
+    return {title_id: judgement for title_id, judgement in judgements.items() if title_id not in holdout}
 
 
-def without_holdout_ids(weights: dict[str, float], judgements: dict[str, dict]) -> dict[str, float]:
-    """Drop seed weights for test-set titles, for example implicit history seeds."""
-    holdout_ids = {title_id for title_id, judgement in judgements.items() if judgement.get("holdout")}
-    return {title_id: weight for title_id, weight in weights.items() if title_id not in holdout_ids}
+def without_holdout_ids(
+    weights: dict[str, float], judgements: dict[str, dict], holdout_ids: frozenset[str] | None = None
+) -> dict[str, float]:
+    """Drop seed weights for fixed test-set titles, for example implicit history seeds."""
+    holdout = test_sets.effective_holdout_ids(judgements, holdout_ids)
+    return {title_id: weight for title_id, weight in weights.items() if title_id not in holdout}
 
 
-def seed_ids(judgements: dict[str, dict], watched: frozenset[str], history: list[dict]) -> list[str]:
+def seed_ids(
+    judgements: dict[str, dict], watched: frozenset[str], history: list[dict], holdout_ids: frozenset[str] | None = None
+) -> list[str]:
     """Every title that can be a training seed: judgements, watched titles and implicit history seeds."""
-    holdout_ids = {title_id for title_id, judgement in judgements.items() if judgement.get("holdout")}
-    implicit = set(recommend.implicit_weights(history, 1.0)) - holdout_ids
-    return sorted(set(training_judgements(judgements)) | set(watched) | implicit)
+    holdout = test_sets.effective_holdout_ids(judgements, holdout_ids)
+    implicit = set(recommend.implicit_weights(history, 1.0)) - holdout
+    return sorted(set(training_judgements(judgements, holdout_ids)) | (set(watched) - holdout) | implicit)
 
 
 def make_folds(
-    graph: Graph, judgements: dict[str, dict], folds: int, repeats: int, seed: int = 0
+    graph: Graph, judgements: dict[str, dict], folds: int, repeats: int, seed: int = 0,
+    holdout_ids: frozenset[str] | None = None,
 ) -> list[Fold]:
     index_of = {title_id: index for index, title_id in enumerate(graph.title_ids)}
-    visible = training_judgements(judgements)
+    visible = training_judgements(judgements, holdout_ids)
     ratings = np.array([recommend.rating_of(j) for j in visible.values() if j.get("rating") is not None], dtype=float)
     mean, spread = (ratings.mean(), ratings.std() or 1.0) if ratings.size else (0.0, 1.0)
 
@@ -219,8 +230,59 @@ def tmdb_scores(graph: Graph, train: dict[str, dict], related: dict[str, list[st
     return scores
 
 
+def intra_list_similarity(graph: Graph, indices: np.ndarray) -> float:
+    """Mean pairwise similarity of a ranked list, using the production blended similarity."""
+    indices = np.asarray(indices, dtype=np.int64)
+    if indices.size < 2:
+        return 0.0
+    weighted = (graph.matrix_weighted[indices] @ graph.matrix[indices].T).toarray()
+    presence = graph.presence
+    shared = (presence[indices] @ presence[indices].T).toarray()
+    similarity = weighted * shared / (shared + SHARED_SHRINKAGE)
+    if graph.corating.nnz:
+        both = graph.has_corating[indices][:, None] & graph.has_corating[indices][None, :]
+        corating = graph.corating[indices][:, indices].toarray() * graph.corating_scale
+        similarity = np.where(both, similarity + CORATING_WEIGHT * corating, similarity)
+    if graph.tmdb_recs.nnz:
+        similarity += TMDB_RECS_WEIGHT * graph.tmdb_recs[indices][:, indices].toarray()
+    np.fill_diagonal(similarity, 0.0)
+    return float(similarity.sum() / (indices.size * (indices.size - 1)))
+
+
+def diversity_metrics(graph: Graph, catalog: recommend.Catalog, indices: np.ndarray) -> tuple[float, float]:
+    """Distinct TMDB collection share and mean intra-list similarity for a ranked list."""
+    indices = np.asarray(indices, dtype=np.int64)
+    if not indices.size:
+        return float("nan"), float("nan")
+    keys = [
+        int(collection) if collection >= 0 else -1 - int(index)
+        for collection, index in zip(catalog.collections[indices], indices)
+    ]
+    return len(set(keys)) / indices.size, intra_list_similarity(graph, indices)
+
+
+def fold_diversity(
+    graph: Graph, catalog: recommend.Catalog, scores: np.ndarray, train_mask: np.ndarray, kinds: np.ndarray,
+    depth: int = DIVERSITY_DEPTH,
+) -> tuple[float, float]:
+    """Average distinct collection share and mean intra-list similarity of the top picks per kind."""
+    collections, similarities = [], []
+    for kind in ("movie", "series"):
+        candidates = np.flatnonzero((~train_mask) & (kinds == kind))
+        if not candidates.size:
+            continue
+        top = candidates[np.argsort(-scores[candidates], kind="stable")[:depth]]
+        share, similarity = diversity_metrics(graph, catalog, top)
+        collections.append(share)
+        similarities.append(similarity)
+    if not collections:
+        return float("nan"), float("nan")
+    return float(np.mean(collections)), float(np.mean(similarities))
+
+
 def evaluate(
-    name: str, folds: list[Fold], score: Callable[[Fold], np.ndarray], graph: Graph, kinds: np.ndarray
+    name: str, folds: list[Fold], score: Callable[[Fold], np.ndarray], graph: Graph, kinds: np.ndarray,
+    catalog: recommend.Catalog | None = None,
 ) -> Result:
     index_of = {title_id: index for index, title_id in enumerate(graph.title_ids)}
     result = Result(name)
@@ -233,7 +295,12 @@ def evaluate(
         for kind, values in (("movie", result.auc_movie), ("series", result.auc_series)):
             values.append(auc(scores[fold.liked[kinds[fold.liked] == kind]], scores[fold.negative[kinds[fold.negative] == kind]]))
         result.recall.append(recall_at_depth(scores, fold, train_mask, kinds))
-    for values in (result.auc, result.auc_rated, result.auc_movie, result.auc_series, result.recall):
+        if catalog is not None:
+            collections, similarity = fold_diversity(graph, catalog, scores, train_mask, kinds)
+            if not np.isnan(collections):
+                result.collections.append(collections)
+                result.similarity.append(similarity)
+    for values in (result.auc, result.auc_rated, result.auc_movie, result.auc_series, result.recall, result.collections, result.similarity):
         values[:] = [value for value in values if not np.isnan(value)]
     return result
 
@@ -281,6 +348,7 @@ def run(
     folds: int = 5,
     repeats: int = 2,
     history: list[dict] = (),
+    holdout_ids: frozenset[str] | None = None,
 ) -> list[Result]:
     catalog = recommend.load_catalog(con, graph)
     popularity = catalog.popularity
@@ -288,33 +356,56 @@ def run(
     for title_id, rec in con.execute("SELECT title_id, rec_title_id FROM tmdb_recommendations ORDER BY title_id, rank").fetchall():
         related.setdefault(title_id, []).append(rec)
 
-    fold_list = make_folds(graph, judgements, folds, repeats)
-    cache = NeighborCache(graph, seed_ids(judgements, watched, history), catalog)
+    fold_list = make_folds(graph, judgements, folds, repeats, holdout_ids=holdout_ids)
+    cache = NeighborCache(graph, seed_ids(judgements, watched, history, holdout_ids), catalog)
 
     def engine_score(params: Params) -> Callable[[Fold], np.ndarray]:
         def score(fold: Fold) -> np.ndarray:
-            implicit = without_holdout_ids(recommend.implicit_weights(history, params.implicit), judgements)
-            weights = recommend.seed_weights(fold.train, params.not_interested, params.unseen, implicit, params.rating_scale, params.mid_weight, params.pair_spread)
+            implicit = without_holdout_ids(recommend.implicit_weights(history, params.implicit), judgements, holdout_ids)
+            weights = recommend.seed_weights(
+                fold.train, params.not_interested, params.unseen, implicit, params.rating_scale,
+                params.mid_weight, params.pair_spread, holdout_ids=holdout_ids,
+            )
             return cache.score(weights, params, fold.train)
         return score
 
     results = [
-        evaluate("baseline: random", fold_list, lambda fold: np.random.default_rng(1).random(len(graph.title_ids)), graph, catalog.kinds),
-        evaluate("baseline: popularity (IMDb votes)", fold_list, lambda fold: popularity, graph, catalog.kinds),
-        evaluate("baseline: IMDb rating", fold_list, lambda fold: catalog.avg_ratings.astype(float), graph, catalog.kinds),
+        evaluate("baseline: random", fold_list, lambda fold: np.random.default_rng(1).random(len(graph.title_ids)), graph, catalog.kinds, catalog),
+        evaluate("baseline: popularity (IMDb votes)", fold_list, lambda fold: popularity, graph, catalog.kinds, catalog),
+        evaluate("baseline: IMDb rating", fold_list, lambda fold: catalog.avg_ratings.astype(float), graph, catalog.kinds, catalog),
         evaluate("baseline: TMDB recs (addon's old rows)", fold_list,
-                 lambda fold: tmdb_scores(graph, fold.train, related, popularity), graph, catalog.kinds),
+                 lambda fold: tmdb_scores(graph, fold.train, related, popularity), graph, catalog.kinds, catalog),
     ]
     for params in configs:
-        results.append(evaluate(params_label(params), fold_list, engine_score(params), graph, catalog.kinds))
+        results.append(evaluate(params_label(params), fold_list, engine_score(params), graph, catalog.kinds, catalog))
     return results
 
 
-HEADER = f"{'method':<62} {'auc':>13} {'auc_rated':>13} {'movie/series':>13} {'recall@' + str(RECALL_DEPTH):>13}"
+HEADER = (
+    f"{'method':<62} {'auc':>13} {'auc_rated':>13} {'movie/series':>13} "
+    f"{'recall@' + str(RECALL_DEPTH):>13} {'collections':>8} {'sim':>7}"
+)
 
 
 # The test set: holdout judgements, scored with everything else as training.
 BOOTSTRAP_ROUNDS = 2000
+
+
+@dataclass(frozen=True)
+class RankingMetric:
+    k: int
+    precision: float
+    precision_low: float
+    precision_high: float
+    ndcg: float
+    ndcg_low: float
+    ndcg_high: float
+
+    def row(self) -> str:
+        return (
+            f"P@{self.k} {self.precision:.2f} ({self.precision_low:.2f}-{self.precision_high:.2f}) "
+            f"NDCG@{self.k} {self.ndcg:.2f} ({self.ndcg_low:.2f}-{self.ndcg_high:.2f})"
+        )
 
 
 @dataclass(frozen=True)
@@ -323,25 +414,73 @@ class HoldoutResult:
     auc: float
     low: float
     high: float
+    ranking: tuple[RankingMetric, ...] = ()
 
     def row(self) -> str:
-        return f"{self.name:<62} {self.auc:>6.3f}   90% interval {self.low:.2f}-{self.high:.2f}"
+        base = f"{self.name:<62} {self.auc:>6.3f}   90% interval {self.low:.2f}-{self.high:.2f}"
+        if self.ranking:
+            base += "  |  " + "  ".join(metric.row() for metric in self.ranking)
+        return base
 
 
-def holdout_labels(graph: Graph, judgements: dict[str, dict]) -> tuple[np.ndarray, np.ndarray]:
-    """Title indices of the test-set positives ("yes", "loved", or a rating >= LIKED) and negatives
+def precision_and_ndcg(positive_scores: np.ndarray, negative_scores: np.ndarray, k: int) -> tuple[float, float]:
+    """Precision@k and NDCG@k of held-out positives against negatives (ties keep positive order)."""
+    if not positive_scores.size:
+        return 0.0, 0.0
+    scored = np.concatenate([positive_scores, negative_scores])
+    relevant = np.concatenate([np.ones(positive_scores.size, dtype=bool), np.zeros(negative_scores.size, dtype=bool)])
+    order = np.argsort(-scored, kind="stable")
+    depth = min(k, scored.size)
+    top = relevant[order[:depth]]
+    precision = float(top.sum() / depth) if depth else 0.0
+    discounts = 1.0 / np.log2(np.arange(2, depth + 2))
+    dcg = float((top * discounts).sum())
+    ideal_depth = min(k, int(positive_scores.size))
+    idcg = float((1.0 / np.log2(np.arange(2, ideal_depth + 2))).sum()) if ideal_depth else 0.0
+    return precision, (dcg / idcg if idcg > 0 else 0.0)
+
+
+def ranking_metric(positive_scores: np.ndarray, negative_scores: np.ndarray, k: int) -> RankingMetric:
+    """Precision@k and NDCG@k with 90% bootstrap intervals over both label sets."""
+    precision, ndcg = precision_and_ndcg(positive_scores, negative_scores, k)
+    if not positive_scores.size or not negative_scores.size:
+        return RankingMetric(k, precision, precision, precision, ndcg, ndcg, ndcg)
+    rng = np.random.default_rng(0)
+    precisions, ndcgs = [], []
+    for _ in range(BOOTSTRAP_ROUNDS):
+        sampled_positive = positive_scores[rng.integers(0, positive_scores.size, positive_scores.size)]
+        sampled_negative = negative_scores[rng.integers(0, negative_scores.size, negative_scores.size)]
+        sample_precision, sample_ndcg = precision_and_ndcg(sampled_positive, sampled_negative, k)
+        precisions.append(sample_precision)
+        ndcgs.append(sample_ndcg)
+    return RankingMetric(
+        k=k,
+        precision=precision,
+        precision_low=float(np.percentile(precisions, 5)),
+        precision_high=float(np.percentile(precisions, 95)),
+        ndcg=ndcg,
+        ndcg_low=float(np.percentile(ndcgs, 5)),
+        ndcg_high=float(np.percentile(ndcgs, 95)),
+    )
+
+
+def holdout_labels(
+    graph: Graph, judgements: dict[str, dict], holdout_ids: frozenset[str] | None = None
+) -> tuple[np.ndarray, np.ndarray]:
+    """Title indices of the fixed test-set positives ("yes", "loved", or a rating >= LIKED) and negatives
     ("not for me", "disliked", or a rating <= DISLIKED). "Not sure" and "fine" are not labels.
     Ratings use the training profile's mean and spread, as in make_folds().
     """
     index_of = {title_id: index for index, title_id in enumerate(graph.title_ids)}
-    visible = training_judgements(judgements)
+    holdout = test_sets.effective_holdout_ids(judgements, holdout_ids)
+    visible = training_judgements(judgements, holdout_ids)
     ratings = np.array([recommend.rating_of(j) for j in visible.values() if j.get("rating") is not None], dtype=float)
     if not ratings.size:
         ratings = np.array([recommend.rating_of(j) for j in judgements.values() if j.get("rating") is not None], dtype=float)
     mean, spread = (ratings.mean(), ratings.std() or 1.0) if ratings.size else (0.0, 1.0)
     positive, negative = [], []
     for title_id, judgement in judgements.items():
-        if not judgement.get("holdout") or title_id not in index_of:
+        if title_id not in holdout or title_id not in index_of:
             continue
         if judgement.get("rating") is not None:
             z = (recommend.rating_of(judgement) - mean) / spread
@@ -380,21 +519,25 @@ def run_holdout(
     watched: frozenset[str],
     configs: list[Params],
     history: list[dict] = (),
+    holdout_ids: frozenset[str] | None = None,
 ) -> tuple[list[HoldoutResult], int, int]:
-    """Score the test set with each method. Returns the results and the positive and negative counts."""
-    positive, negative = holdout_labels(graph, judgements)
+    """Score the fixed test set with each method. Returns the results and the positive and negative counts."""
+    positive, negative = holdout_labels(graph, judgements, holdout_ids)
     if not positive.size or not negative.size:
         raise ValueError("the test set needs both positive and negative answers")
     catalog = recommend.load_catalog(con, graph)
     related: dict[str, list[str]] = {}
     for title_id, rec in con.execute("SELECT title_id, rec_title_id FROM tmdb_recommendations ORDER BY title_id, rank").fetchall():
         related.setdefault(title_id, []).append(rec)
-    train = training_judgements(judgements)
-    cache = NeighborCache(graph, seed_ids(judgements, watched, history), catalog)
+    train = training_judgements(judgements, holdout_ids)
+    cache = NeighborCache(graph, seed_ids(judgements, watched, history, holdout_ids), catalog)
 
     def result(name: str, scores: np.ndarray) -> HoldoutResult:
-        low, high = bootstrap_interval(scores[positive], scores[negative])
-        return HoldoutResult(name, auc(scores[positive], scores[negative]), low, high)
+        positive_scores = scores[positive]
+        negative_scores = scores[negative]
+        low, high = bootstrap_interval(positive_scores, negative_scores)
+        ranking = tuple(ranking_metric(positive_scores, negative_scores, k) for k in RANKING_KS)
+        return HoldoutResult(name, auc(positive_scores, negative_scores), low, high, ranking)
 
     results = [
         result("baseline: random", np.random.default_rng(1).random(len(graph.title_ids))),
@@ -403,15 +546,19 @@ def run_holdout(
         result("baseline: TMDB recs (addon's old rows)", tmdb_scores(graph, train, related, catalog.popularity)),
     ]
     for params in configs:
-        implicit = without_holdout_ids(recommend.implicit_weights(history, params.implicit), judgements)
-        weights = recommend.seed_weights(train, params.not_interested, params.unseen, implicit, params.rating_scale, params.mid_weight, params.pair_spread)
+        implicit = without_holdout_ids(recommend.implicit_weights(history, params.implicit), judgements, holdout_ids)
+        weights = recommend.seed_weights(
+            train, params.not_interested, params.unseen, implicit, params.rating_scale,
+            params.mid_weight, params.pair_spread, holdout_ids=holdout_ids,
+        )
         results.append(result(params_label(params), cache.score(weights, params, train)))
     return results, positive.size, negative.size
 
 
 # Live A/B: Feedback picks record whether the engine chose them or they were
-# random exploration cards. A good engine gets a higher "yes" rate.
-PICK_SOURCES = ("engine", "explore")
+# random exploration cards. A good engine gets a higher "yes" rate. /live
+# answers have their own source and stay out of that comparison.
+PICK_SOURCES = ("engine", "explore", "live")
 YES_VERDICTS = {"want", "loved"}
 NO_VERDICTS = {"disliked"}
 
@@ -427,7 +574,11 @@ def wilson_interval(successes: int, total: int, z: float = 1.645) -> tuple[float
 
 
 def picks_report(judgements: dict[str, dict]) -> dict[str, dict]:
-    """Answer counts and the "yes" rate (want or loved, over all answers) per pick source."""
+    """Answer counts and the "yes" rate (want or loved, over all answers) per pick source.
+
+    Every answer falls in exactly one bucket: yes, not sure, fine, no, or pass
+    (not tonight). Each source row reports its own n and Wilson interval.
+    """
     report = {}
     for source in PICK_SOURCES:
         answers = [judgement for judgement in judgements.values() if judgement.get("source") == source]
@@ -438,6 +589,9 @@ def picks_report(judgements: dict[str, dict]) -> dict[str, dict]:
             "no": sum(1 for j in answers if j.get("notInterested") or j.get("verdict") in NO_VERDICTS),
             "pass": sum(1 for j in answers if j.get("verdict") == "pass"),
         }
+        counted = sum(counts.values())
+        if counted != len(answers):
+            counts["other"] = len(answers) - counted
         low, high = wilson_interval(counts["yes"], len(answers))
         report[source] = {"answers": len(answers), **counts, "yes_rate": counts["yes"] / len(answers) if answers else 0.0, "low": low, "high": high}
     return report

@@ -1,5 +1,8 @@
+from dataclasses import replace
+
 import numpy as np
 import pytest
+from scipy import sparse
 
 from engine import evaluate, recommend
 from tests.test_recommend import ALEX, title_graph_and_catalog  # noqa: F401 (fixture)
@@ -127,6 +130,46 @@ def test_bootstrap_interval_brackets_the_auc():
     assert evaluate.bootstrap_interval(positive, negative) == (low, high)  # Seeded, so repeatable.
 
 
+def test_precision_and_ndcg_rank_held_out_positives_over_negatives():
+    positive = np.array([3.0, 2.0, 1.0])
+    negative = np.array([0.0, 0.5, 0.2])
+    precision, ndcg = evaluate.precision_and_ndcg(positive, negative, 2)
+    assert precision == 1.0
+    assert ndcg == pytest.approx(1.0)
+
+    # The best positive falls behind the negatives.
+    precision, ndcg = evaluate.precision_and_ndcg(np.array([0.1]), np.array([3.0, 2.0]), 2)
+    assert precision == 0.0 and ndcg == 0.0
+    # One of the top two is relevant.
+    precision, ndcg = evaluate.precision_and_ndcg(np.array([1.0]), np.array([2.0, 0.0]), 2)
+    assert precision == 0.5 and 0 < ndcg < 1
+    metric = evaluate.ranking_metric(np.array([3.0, 2.0]), np.array([1.0, 0.0]), 5)
+    assert metric.k == 5 and metric.precision_low <= metric.precision <= metric.precision_high
+    assert metric.ndcg_low <= metric.ndcg <= metric.ndcg_high
+
+
+def test_diversity_metrics_count_collections_and_shared_similarity(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    together = np.array([title_graph.title_index("m2"), title_graph.title_index("m3")])
+    share, similarity = evaluate.diversity_metrics(title_graph, catalog, together)
+    assert share == 0.5  # m2 and m3 share one TMDB collection.
+    assert similarity > 0  # Same director and collection.
+
+    apart = np.array([title_graph.title_index("m1"), title_graph.title_index("m4")])
+    share, similarity = evaluate.diversity_metrics(title_graph, catalog, apart)
+    assert share == 1.0  # m1 has no collection and m4 has none either: both count separately.
+    assert similarity == 0  # Different directors.
+
+    # Dense title x title signals are indexed on both axes.
+    count = len(title_graph.title_ids)
+    first, second = together.tolist()
+    corating = sparse.csr_matrix(([0.5, 0.5], ([first, second], [second, first])), shape=(count, count))
+    linked = replace(title_graph, corating=corating)
+    assert evaluate.intra_list_similarity(linked, together) == pytest.approx(
+        evaluate.intra_list_similarity(title_graph, together) + 0.5 * evaluate.CORATING_WEIGHT
+    )
+
+
 def test_wilson_interval():
     low, high = evaluate.wilson_interval(5, 10)
     assert low < 0.5 < high
@@ -145,10 +188,18 @@ def test_picks_report_compares_engine_and_exploration():
         "f": {"notInterested": True, "source": "explore"},
         "g": {"verdict": "fine", "source": "explore"},
         "h": {"verdict": "want"},  # No source: not a Feedback pick.
+        "i": {"verdict": "pass", "source": "live"},
+        "j": {"verdict": "want", "source": "live"},
     }
     report = evaluate.picks_report(judgements)
     assert report["engine"]["answers"] == 4 and report["engine"]["yes"] == 2 and report["engine"]["yes_rate"] == 0.5
     assert report["explore"]["answers"] == 3 and report["explore"]["fine"] == 1
+    assert report["live"]["answers"] == 2 and report["live"]["pass"] == 1 and report["live"]["yes"] == 1
+    for source in ("engine", "explore", "live"):
+        row = report[source]
+        bucket_sum = row["yes"] + row["not sure"] + row["fine"] + row["no"] + row["pass"] + row.get("other", 0)
+        assert bucket_sum == row["answers"]
+        assert 0.0 <= row["low"] <= row["high"] <= 1.0
     with_pass = evaluate.picks_report({"a": {"verdict": "pass", "source": "engine"}, "b": {"verdict": "want", "source": "engine"}})
     assert with_pass["engine"]["pass"] == 1 and with_pass["engine"]["yes"] == 1 and with_pass["engine"]["answers"] == 2
 

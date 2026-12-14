@@ -9,7 +9,7 @@ from pathlib import Path
 
 import duckdb
 
-from engine import content_warnings, ddd, evaluate, fit, formats, graph, imdb, live, movielens, picks_json, recommend, tmdb, ucm, vibes
+from engine import content_warnings, ddd, evaluate, fit, formats, graph, imdb, live, movielens, picks_json, recommend, test_sets, tmdb, ucm, vibes
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 RAW_DIR = DATA_DIR / "raw"
@@ -70,16 +70,25 @@ def print_similar(query: str, count: int) -> None:
         print(f"  {neighbor.score:.3f}  {names[neighbor.title_id]}  ·  {', '.join(reasons)}")
 
 
-def print_recommendations(ratings_path: Path, members: list[str], count: int, output: Path | None) -> None:
+def resolve_test_sets_path(ratings_path: Path, test_sets_path: Path | None) -> Path:
+    return test_sets_path if test_sets_path is not None else test_sets.default_path(ratings_path)
+
+
+def print_recommendations(
+    ratings_path: Path, members: list[str], count: int, output: Path | None, test_sets_path: Path | None = None
+) -> None:
     profiles = recommend.load_profiles(ratings_path)
     unknown = [member for member in members if member not in profiles]
     if unknown:
         raise SystemExit(f"unknown profile(s): {', '.join(unknown)}; known: {', '.join(profiles)}")
 
+    holdouts = test_sets.holdout_ids_by_profile(profiles, resolve_test_sets_path(ratings_path, test_sets_path))
     with duckdb.connect(DB_PATH, read_only=True) as con:
         title_graph = graph.load(con)
         catalog = recommend.load_catalog(con, title_graph)
-    results = recommend.recommend(title_graph, catalog, profiles, members, count)
+    results = recommend.recommend(
+        title_graph, catalog, profiles, members, count, holdout_ids_by_profile=holdouts
+    )
 
     if output:
         output.write_text(json.dumps({kind: [asdict(item) for item in items] for kind, items in results.items()}, indent=2))
@@ -95,16 +104,20 @@ def print_recommendations(ratings_path: Path, members: list[str], count: int, ou
 
 
 def write_catalog(
-    ratings_path: Path, output: Path, exclude_path: Path | None, count: int, history_path: Path | None, labels_path: Path | None
+    ratings_path: Path, output: Path, exclude_path: Path | None, count: int, history_path: Path | None,
+    labels_path: Path | None, test_sets_path: Path | None = None,
 ) -> None:
     profiles = recommend.load_profiles(ratings_path)
     exclude = frozenset(json.loads(exclude_path.read_text())) if exclude_path else frozenset()
     implicit = recommend.implicit_weights(load_history(history_path))
+    holdouts = test_sets.holdout_ids_by_profile(profiles, resolve_test_sets_path(ratings_path, test_sets_path))
     with duckdb.connect(DB_PATH, read_only=True) as con:
         title_graph = graph.load(con)
         catalog = recommend.load_catalog(con, title_graph)
     catalog = replace(catalog, formats=formats.apply_labels(catalog.formats, title_graph.title_ids, formats.load_labels(labels_path)))
-    picks = picks_json.catalogs(title_graph, catalog, profiles, count, exclude, implicit)
+    picks = picks_json.catalogs(
+        title_graph, catalog, profiles, count, exclude, implicit, holdout_ids_by_profile=holdouts
+    )
     output.parent.mkdir(parents=True, exist_ok=True)
     partial = None
     try:
@@ -119,8 +132,8 @@ def write_catalog(
 
 
 def run_evaluation(
-    ratings_path: Path, profile: str, watched_path: Path | None, sweep: bool, test_set: bool, picks: bool, history_path: Path | None,
-    rerates: bool = False,
+    ratings_path: Path, profile: str, watched_path: Path | None, sweep: bool, test_set: bool, picks: bool,
+    history_path: Path | None, rerates: bool = False, test_sets_path: Path | None = None,
 ) -> None:
     judgements = recommend.load_profiles(ratings_path)[profile]
     history = load_history(history_path)
@@ -136,17 +149,22 @@ def run_evaluation(
         return
     if picks:
         for source, row in evaluate.picks_report(judgements).items():
+            extra = f", other {row['other']}" if "other" in row else ""
             print(
                 f"{source:<8} {row['answers']:>4} answers | yes {row['yes']}, not sure {row['not sure']}, "
-                f"fine {row['fine']}, no {row['no']} | yes rate {row['yes_rate']:.0%} (90% interval {row['low']:.0%}-{row['high']:.0%})"
+                f"fine {row['fine']}, no {row['no']}, pass {row['pass']}{extra} | "
+                f"yes rate {row['yes_rate']:.0%} (90% interval {row['low']:.0%}-{row['high']:.0%})"
             )
         return
     watched = frozenset(json.loads(watched_path.read_text())) if watched_path else frozenset()
+    holdout_ids = test_sets.resolve_holdout_ids(
+        judgements, profile, resolve_test_sets_path(ratings_path, test_sets_path)
+    )
 
     api_key = os.environ.get("TMDB_API_KEY")
     with duckdb.connect(DB_PATH) as con:
         if api_key:
-            training = evaluate.training_judgements(judgements)
+            training = evaluate.training_judgements(judgements, holdout_ids)
             rated = [title_id for title_id, judgement in training.items() if judgement.get("rating") is not None]
             print(f"fetched TMDB recommendations for {tmdb.fetch_recommendations(con, tmdb.make_fetch(api_key), rated)} new titles")
         else:
@@ -154,48 +172,70 @@ def run_evaluation(
         title_graph = graph.load(con)
         configs = evaluate.sweep(evaluate.Params()) if sweep else [evaluate.Params()]
         if test_set:
-            holdout, positives, negatives = evaluate.run_holdout(con, title_graph, judgements, watched, configs, history)
-            print(f"test set: {positives} positive, {negatives} negative answers; AUC of positive over negative")
+            holdout, positives, negatives = evaluate.run_holdout(
+                con, title_graph, judgements, watched, configs, history, holdout_ids
+            )
+            stale = test_sets.stale_holdout_ids(judgements, holdout_ids)
+            print(
+                f"test set: {positives} positive, {negatives} negative answers from the fixed {len(holdout_ids)}-title set; "
+                f"AUC of positive over negative, with P@ and NDCG@ on the same answers"
+            )
+            if stale:
+                print(
+                    f"reclassified {len(stale)} stale holdout answer(s) outside the fixed test set as training/feedback "
+                    f"(not counted in these metrics)"
+                )
             for result in holdout:
                 print(result.row())
             return
-        results = evaluate.run(con, title_graph, judgements, watched, configs, history=history)
-
+        results = evaluate.run(con, title_graph, judgements, watched, configs, history=history, holdout_ids=holdout_ids)
     print(evaluate.HEADER)
     for result in results:
         print(result.row())
 
 
-def run_fit(ratings_path: Path, profile: str, watched_path: Path | None, repeats: int, history_path: Path | None) -> None:
+def run_fit(
+    ratings_path: Path, profile: str, watched_path: Path | None, repeats: int, history_path: Path | None,
+    test_sets_path: Path | None = None,
+) -> None:
     judgements = recommend.load_profiles(ratings_path)[profile]
     watched = frozenset(json.loads(watched_path.read_text())) if watched_path else frozenset()
     history = load_history(history_path)
-    implicit = evaluate.without_holdout_ids(recommend.implicit_weights(history), judgements)
-    training = evaluate.training_judgements(judgements)
+    holdout_ids = test_sets.resolve_holdout_ids(
+        judgements, profile, resolve_test_sets_path(ratings_path, test_sets_path)
+    )
+    implicit = evaluate.without_holdout_ids(recommend.implicit_weights(history), judgements, holdout_ids)
+    training = evaluate.training_judgements(judgements, holdout_ids)
 
     with duckdb.connect(DB_PATH, read_only=True) as con:
         title_graph = graph.load(con)
         catalog = recommend.load_catalog(con, title_graph)
     print("building component cache...", flush=True)
-    cache = fit.build_cache(title_graph, evaluate.seed_ids(judgements, watched, history), catalog)
+    cache = fit.build_cache(title_graph, evaluate.seed_ids(judgements, watched, history, holdout_ids), catalog)
     start = fit.starting_weights(
         cache, graph.TYPE_WEIGHTS, graph.CORATING_WEIGHT, graph.TMDB_RECS_WEIGHT,
         {"popularity": recommend.POPULARITY_PRIOR, "era": recommend.ERA_PRIOR},
     )
 
     print("nested cross-validation (fit on inner folds, score the outer fold)...", flush=True)
-    baseline, fitted = fit.nested_cv(cache, title_graph, training, implicit, catalog.kinds, start, repeats=repeats)
+    baseline, fitted = fit.nested_cv(
+        cache, title_graph, training, implicit, catalog.kinds, start, repeats=repeats, holdout_ids=holdout_ids
+    )
     print(f"  current weights: {fit.summarize(baseline)}")
     print(f"  fitted weights:  {fit.summarize(fitted)}")
 
-    weights = fit.fit_all(cache, title_graph, training, implicit, catalog.kinds, start, repeats=repeats)
+    weights = fit.fit_all(
+        cache, title_graph, training, implicit, catalog.kinds, start, repeats=repeats, holdout_ids=holdout_ids
+    )
     print("weights fitted on all folds (type multipliers, co-rating and TMDB weights, priors):")
     for name, value in fit.as_settings(cache, weights).items():
         print(f"  {name:<20} {value:>8.3f}   (was {dict(zip([*cache.names, *cache.prior_names], start))[name]:.3f})")
 
-    positive, negative = evaluate.holdout_labels(title_graph, judgements)
+    positive, negative = evaluate.holdout_labels(title_graph, judgements, holdout_ids)
     if positive.size and negative.size:
-        matrix = fit.fold_matrix(cache, recommend.seed_weights(training, implicit=implicit))
+        matrix = fit.fold_matrix(
+            cache, recommend.seed_weights(training, implicit=implicit, holdout_ids=holdout_ids)
+        )
         for label, candidate in (("current", start), ("fitted", weights)):
             scores = matrix @ candidate
             print(f"test set ({positive.size} yes, {negative.size} no) with {label} weights: auc {evaluate.auc(scores[positive], scores[negative]):.3f}")
@@ -345,6 +385,7 @@ def main() -> None:
     picks.add_argument("--profile", action="append", required=True, help="repeat for a household blend")
     picks.add_argument("-n", "--count", type=positive_int, default=15, help="titles per kind")
     picks.add_argument("--ratings", type=Path, default=RATINGS_PATH)
+    picks.add_argument("--test-sets", type=Path, help="test-sets.json (default: next to the ratings file)")
     picks.add_argument("--output", type=Path, help="write JSON here instead of printing")
 
     export = commands.add_parser("catalog", help="write picks for every profile and the household as JSON")
@@ -352,15 +393,17 @@ def main() -> None:
     export.add_argument("--exclude", type=Path, help="a JSON list of IMDb ids to leave out (for example, watched titles)")
     export.add_argument("-n", "--count", type=positive_int, default=50, help="titles per kind")
     export.add_argument("--ratings", type=Path, default=RATINGS_PATH)
+    export.add_argument("--test-sets", type=Path, help="test-sets.json (default: next to the ratings file)")
     export.add_argument("--history", type=Path, default=HISTORY_PATH, help="the addon's engine-history.json (completion signals)")
     export.add_argument("--format-labels", type=Path, default=FORMAT_LABELS_PATH, help="the addon's format-labels.json (Drop-in tab answers)")
 
     check = commands.add_parser("evaluate", help="cross-validate the engine against baselines on one profile")
     check.add_argument("--profile", required=True)
     check.add_argument("--ratings", type=Path, default=RATINGS_PATH)
+    check.add_argument("--test-sets", type=Path, help="test-sets.json (default: next to the ratings file)")
     check.add_argument("--watched", type=Path, help="a JSON list of watched IMDb ids (the addon's engine-exclude.json)")
     check.add_argument("--sweep", action="store_true", help="also try each setting change around the defaults")
-    check.add_argument("--test-set", action="store_true", help="score the fixed test set (holdout answers) instead of cross-validating")
+    check.add_argument("--test-set", action="store_true", help="score the fixed test set instead of cross-validating")
     check.add_argument("--picks", action="store_true", help="compare the \"yes\" rate of engine picks with random exploration picks")
     check.add_argument("--rerates", action="store_true", help="report how far re-rates land from the first rating (the rating noise)")
     check.add_argument("--history", type=Path, default=HISTORY_PATH)
@@ -368,6 +411,7 @@ def main() -> None:
     learn = commands.add_parser("fit", help="learn the similarity weights from one profile's judgements")
     learn.add_argument("--profile", required=True)
     learn.add_argument("--ratings", type=Path, default=RATINGS_PATH)
+    learn.add_argument("--test-sets", type=Path, help="test-sets.json (default: next to the ratings file)")
     learn.add_argument("--watched", type=Path, default=WATCHED_PATH)
     learn.add_argument("--repeats", type=int, default=2)
     learn.add_argument("--history", type=Path, default=HISTORY_PATH)
@@ -375,6 +419,7 @@ def main() -> None:
     server = commands.add_parser("serve", help="run the live recommendation service on 127.0.0.1")
     server.add_argument("--port", type=int, default=7071)
     server.add_argument("--ratings", type=Path, default=RATINGS_PATH)
+    server.add_argument("--test-sets", type=Path, help="test-sets.json (default: next to the ratings file)")
     server.add_argument("--watched", type=Path, default=WATCHED_PATH)
     server.add_argument("--history", type=Path, default=HISTORY_PATH)
     server.add_argument("--format-labels", type=Path, default=FORMAT_LABELS_PATH)
@@ -458,12 +503,20 @@ def main() -> None:
     elif args.command == "similar":
         print_similar(args.title, args.count)
     elif args.command == "recommend":
-        print_recommendations(args.ratings, args.profile, args.count, args.output)
+        print_recommendations(args.ratings, args.profile, args.count, args.output, args.test_sets)
     elif args.command == "catalog":
-        write_catalog(args.ratings, args.output, args.exclude, args.count, args.history, args.format_labels)
+        write_catalog(
+            args.ratings, args.output, args.exclude, args.count, args.history, args.format_labels, args.test_sets
+        )
     elif args.command == "fit":
-        run_fit(args.ratings, args.profile, args.watched, args.repeats, args.history)
+        run_fit(args.ratings, args.profile, args.watched, args.repeats, args.history, args.test_sets)
     elif args.command == "serve":
-        live.serve(DB_PATH, args.ratings, args.watched, args.port, functools.partial(print, flush=True), args.history, args.format_labels)
+        live.serve(
+            DB_PATH, args.ratings, args.watched, args.port, functools.partial(print, flush=True), args.history,
+            args.format_labels, args.test_sets,
+        )
     elif args.command == "evaluate":
-        run_evaluation(args.ratings, args.profile, args.watched, args.sweep, args.test_set, args.picks, args.history, args.rerates)
+        run_evaluation(
+            args.ratings, args.profile, args.watched, args.sweep, args.test_set, args.picks, args.history,
+            args.rerates, args.test_sets,
+        )

@@ -24,9 +24,12 @@ PROFILE_WEIGHT = 0.5
 MIN_YEAR = 1990
 
 
-def liked_seeds(graph: Graph, catalog: Catalog, judgements: dict[str, dict], kind: str) -> list[int]:
+def liked_seeds(
+    graph: Graph, catalog: Catalog, judgements: dict[str, dict], kind: str,
+    holdout_ids: frozenset[str] | None = None,
+) -> list[int]:
     """The profile's favorite titles of one kind, as graph indices: highest weight first, then most recently rated."""
-    weights = seed_weights(judgements)
+    weights = seed_weights(judgements, holdout_ids=holdout_ids)
     liked = [
         title_id for title_id, weight in weights.items()
         if weight >= MIN_SEED_WEIGHT and title_id in judgements and settled(judgements[title_id])
@@ -74,12 +77,13 @@ def seed_row(graph: Graph, catalog: Catalog, blend: Blend, seed: int, similarity
 
 
 def seed_rows(
-    graph: Graph, catalog: Catalog, judgements: dict[str, dict], blend: Blend, count: int = PICKS_PER_SEED
+    graph: Graph, catalog: Catalog, judgements: dict[str, dict], blend: Blend, count: int = PICKS_PER_SEED,
+    holdout_ids: frozenset[str] | None = None,
 ) -> dict[str, list[tuple[int, list[Recommendation]]]]:
     """Per kind ("movie", "series"), a (seed index, picks) pair for each liked seed with enough picks."""
     rows: dict[str, list[tuple[int, list[Recommendation]]]] = {}
     for kind in ("movie", "series"):
-        seeds = liked_seeds(graph, catalog, judgements, kind)
+        seeds = liked_seeds(graph, catalog, judgements, kind, holdout_ids)
         similarity = blended_similarity(graph, np.array(seeds, dtype=np.int64)) if seeds else np.zeros((0, 0))
         rows[kind] = [
             (seed, picks)

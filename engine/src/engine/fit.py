@@ -175,6 +175,7 @@ def nested_cv(
     start: np.ndarray,
     folds: int = 5,
     repeats: int = 2,
+    holdout_ids: frozenset[str] | None = None,
 ) -> tuple[list[FoldScore], list[FoldScore]]:
     """For each outer fold, fit on inner folds of the rest, then score the outer fold.
 
@@ -182,13 +183,22 @@ def nested_cv(
     """
     baseline, fitted = [], []
     for repeat in range(repeats):
-        for outer in evaluate.make_folds(graph, judgements, folds, 1, seed=repeat):
+        for outer in evaluate.make_folds(graph, judgements, folds, 1, seed=repeat, holdout_ids=holdout_ids):
             held = {str(graph.title_ids[index]) for index in np.concatenate([outer.liked, outer.negative])}
-            inner_judgements = {t: j for t, j in judgements.items() if t not in held}
-            inner = evaluate.make_folds(graph, inner_judgements, INNER_FOLDS, 1, seed=100 + repeat)
-            matrices = [fold_matrix(cache, recommend.seed_weights(fold.train, implicit=implicit)) for fold in inner]
+            inner_judgements = {
+                t: j for t, j in evaluate.training_judgements(judgements, holdout_ids).items() if t not in held
+            }
+            inner = evaluate.make_folds(
+                graph, inner_judgements, INNER_FOLDS, 1, seed=100 + repeat, holdout_ids=holdout_ids
+            )
+            matrices = [
+                fold_matrix(cache, recommend.seed_weights(fold.train, implicit=implicit, holdout_ids=holdout_ids))
+                for fold in inner
+            ]
             weights = fit_weights(matrices, inner, start, kinds)
-            outer_matrix = fold_matrix(cache, recommend.seed_weights(outer.train, implicit=implicit))
+            outer_matrix = fold_matrix(
+                cache, recommend.seed_weights(outer.train, implicit=implicit, holdout_ids=holdout_ids)
+            )
             baseline.append(score_fold(outer_matrix, start, outer, kinds))
             fitted.append(score_fold(outer_matrix, weights, outer, kinds))
     return baseline, fitted
@@ -203,10 +213,14 @@ def fit_all(
     start: np.ndarray,
     folds: int = 5,
     repeats: int = 2,
+    holdout_ids: frozenset[str] | None = None,
 ) -> np.ndarray:
     """The production weights: fitted on every fold of every repeat."""
-    fold_list = evaluate.make_folds(graph, judgements, folds, repeats)
-    matrices = [fold_matrix(cache, recommend.seed_weights(fold.train, implicit=implicit)) for fold in fold_list]
+    fold_list = evaluate.make_folds(graph, judgements, folds, repeats, holdout_ids=holdout_ids)
+    matrices = [
+        fold_matrix(cache, recommend.seed_weights(fold.train, implicit=implicit, holdout_ids=holdout_ids))
+        for fold in fold_list
+    ]
     return fit_weights(matrices, fold_list, start, kinds)
 
 

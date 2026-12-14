@@ -5,7 +5,8 @@ profile's own mean, in standard deviations, so a profile that rates
 everything 6-8 still gets clear likes and dislikes. "Not interested" is a
 negative seed. A feedback verdict (loved, fine, disliked, want) has a fixed
 weight. "Haven't seen" and "dismissed" carry no taste signal. A judgement
-with `holdout` belongs to the profile's test set and is never a seed.
+in the profile's fixed test set is never a seed; a stale `holdout` flag outside
+it is an ordinary judgement.
 
 A title the profile has seen or refused is never recommended. A title it has
 not seen ("haven't seen", "want") can be.
@@ -18,6 +19,7 @@ of weak similarities does not add noise.
 import json
 import zlib
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,7 +27,7 @@ import duckdb
 import numpy as np
 from scipy.stats import norm
 
-from engine import content_warnings, pairwise
+from engine import content_warnings, pairwise, test_sets
 from engine.formats import DROP_IN
 from engine.graph import CORATING_WEIGHT, TONE_WEIGHT, Graph, blended_similarity
 from engine.links import link_phrase
@@ -87,10 +89,13 @@ SEED_BLOCK = 200
 DIVERSITY = 0.5
 # Feedback verdicts, in the same SD units as ratings. "want" was swept on
 # 2026-10-09 (monotone gains up to 1.5); it is kept below "loved".
-VERDICT_WEIGHTS = {"loved": 1.5, "fine": 0.0, "disliked": -1.5, "want": 1.0, "maybe": 0.0, "pass": -0.25}
-# "maybe" is "not sure" for an unseen title. "pass" is a thumbs-down on the live page:
-# "not tonight". Both leave the title recommendable.
+VERDICT_WEIGHTS = {"loved": 1.5, "fine": 0.0, "disliked": -1.5, "want": 1.0, "maybe": 0.0, "pass": 0.0}
+# "maybe" is "not sure" for an unseen title. "pass" is a thumbs-down on the live
+# page: "not tonight", not a taste judgement, so it has no seed weight. Both
+# leave the title recommendable.
 UNSEEN_VERDICTS = {"want", "maybe", "pass"}
+# Only "want" is real want intent for the want-list reason line and rotation.
+WANT_VERDICT = "want"
 # Implicit seeds from the Stremio history, for titles without a judgement, in
 # the same SD units as verdicts. A finished movie, or a show with several
 # episodes played, is a mild positive. A title abandoned early is a negative.
@@ -244,14 +249,17 @@ def seed_weights(
     rating_scale: str = RATING_SCALE,
     mid_weight: float = MID_RATING_WEIGHT,
     pair_spread: float = PAIR_SPREAD,
+    holdout_ids: frozenset[str] | None = None,
 ) -> dict[str, float]:
     """Seed weight per title. `implicit` weights apply to titles without a judgement.
 
-    Test-set (holdout) judgements are left out before normalization, pairwise
-    offsets and implicit seeds, so they never affect the other seed weights.
+    Fixed test-set (holdout) judgements are left out before normalization,
+    pairwise offsets and implicit seeds, so they never affect the other seed
+    weights. With explicit `holdout_ids`, a bare `holdout` flag outside that set
+    is an ordinary judgement.
     """
-    holdout_ids = {title_id for title_id, judgement in judgements.items() if judgement.get("holdout")}
-    visible = {title_id: judgement for title_id, judgement in judgements.items() if title_id not in holdout_ids}
+    holdout = test_sets.effective_holdout_ids(judgements, holdout_ids)
+    visible = {title_id: judgement for title_id, judgement in judgements.items() if title_id not in holdout}
     rated = [title_id for title_id, judgement in visible.items() if judgement.get("rating") is not None]
     nudge = pairwise.offsets(visible, pair_spread)
     values = np.array([rating_of(visible[title_id]) + nudge.get(title_id, 0.0) for title_id in rated], dtype=float)
@@ -260,7 +268,7 @@ def seed_weights(
     weights = {
         title_id: weight
         for title_id, weight in (implicit or {}).items()
-        if title_id not in visible and title_id not in holdout_ids
+        if title_id not in visible and title_id not in holdout
     }
     for title_id, judgement in visible.items():
         if judgement.get("rating") is not None:
@@ -413,6 +421,7 @@ def blend_profiles(
     members: list[str],
     exclude: frozenset[str] = frozenset(),
     implicit: dict[str, float] | None = None,
+    holdout_ids_by_profile: Mapping[str, frozenset[str]] | None = None,
 ) -> Blend:
     """Score each member, add the popularity prior, scale each to its own maximum, and average.
 
@@ -423,12 +432,15 @@ def blend_profiles(
     evidence = np.zeros(len(graph.title_ids), dtype=bool)
     reasons: dict[int, list[tuple[float, int]]] = defaultdict(list)
     judged: set[str] = set(exclude)
-    unseen: set[str] = set()
+    wanted_ids: set[str] = set()
     for member in members:
         judgements = profiles[member]
         judged.update(title_id for title_id, judgement in judgements.items() if settled(judgement))
-        unseen.update(title_id for title_id, judgement in judgements.items() if judgement.get("verdict") in UNSEEN_VERDICTS)
-        scores, member_reasons = score_profile(graph, seed_weights(judgements, implicit=implicit))
+        wanted_ids.update(title_id for title_id, judgement in judgements.items() if judgement.get("verdict") == WANT_VERDICT)
+        member_holdout = (holdout_ids_by_profile or {}).get(member)
+        scores, member_reasons = score_profile(
+            graph, seed_weights(judgements, implicit=implicit, holdout_ids=member_holdout)
+        )
         evidence |= scores > 0
         scores = scores + POPULARITY_PRIOR * catalog.popularity + ERA_PRIOR * catalog.era
         scores = scores + GENRE_QUALITY_PRIOR * catalog.genre_quality
@@ -443,7 +455,7 @@ def blend_profiles(
     judged_names = [str(name) for name in catalog.names[judged_mask] if len(str(name)) >= SPINOFF_MIN_NAME]
     spinoff = (catalog.spinoff_prefix != "") & np.isin(catalog.spinoff_prefix, judged_names)
     blended[np.isin(catalog.collections, known_collections) | spinoff] *= KNOWN_FRANCHISE_FACTOR
-    wanted = frozenset(np.flatnonzero(np.isin(graph.title_ids, list(unseen - judged))).tolist())
+    wanted = frozenset(np.flatnonzero(np.isin(graph.title_ids, list(wanted_ids - judged))).tolist())
     return Blend(scores=blended, evidence=evidence, judged=judged_mask, reasons=reasons, wanted=wanted)
 
 
@@ -487,6 +499,7 @@ def recommend(
     exclude: frozenset[str] = frozenset(),
     implicit: dict[str, float] | None = None,
     blend: Blend | None = None,
+    holdout_ids_by_profile: Mapping[str, frozenset[str]] | None = None,
 ) -> dict[str, list[Recommendation]]:
     """Top titles per row for one profile, or a blend of several.
 
@@ -500,7 +513,9 @@ def recommend(
     `blend_profiles()` result for the same arguments, if the caller has it.
     """
     if blend is None:
-        blend = blend_profiles(graph, catalog, profiles, members, exclude, implicit)
+        blend = blend_profiles(
+            graph, catalog, profiles, members, exclude, implicit, holdout_ids_by_profile=holdout_ids_by_profile
+        )
     blended = blend.scores
     allowed = blend.evidence & (blended > 0) & ~blend.judged
 

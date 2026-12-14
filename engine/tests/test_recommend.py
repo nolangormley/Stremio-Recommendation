@@ -186,6 +186,17 @@ def test_catalogs_skip_the_household_for_one_profile(title_graph_and_catalog):
     assert "household" not in picks_json.catalogs(title_graph, catalog, {"alex": ALEX})
 
 
+def test_catalogs_use_the_fixed_test_set_for_stale_holdouts(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    profiles = {"alex": {"m1": {"verdict": "want", "holdout": True}}}
+    fixed = picks_json.catalogs(
+        title_graph, catalog, profiles, holdout_ids_by_profile={"alex": frozenset()}
+    )
+    legacy = picks_json.catalogs(title_graph, catalog, profiles)
+    assert fixed["profiles"]["alex"]["series"]
+    assert legacy["profiles"]["alex"]["series"] == []
+
+
 def test_drop_in_series_get_their_own_row(title_graph_and_catalog):
     title_graph, catalog = title_graph_and_catalog
     formats = np.where(title_graph.title_ids == "s1", DROP_IN, catalog.formats)
@@ -271,10 +282,35 @@ def test_verdicts_have_fixed_weights_and_holdout_is_never_a_seed():
         "v2": {"verdict": "fine"},
         "v3": {"verdict": "want", "holdout": True},
         "m1": {"rating": 9, "holdout": True},
+        "p1": {"verdict": "pass"},
+        "p2": {"verdict": "pass", "holdout": True, "testSet": True},
     })
     assert weights["v1"] == recommend.VERDICT_WEIGHTS["loved"]
     assert "v2" not in weights  # "fine" weighs 0.
-    assert "v3" not in weights and "m1" not in weights
+    assert "p1" not in weights  # "pass" is "not tonight", not taste.
+    assert "v3" not in weights and "m1" not in weights and "p2" not in weights
+
+
+def test_stale_holdout_flag_is_a_normal_seed_with_explicit_holdout_ids(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    profile = {
+        **ALEX,
+        "m2": {"rating": 2, "holdout": True},  # Stale flag outside the fixed set.
+        "m3": {"verdict": "want", "holdout": True, "testSet": True},
+    }
+    weights = recommend.seed_weights(profile, holdout_ids=frozenset())
+    assert "m2" in weights and "m3" not in weights
+    blend = recommend.blend_profiles(
+        title_graph, catalog, {"alex": profile}, ["alex"], holdout_ids_by_profile={"alex": frozenset()}
+    )
+    assert blend.evidence[title_graph.title_index("m2")]
+
+
+def test_only_wants_are_want_list_reasons(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    profile = {**ALEX, "m2": {"verdict": "maybe"}, "m3": {"verdict": "pass"}, "s1": {"verdict": "want"}}
+    blend = recommend.blend_profiles(title_graph, catalog, {"alex": profile}, ["alex"])
+    assert blend.wanted == frozenset({title_graph.title_index("s1")})
 
 
 def test_explore_sample_is_stable_and_skips_settled_titles(title_graph_and_catalog):

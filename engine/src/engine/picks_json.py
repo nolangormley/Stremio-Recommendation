@@ -1,5 +1,7 @@
 """The picks file that the addon reads (`engine catalog`, `.cache/engine-picks.json`)."""
 
+from collections.abc import Mapping
+
 from engine.graph import Graph
 from engine.recommend import Catalog, Recommendation, blend_profiles, explore_sample, recommend
 from engine.seed_rows import seed_rows
@@ -12,6 +14,7 @@ def catalogs(
     count: int = 50,
     exclude: frozenset[str] = frozenset(),
     implicit: dict[str, float] | None = None,
+    holdout_ids_by_profile: Mapping[str, frozenset[str]] | None = None,
 ) -> dict:
     """JSON-ready picks for each profile and, with two or more profiles, for the household.
 
@@ -48,13 +51,21 @@ def catalogs(
         return {row: [pick(item) for item in items] for row, items in results.items()}
 
     def profile_output(name: str) -> dict:
-        blend = blend_profiles(graph, catalog, profiles, [name], exclude, implicit)
+        blend = blend_profiles(
+            graph, catalog, profiles, [name], exclude, implicit, holdout_ids_by_profile=holdout_ids_by_profile
+        )
+        member_holdout = (holdout_ids_by_profile or {}).get(name)
         return {
-            **describe(recommend(graph, catalog, profiles, [name], count, exclude, implicit, blend)),
+            **describe(recommend(
+                graph, catalog, profiles, [name], count, exclude, implicit, blend,
+                holdout_ids_by_profile=holdout_ids_by_profile,
+            )),
             "explore": [card(index) for index in explore_sample(graph, catalog, name, profiles[name])],
             "because": {
                 kind: [{"seed": card(seed), "picks": [pick(item) for item in items]} for seed, items in rows]
-                for kind, rows in seed_rows(graph, catalog, profiles[name], blend).items()
+                for kind, rows in seed_rows(
+                    graph, catalog, profiles[name], blend, holdout_ids=member_holdout
+                ).items()
             },
         }
 
@@ -64,5 +75,8 @@ def catalogs(
         str(title_id): keywords for title_id, keywords in zip(graph.title_ids, catalog.keywords, strict=True) if keywords
     }
     if len(profiles) > 1:
-        output["household"] = describe(recommend(graph, catalog, profiles, list(profiles), count, exclude, implicit))
+        output["household"] = describe(recommend(
+            graph, catalog, profiles, list(profiles), count, exclude, implicit,
+            holdout_ids_by_profile=holdout_ids_by_profile,
+        ))
     return output
