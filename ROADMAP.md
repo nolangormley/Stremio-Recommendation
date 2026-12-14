@@ -375,6 +375,17 @@ A read through the whole repo for things to make better. No ranking change, so n
 - [x] Removed: two unused TMDB client methods (`recommendations`, `similar`), and a test line that could not fail (`... or True`).
 - [ ] Open question: on /live, 👎 on a title marked "want" replaces the want (+1.0) with "pass" (-0.25). "Not tonight" should perhaps keep the want.
 
+## 19. Full review P0 fixes (2026-12-14)
+The top findings of a full review of the addon, engine, frontend and UX.
+- [x] Empty or misspelled rating and comparison requests cannot clear stored data (`lib/ratings.js`: an explicit judgement or `rating: null` / `outcome: null` is required; missing fields are an error).
+- [x] Rating page shortcuts do not fire while typing in a field, while a dialog is open, or while a key is held (`public/keys.js`).
+- [x] D-pad leaves select value changes and page scrolling alone; arrows only stop the page when focus moves (`public/dpad.js`).
+- [x] Feedback cards keep TMDB keyword matches, including stored test-set cards (`lib/feedback.js`).
+- [x] Holdout answers are left out of seed weight normalization, pairwise offsets, implicit seeds, CV folds and baselines (`recommend.py`, `evaluate.py`, `cli.py`). This can change picks for a profile with test-set answers.
+  Eval on the winnie data copy (2026-12-14, `ngormley`): AUC 0.875 ±0.019 -> 0.880 ±0.032, recall@100 0.320 -> 0.330; test set AUC 0.681 -> 0.681 (90% interval 0.56-0.80).
+- [x] Engine processes run in their own process group; timeouts and shutdown stop the whole group, the live engine handles spawn errors and restarts with backoff up to 5 min, and shutdown waits for it (`lib/process.js`, `lib/live.js`, `index.js`).
+- [x] Backups have remote command timeouts, one run at a time, per-destination state, a `host:dir` target check, a presence check when the content is unchanged, and an atomic local copy (`lib/backup.js`).
+
 ## Notes
 - winnie is at 192.168.1.162 since the internet provider change (2026-11-01; before: 10.0.0.229). The addon URL is `http://192.168.1.162:7070/manifest.json`. The old address hangs about 75 s, so a Stremio install that still uses it loads slowly or not at all.
   The user changed internet providers and chose the new address (2026-11-01): docs and worker links use 192.168.1.162. The TV still showed the old series row (Suits, The Blacklist) because Stremio uses the old URL; reinstall the addon from a computer.
