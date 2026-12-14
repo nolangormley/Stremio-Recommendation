@@ -2,6 +2,7 @@ import argparse
 import functools
 import json
 import os
+import tempfile
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -21,6 +22,16 @@ FORMAT_LABELS_PATH = DATA_DIR.parents[1] / ".cache" / "format-labels.json"
 DDD_CACHE_PATH = DATA_DIR.parents[1] / ".cache" / "ddd"
 UCM_CACHE_PATH = DATA_DIR.parents[1] / ".cache" / "ucm.json"
 PICKS_PATH = DATA_DIR.parents[1] / ".cache" / "engine-picks.json"
+
+
+def positive_int(value: str) -> int:
+    try:
+        parsed = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(f"must be an integer: {value}") from error
+    if parsed < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return parsed
 
 
 def load_history(path: Path | None) -> list[dict]:
@@ -94,9 +105,16 @@ def write_catalog(
         catalog = recommend.load_catalog(con, title_graph)
     catalog = replace(catalog, formats=formats.apply_labels(catalog.formats, title_graph.title_ids, formats.load_labels(labels_path)))
     picks = picks_json.catalogs(title_graph, catalog, profiles, count, exclude, implicit)
-    partial = output.with_suffix(".part")
-    partial.write_text(json.dumps(picks, indent=2))
-    partial.replace(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    partial = None
+    try:
+        with tempfile.NamedTemporaryFile("w", dir=output.parent, prefix=f".{output.name}.", suffix=".part", delete=False) as handle:
+            partial = Path(handle.name)
+            json.dump(picks, handle, indent=2)
+        partial.replace(output)
+    finally:
+        if partial and partial.exists():
+            partial.unlink()
     print(f"wrote picks for {len(profiles)} profile(s) to {output}")
 
 
@@ -215,19 +233,38 @@ def run_ddd_backfill(cache_dir: Path, limit: int, picks_path: Path | None, pause
             print(f"content_warnings not rebuilt: {error}")
 
 
+def _warnings_dirty_path(cache_path: Path) -> Path:
+    return cache_path.with_name(cache_path.name + ".warnings-dirty")
+
+
 def run_ucm_sync(cache_path: Path, ddd_cache: Path, pause: float, force: bool) -> None:
-    """Download all Unconsenting Media entries when the cache is stale, then rebuild content_warnings."""
+    """Download all Unconsenting Media entries when the cache is stale, then rebuild content_warnings.
+
+    A marker file stays next to the cache when the rebuild failed or did not run;
+    a later run with a fresh cache retries the rebuild.
+    """
     base_url = os.environ.get("UCM_API_URL")
     if not base_url:
         raise SystemExit("set UCM_API_URL, for example: uv run --env-file ../.env engine ucm")
+    dirty = _warnings_dirty_path(cache_path)
     if not force and ucm.is_fresh(cache_path, datetime.now(UTC)):
-        print(f"ucm: {cache_path} is fresh, nothing to fetch")
+        if not dirty.exists():
+            print(f"ucm: {cache_path} is fresh, nothing to fetch")
+            return
+        print(f"ucm: {cache_path} is fresh, rebuilding stale content_warnings")
+        try:
+            build_warnings(ddd_cache, cache_path)
+            dirty.unlink(missing_ok=True)
+        except duckdb.IOException as error:
+            print(f"content_warnings not rebuilt: {error}")
         return
     data = ucm.sync(ucm.make_fetch(base_url, os.environ.get("UCM_API_KEY")), pause)
     ucm.write_cache(cache_path, data)
+    dirty.touch()
     print(f"ucm: {len(data['items']):,} entries with an IMDb id, {data['requests']} requests", flush=True)
     try:
         build_warnings(ddd_cache, cache_path)
+        dirty.unlink(missing_ok=True)
     except duckdb.IOException as error:
         print(f"content_warnings not rebuilt: {error}")
 
@@ -286,7 +323,7 @@ def main() -> None:
 
     backfill = commands.add_parser("ddd", help="fetch Does The Dog Die votes for the pool, slowly (needs DDD_API_KEY)")
     backfill.add_argument("--cache-dir", type=Path, default=DDD_CACHE_PATH)
-    backfill.add_argument("--limit", type=int, default=120, help="titles per run")
+    backfill.add_argument("--limit", type=positive_int, default=120, help="titles per run")
     backfill.add_argument("--picks", type=Path, default=PICKS_PATH, help="fetch the titles in these rows first")
     backfill.add_argument("--pause", type=float, default=5.0, help="seconds between requests (the API allows 30 per minute)")
     backfill.add_argument("--reserve", type=int, default=1000, help="stop when this many requests are left this month")
@@ -302,18 +339,18 @@ def main() -> None:
 
     similar = commands.add_parser("similar", help="show the titles nearest to one title")
     similar.add_argument("title", help="an IMDb id (tt...) or an exact title name")
-    similar.add_argument("-n", "--count", type=int, default=10)
+    similar.add_argument("-n", "--count", type=positive_int, default=10)
 
     picks = commands.add_parser("recommend", help="recommend titles for one profile, or a blend of several")
     picks.add_argument("--profile", action="append", required=True, help="repeat for a household blend")
-    picks.add_argument("-n", "--count", type=int, default=15, help="titles per kind")
+    picks.add_argument("-n", "--count", type=positive_int, default=15, help="titles per kind")
     picks.add_argument("--ratings", type=Path, default=RATINGS_PATH)
     picks.add_argument("--output", type=Path, help="write JSON here instead of printing")
 
     export = commands.add_parser("catalog", help="write picks for every profile and the household as JSON")
     export.add_argument("--output", type=Path, required=True)
     export.add_argument("--exclude", type=Path, help="a JSON list of IMDb ids to leave out (for example, watched titles)")
-    export.add_argument("-n", "--count", type=int, default=50, help="titles per kind")
+    export.add_argument("-n", "--count", type=positive_int, default=50, help="titles per kind")
     export.add_argument("--ratings", type=Path, default=RATINGS_PATH)
     export.add_argument("--history", type=Path, default=HISTORY_PATH, help="the addon's engine-history.json (completion signals)")
     export.add_argument("--format-labels", type=Path, default=FORMAT_LABELS_PATH, help="the addon's format-labels.json (Drop-in tab answers)")

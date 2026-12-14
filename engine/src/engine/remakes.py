@@ -1,8 +1,10 @@
 """Find other versions of one story (remakes, foreign versions, reboots) for the "Similar to this" list.
 
-Two titles of the same kind tell the same story when they have the same name (The Office, 2001 and 2005),
+Two titles tell the same story when they have the same exact name (The Office, 2001 and 2005),
 or when the TMDB overview of one names the other just after a remake word
-("A Colombian remake of the U.S. TV show Breaking Bad").
+("A Colombian remake of the U.S. TV show Breaking Bad"). similar_view() only compares
+titles of the same kind. Exact short names ("It", "Us") match; in an overview tail,
+names shorter than MIN_NAME_LENGTH are ignored because they match too much ordinary text.
 """
 
 import re
@@ -14,7 +16,7 @@ import numpy as np
 REMAKE_WORDS = re.compile(r"\b(?:remake|reboot|re ?imagining|re ?imagined|version|adaptation|adapted)\b")
 # The other title's name must start within this many characters after the remake word.
 NAME_WINDOW = 80
-# Shorter names ("Us", "It") match too much ordinary text.
+# Shorter names ("Us", "It") match too much ordinary text in an overview tail.
 MIN_NAME_LENGTH = 4
 
 

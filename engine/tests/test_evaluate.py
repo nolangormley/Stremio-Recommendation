@@ -97,6 +97,29 @@ def test_holdout_labels_use_only_test_set_answers(title_graph_and_catalog):
     assert names(negative) == ["m5", "m6"]
 
 
+def test_holdout_labels_include_rated_answers(title_graph_and_catalog):
+    title_graph, _ = title_graph_and_catalog
+    judgements = {
+        "m1": {"rating": 6},
+        "m2": {"rating": 6},
+        "m3": {"rating": 6},
+        "m4": {"rating": 10, "holdout": True},
+        "m5": {"rating": 2, "holdout": True},
+        "m6": {"rating": 6, "holdout": True},
+    }
+    positive, negative = evaluate.holdout_labels(title_graph, judgements)
+    names = lambda indices: sorted(str(title_graph.title_ids[i]) for i in indices)  # noqa: E731
+    assert names(positive) == ["m4"]
+    assert names(negative) == ["m5"]
+
+
+def test_bootstrap_interval_handles_ties_and_is_repeatable():
+    positive, negative = np.array([1.0, 1.0]), np.array([1.0, 0.0])
+    assert evaluate.bootstrap_interval(positive, negative) == evaluate.bootstrap_interval(positive, negative)
+    equal = evaluate.bootstrap_interval(np.array([1.0, 1.0]), np.array([1.0, 1.0]))
+    assert equal == pytest.approx((0.5, 0.5))
+
+
 def test_bootstrap_interval_brackets_the_auc():
     positive, negative = np.array([3.0, 2.5, 1.0, 2.0]), np.array([0.5, 1.5, 0.0, 2.2])
     low, high = evaluate.bootstrap_interval(positive, negative)
@@ -126,6 +149,8 @@ def test_picks_report_compares_engine_and_exploration():
     report = evaluate.picks_report(judgements)
     assert report["engine"]["answers"] == 4 and report["engine"]["yes"] == 2 and report["engine"]["yes_rate"] == 0.5
     assert report["explore"]["answers"] == 3 and report["explore"]["fine"] == 1
+    with_pass = evaluate.picks_report({"a": {"verdict": "pass", "source": "engine"}, "b": {"verdict": "want", "source": "engine"}})
+    assert with_pass["engine"]["pass"] == 1 and with_pass["engine"]["yes"] == 1 and with_pass["engine"]["answers"] == 2
 
 
 def test_rerate_report_measures_the_distance_to_the_first_rating():

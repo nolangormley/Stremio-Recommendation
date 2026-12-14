@@ -2,6 +2,7 @@
 
 import re
 
+from engine import vibes
 from engine.graph import CORATING_WEIGHT, SHARED_SHRINKAGE, TMDB_RECS_WEIGHT, Graph
 
 # How `link_phrase()` names a shared feature, by feature type. Genres are too broad to name.
@@ -38,21 +39,11 @@ NAMED_LINK_SHARE = 1 / 3
 # directors, not the reason two shows feel alike.
 PREFERRED_TYPES = frozenset({"director", "actor", "self", "keyword", "network"})
 PREFERRED_SERIES_TYPES = PREFERRED_TYPES - {"director"}
-# TMDB keywords that do not make sense after "also about": the TMDB tone tags
-# (the vibes show tone), production facts, and very broad source tags.
-UNNAMED_KEYWORDS = frozenset({
-    "absurd", "admiring", "adoring", "affectation", "aggressive", "ambiguous", "amused", "angry", "antagonistic",
-    "anxious", "appreciative", "approving", "arrogant", "assertive", "audacious", "authoritarian", "awestruck",
-    "baffled", "bold", "callous", "campy", "cautionary", "celebratory", "cerebral", "cheerful", "cliché",
-    "comforting", "compassionate", "complex", "critical", "curious", "deadpan", "defiant", "depressing",
-    "disgusted", "distressing", "dramatic", "dubious", "empathetic", "enchant", "energetic", "enraged", "euphoric",
-    "excited", "exhilarated", "exuberant", "factual", "familiar", "frantic", "frightened", "gloomy", "grim",
-    "harsh", "hilarious", "hopeful", "hopeless", "horrified", "incredulous", "informative", "inspirational",
-    "instructive", "intense", "introspective", "joyful", "lighthearted", "melancholy", "meta", "mischievous",
-    "nostalgic", "ominous", "playful", "powerful", "pretentious", "provocative", "psychological", "questioning",
-    "rebellious", "reflective", "reminiscent", "romantic", "sarcastic", "scathing", "shocking", "sentimental",
-    "sincere", "sinister", "skeptical", "somber", "straightforward", "suspense", "suspenseful", "sympathetic",
-    "tense", "thoughtful", "tragic", "vibrant", "vindictive", "whimsical", "wistful", "witty", "zealous",
+# TMDB keywords that do not make sense after "also about": every mood keyword
+# (derived from vibes.MOOD_KEYWORDS so the two lists cannot drift), production
+# facts, and very broad source tags.
+MOOD_KEYWORDS = frozenset(keyword for keywords in vibes.MOOD_KEYWORDS.values() for keyword in keywords)
+UNNAMED_KEYWORDS = MOOD_KEYWORDS | frozenset({
     "woman director", "duringcreditsstinger", "aftercreditsstinger", "black and white", "3d animation",
     "independent film", "sequel", "remake", "spin off", "miniseries", "interview", "flashback",
     "based on novel or book", "based on true story", "based on movie", "based on tv series",

@@ -35,6 +35,7 @@ UNSCRIPTED_GENRES = ("Reality-TV", "Talk-Show", "Game-Show", "Documentary")
 # IMDb "job" values of a writer credit that mean the person created the series.
 # Source credits such as "based on characters created by" are not creators.
 CREATOR_JOBS = ("creator", "created by", "created for television by", "series created by", "series creator")
+DOWNLOAD_TIMEOUT_SECONDS = 120
 
 
 def download(raw_dir: Path, force: bool = False) -> list[Path]:
@@ -45,7 +46,7 @@ def download(raw_dir: Path, force: bool = False) -> list[Path]:
         if force or not path.exists():
             print(f"downloading {name}")
             partial = path.with_suffix(".part")
-            with urllib.request.urlopen(f"{BASE_URL}/{name}") as response, partial.open("wb") as out:
+            with urllib.request.urlopen(f"{BASE_URL}/{name}", timeout=DOWNLOAD_TIMEOUT_SECONDS) as response, partial.open("wb") as out:
                 shutil.copyfileobj(response, out)
             partial.rename(path)
         paths.append(path)

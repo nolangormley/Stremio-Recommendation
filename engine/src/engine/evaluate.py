@@ -329,16 +329,27 @@ class HoldoutResult:
 
 
 def holdout_labels(graph: Graph, judgements: dict[str, dict]) -> tuple[np.ndarray, np.ndarray]:
-    """Title indices of the test-set positives ("yes", "loved") and negatives ("not for me", "disliked").
-
-    "Not sure" and "fine" are not labels.
+    """Title indices of the test-set positives ("yes", "loved", or a rating >= LIKED) and negatives
+    ("not for me", "disliked", or a rating <= DISLIKED). "Not sure" and "fine" are not labels.
+    Ratings use the training profile's mean and spread, as in make_folds().
     """
     index_of = {title_id: index for index, title_id in enumerate(graph.title_ids)}
+    visible = training_judgements(judgements)
+    ratings = np.array([recommend.rating_of(j) for j in visible.values() if j.get("rating") is not None], dtype=float)
+    if not ratings.size:
+        ratings = np.array([recommend.rating_of(j) for j in judgements.values() if j.get("rating") is not None], dtype=float)
+    mean, spread = (ratings.mean(), ratings.std() or 1.0) if ratings.size else (0.0, 1.0)
     positive, negative = [], []
     for title_id, judgement in judgements.items():
         if not judgement.get("holdout") or title_id not in index_of:
             continue
-        if judgement.get("verdict") in POSITIVE_VERDICTS:
+        if judgement.get("rating") is not None:
+            z = (recommend.rating_of(judgement) - mean) / spread
+            if z >= LIKED:
+                positive.append(index_of[title_id])
+            elif z <= DISLIKED:
+                negative.append(index_of[title_id])
+        elif judgement.get("verdict") in POSITIVE_VERDICTS:
             positive.append(index_of[title_id])
         elif judgement.get("notInterested") or judgement.get("verdict") in NEGATIVE_VERDICTS:
             negative.append(index_of[title_id])
@@ -346,12 +357,19 @@ def holdout_labels(graph: Graph, judgements: dict[str, dict]) -> tuple[np.ndarra
 
 
 def bootstrap_interval(positive: np.ndarray, negative: np.ndarray, seed: int = 0) -> tuple[float, float]:
-    """5th and 95th percentile of the AUC when both label sets are resampled with replacement."""
+    """5th and 95th percentile of the AUC when both label sets are resampled with replacement.
+
+    Ranks each sampled positive against the sorted sampled negatives (O((p+n) log n)
+    per round) instead of building the full positive x negative comparison matrix.
+    """
     rng = np.random.default_rng(seed)
-    values = [
-        auc(rng.choice(positive, positive.size), rng.choice(negative, negative.size))
-        for _ in range(BOOTSTRAP_ROUNDS)
-    ]
+    values = []
+    for _ in range(BOOTSTRAP_ROUNDS):
+        sampled_positive = positive[rng.integers(0, positive.size, positive.size)]
+        sampled_negative = np.sort(negative[rng.integers(0, negative.size, negative.size)])
+        below = np.searchsorted(sampled_negative, sampled_positive, side="left")
+        ties = np.searchsorted(sampled_negative, sampled_positive, side="right") - below
+        values.append(float((below.sum() + 0.5 * ties.sum()) / (positive.size * negative.size)))
     return float(np.percentile(values, 5)), float(np.percentile(values, 95))
 
 
@@ -418,6 +436,7 @@ def picks_report(judgements: dict[str, dict]) -> dict[str, dict]:
             "not sure": sum(1 for j in answers if j.get("verdict") == "maybe"),
             "fine": sum(1 for j in answers if j.get("verdict") == "fine"),
             "no": sum(1 for j in answers if j.get("notInterested") or j.get("verdict") in NO_VERDICTS),
+            "pass": sum(1 for j in answers if j.get("verdict") == "pass"),
         }
         low, high = wilson_interval(counts["yes"], len(answers))
         report[source] = {"answers": len(answers), **counts, "yes_rate": counts["yes"] / len(answers) if answers else 0.0, "low": low, "high": high}

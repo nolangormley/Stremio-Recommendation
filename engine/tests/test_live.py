@@ -9,7 +9,7 @@ from http.server import ThreadingHTTPServer
 import duckdb
 import pytest
 
-from engine import graph, live, live_marks, vibes
+from engine import graph, live, live_marks, recommend, vibes
 
 # (title_id, kind, name, genres, year, runtime, avg_rating)
 TITLES = [
@@ -361,3 +361,42 @@ def test_marks_keep_the_newest_pass_of_a_group():
     assert marks.wanted == {1}
     assert live_marks.cooling(marks, datetime(2026, 11, 20, tzinfo=timezone.utc)) == [0]
     assert live_marks.cooling(marks, datetime(2026, 11, 25, tzinfo=timezone.utc)) == []
+
+
+def test_neighbor_cache_is_bounded_and_clears_when_data_changes(engine, paths, monkeypatch):
+    _, _, watched = paths
+    monkeypatch.setattr(live, "NEIGHBOR_CACHE_SIZE", 2)
+    for title_id in ("a1", "a2", "a3"):
+        engine._title_neighbors(engine.index_of[title_id])
+    assert len(engine._neighbors) == 2
+    first_stamp = engine._neighbor_stamp
+    watched.write_text(json.dumps(["a4"]))
+    os.utime(watched, ns=(time.time_ns() + 10**9, time.time_ns() + 10**9))
+    engine._title_neighbors(engine.index_of["a1"])
+    assert engine._neighbor_stamp != first_stamp
+    assert len(engine._neighbors) <= 2
+
+
+def test_groups_blend_without_holding_the_global_lock(engine, monkeypatch):
+    barrier = threading.Barrier(2)
+    real = recommend.blend_profiles
+
+    def wrapped(*args, **kwargs):
+        barrier.wait(timeout=3)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(recommend, "blend_profiles", wrapped)
+    errors = []
+
+    def run(members):
+        try:
+            engine._group(members)
+        except Exception as error:  # noqa: BLE001 - the assertion reports the barrier timeout
+            errors.append(error)
+
+    threads = [threading.Thread(target=run, args=(members,)) for members in (["alex"], ["sam"])]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert errors == []

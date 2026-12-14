@@ -87,6 +87,20 @@ def test_choose_tags_drops_the_doubted_side_of_a_clash():
     assert vibes.choose_tags(["melancholy", "feel-good"], odds, usual) == ["melancholy", "feel-good"]
 
 
+def test_all_or_none_tag_keeps_its_human_tag_and_gets_no_model_tag():
+    with duckdb.connect() as con:
+        mood_database(con)
+        features = vibe_model.load_features(con, {"c0", "c1"}, {"cheerful", "suspenseful", "amused"})
+    labels = {"c0": {"feel-good"}, "c1": {"feel-good"}}
+    scores = vibe_model.score(features, labels, ["feel-good", "tense"])
+    assert (scores.odds[:, 0] == 1.0).all()
+    assert (scores.odds[:, 1] == 1.0).all()
+    odds = scores.by_title()["comedy"]
+    thresholds = {"feel-good": 2.0, "tense": 2.0}
+    assert vibes.choose_tags(["feel-good"], odds, thresholds) == ["feel-good"]
+    assert vibes.choose_tags([], odds, thresholds) == []
+
+
 def test_thresholds_keep_a_common_tag_to_its_share_of_the_titles(monkeypatch):
     monkeypatch.setattr(vibes, "MAX_TAG_SHARE", 0.25)
     odds = np.array([[1.0, 9.0], [1.0, 8.0], [1.0, 7.0], [3.0, 6.0], [1.0, 5.0], [1.0, 4.0], [1.0, 3.0], [1.0, 1.0]])

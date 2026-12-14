@@ -74,6 +74,17 @@ def test_kind_pairs_keep_only_same_kind_pairs():
     assert fit.kind_pairs(matrix, fold, None)[0][1].shape[0] == 4
 
 
+def test_fit_keeps_the_fixed_candidate_topology(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    cache = fit.build_cache(title_graph, ["m1"], catalog, keep=5)
+    row = cache.position["m1"]
+    expected = set(cache.neighbors[row].tolist())
+    matrix = fit.fold_matrix(cache, {"m1": 1.0})
+    component_support = np.flatnonzero(np.abs(matrix[:, :len(cache.names)]).sum(axis=1) > 0)
+    assert set(component_support.tolist()) <= expected
+    assert fit.fit_weights([matrix], [evaluate.Fold(train={}, liked=np.array([0]), negative=np.array([1]), negative_rated=np.array([], dtype=np.int64), liked_rated=np.array([]))], np.ones(len(cache.names) + len(cache.prior_names))).shape == (len(cache.names) + len(cache.prior_names),)
+
+
 def test_fold_matrix_carries_the_priors(title_graph_and_catalog):
     title_graph, catalog = title_graph_and_catalog
     cache = fit.build_cache(title_graph, sorted(ALEX), catalog, keep=5)

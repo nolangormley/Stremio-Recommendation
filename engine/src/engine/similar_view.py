@@ -39,11 +39,10 @@ HUB_BATCH = 250
 
 
 def _gated_matrix(graph: Graph, seeds: np.ndarray) -> np.ndarray:
-    # The feature part is the slow part, so both calls share it.
-    features = content_similarity(graph, seeds)
-    content = blended_similarity(graph, seeds, corating_weight=0, tmdb_weight=0, content=features)
-    linked = blended_similarity(graph, seeds, content=features) - content
-    return content + linked * np.minimum(content / CONTENT_GATE, 1)
+    # Compute the feature similarity once and gate only the linked part (co-ratings and TMDB).
+    content = content_similarity(graph, seeds)
+    blended = blended_similarity(graph, seeds, content=content)
+    return content + (blended - content) * np.minimum(content / CONTENT_GATE, 1)
 
 
 def gated_similarity(graph: Graph, seed: int) -> np.ndarray:

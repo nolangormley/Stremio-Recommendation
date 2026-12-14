@@ -43,7 +43,12 @@ class ComponentCache:
 def build_cache(
     graph: Graph, seeds: list[str], catalog: recommend.Catalog, keep: int = evaluate.MAX_NEIGHBORS, block_size: int = 200
 ) -> ComponentCache:
-    """Compute the components for each seed's `keep` nearest titles (nearest under the current weights)."""
+    """Compute the components for each seed's `keep` nearest titles (nearest under the current weights).
+
+    This candidate topology is fixed for the whole fit: fit_weights() only re-weights
+    these same neighbors, so a fitted weight cannot pull in a candidate outside the
+    starting nearest set. That is what makes the linear fold matrix possible.
+    """
     index_of = {title_id: index for index, title_id in enumerate(graph.title_ids)}
     seed_ids = [title_id for title_id in seeds if title_id in index_of]
     indices = np.array([index_of[title_id] for title_id in seed_ids])

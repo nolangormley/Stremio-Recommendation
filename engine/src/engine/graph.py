@@ -126,15 +126,16 @@ class Graph:
     def presence(self) -> sparse.csr_matrix:
         return (self.matrix > 0).astype(np.float64)
 
-    @property
+    @cached_property
     def has_corating(self) -> np.ndarray:
         return np.diff(self.corating.indptr) > 0
 
+    @cached_property
+    def _title_positions(self) -> dict[str, int]:
+        return {str(title_id): index for index, title_id in enumerate(self.title_ids)}
+
     def title_index(self, title_id: str) -> int:
-        matches = np.flatnonzero(self.title_ids == title_id)
-        if not matches.size:
-            raise KeyError(title_id)
-        return int(matches[0])
+        return self._title_positions[str(title_id)]
 
 
 @dataclass(frozen=True)
@@ -382,14 +383,19 @@ def blended_similarity(
     """
     if content is None:
         content = content_similarity(graph, indices)
-    corating = graph.corating[indices].T.toarray() * graph.corating_scale
-    corating[indices, np.arange(len(indices))] = 0
-    has_corating = graph.has_corating
-    both = has_corating[:, None] & has_corating[indices][None, :]
-    similarity = np.where(both, content + corating_weight * corating, content)
-    if tmdb_weight and graph.tmdb_recs.nnz:
+    tmdb = tmdb_weight and graph.tmdb_recs.nnz
+    tone = tone_weight and graph.tone is not None
+    if corating_weight and graph.corating.nnz:
+        corating = graph.corating[indices].T.toarray() * graph.corating_scale
+        corating[indices, np.arange(len(indices))] = 0
+        has_corating = graph.has_corating
+        both = has_corating[:, None] & has_corating[indices][None, :]
+        similarity = np.where(both, content + corating_weight * corating, content)
+    else:
+        similarity = content.copy() if tmdb or tone else content
+    if tmdb:
         similarity += tmdb_weight * graph.tmdb_recs[indices].T.toarray()
-    if tone_weight and graph.tone is not None:
+    if tone:
         similarity *= np.maximum(1 + tone_weight * (graph.tone @ graph.tone[indices].T), 0)
     return similarity
 
@@ -402,7 +408,6 @@ def similar(
     Each neighbor lists the shared features that contribute most.
     """
     index = graph.title_index(title_id)
-    row = graph.matrix[index]
     scores = blended_similarity(graph, np.array([index]), corating_weight)[:, 0]
 
     neighbors = []

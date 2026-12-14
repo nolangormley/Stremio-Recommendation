@@ -19,6 +19,7 @@ from scipy import sparse
 URL = "https://files.grouplens.org/datasets/movielens/ml-32m.zip"
 ARCHIVE = "ml-32m.zip"
 MEMBERS = ("ml-32m/ratings.csv", "ml-32m/links.csv")
+DOWNLOAD_TIMEOUT_SECONDS = 120
 
 
 def download(raw_dir: Path, force: bool = False) -> Path:
@@ -27,7 +28,7 @@ def download(raw_dir: Path, force: bool = False) -> Path:
     if force or not archive.exists():
         print(f"downloading {ARCHIVE}")
         partial = archive.with_suffix(".part")
-        with urllib.request.urlopen(URL) as response, partial.open("wb") as out:
+        with urllib.request.urlopen(URL, timeout=DOWNLOAD_TIMEOUT_SECONDS) as response, partial.open("wb") as out:
             shutil.copyfileobj(response, out)
         partial.rename(archive)
     with zipfile.ZipFile(archive) as zipped:
@@ -54,7 +55,7 @@ def ingest(
         ),
         matched AS (
             SELECT ratings.userId AS user_id, links.title_id, ratings.rating::FLOAT AS rating,
-                row_number() OVER (PARTITION BY ratings.userId ORDER BY ratings.timestamp DESC) AS recency
+                row_number() OVER (PARTITION BY ratings.userId ORDER BY ratings.timestamp DESC, ratings.movieId) AS recency
             FROM read_csv('{movielens_dir / "ratings.csv"}') AS ratings
             JOIN links USING (movieId)
             SEMI JOIN titles USING (title_id)
@@ -110,6 +111,10 @@ def similarity(
         keep = min(neighbors, item_count - 1)
         top = np.argpartition(-scores, keep - 1, axis=1)[:, :keep] if keep else np.empty((stop - start, 0), int)
         top_scores = np.take_along_axis(scores, top, axis=1)
+        # Stable tie order: higher score first, then lower target item index.
+        order = np.lexsort((top, -top_scores), axis=1)
+        top = np.take_along_axis(top, order, axis=1)
+        top_scores = np.take_along_axis(top_scores, order, axis=1)
         positive = top_scores > 0
         sources.append(np.repeat(np.arange(start, stop), keep).reshape(-1, keep)[positive])
         targets.append(top[positive])

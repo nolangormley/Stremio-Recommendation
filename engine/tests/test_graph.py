@@ -311,6 +311,44 @@ def test_link_phrase_skips_tone_and_decade_keywords(con):
     assert links.link_phrase(graph.load(con), third, fourth) == "also about true crime"
 
 
+def test_has_corating_and_title_index_are_cached(con):
+    title_graph = graph.load(con)
+    assert title_graph.has_corating is title_graph.has_corating
+    assert title_graph.title_index("tt01") == title_graph.title_index("tt01")
+    with pytest.raises(KeyError):
+        title_graph.title_index("tt99")
+
+
+def test_blended_similarity_skips_the_corating_matrix_when_disabled(con):
+    add_corating(con, [("tt01", "tt04", 0.5, 400), ("tt01", "tt02", 0.01, 20)])
+    con.execute("CREATE TABLE tmdb_recommendations (title_id VARCHAR, rank INTEGER, rec_title_id VARCHAR)")
+    con.execute("INSERT INTO tmdb_recommendations VALUES ('tt01', 0, 'tt03')")
+    title_graph = graph.load(con)
+    first = title_graph.title_index("tt01")
+    indices = np.array([first])
+    content = graph.content_similarity(title_graph, indices)
+    plain = graph.blended_similarity(title_graph, indices, corating_weight=0, tmdb_weight=0, content=content)
+    assert plain == pytest.approx(content)
+    boosted = graph.blended_similarity(title_graph, indices, corating_weight=0, tmdb_weight=0.5, content=content)
+    assert boosted[title_graph.title_index("tt03"), 0] == pytest.approx(content[title_graph.title_index("tt03"), 0] + 0.5)
+    assert content[title_graph.title_index("tt03"), 0] < boosted[title_graph.title_index("tt03"), 0]
+
+
+def test_unnamed_keywords_include_every_mood_keyword(con):
+    assert links.MOOD_KEYWORDS <= links.UNNAMED_KEYWORDS
+    for word in ("dark", "mysterious", "hostile", "cynicism", "brutality", "sad"):
+        assert word in links.UNNAMED_KEYWORDS
+    con.execute("CREATE TABLE tmdb_keywords (title_id VARCHAR, keyword_id INTEGER, keyword VARCHAR)")
+    con.executemany("INSERT INTO tmdb_keywords VALUES (?, ?, ?)", [
+        ("tt03", 1, "mysterious"), ("tt04", 1, "mysterious"),
+        ("tt03", 2, "hostile"), ("tt04", 2, "hostile"),
+    ])
+    graph.build(con)
+    title_graph = graph.load(con)
+    third, fourth = title_graph.title_index("tt03"), title_graph.title_index("tt04")
+    assert links.link_phrase(title_graph, third, fourth) is None
+
+
 def test_networks_become_features_and_name_the_link(con):
     con.executemany("INSERT INTO titles VALUES (?, 'series', ['Reality-TV'])", [("tt07",), ("tt08",), ("tt09",)])
     con.execute("CREATE TABLE tmdb_networks (title_id VARCHAR, network_id INTEGER, network VARCHAR)")

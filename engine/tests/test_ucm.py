@@ -128,3 +128,26 @@ def test_write_cache_and_read_items_round_trip(tmp_path):
     assert ucm.read_items(path)["tt1"]["flags"] == ["rape_onscreen"]
     assert ucm.is_fresh(path, NOW + timedelta(days=6))
     assert not ucm.is_fresh(path, NOW + timedelta(days=8))
+
+
+def test_dirty_ucm_cache_retries_the_warnings_rebuild(tmp_path, monkeypatch):
+    import duckdb
+    from engine import cli
+
+    monkeypatch.setenv("UCM_API_URL", "https://example.org")
+    cache = tmp_path / "ucm.json"
+    ucm.write_cache(cache, {"fetched_at": datetime.now(UTC).isoformat(), "items": {}})
+    dirty = cache.with_name(cache.name + ".warnings-dirty")
+    dirty.write_text("1")
+    calls = []
+    monkeypatch.setattr(cli, "build_warnings", lambda ddd_cache, cache_path: calls.append(cache_path))
+    cli.run_ucm_sync(cache, tmp_path / "ddd", 0, False)
+    assert calls == [cache]
+    assert not dirty.exists()
+
+    dirty.write_text("1")
+    def fail(ddd_cache, cache_path):
+        raise duckdb.IOException("busy")
+    monkeypatch.setattr(cli, "build_warnings", fail)
+    cli.run_ucm_sync(cache, tmp_path / "ddd", 0, False)
+    assert dirty.exists()

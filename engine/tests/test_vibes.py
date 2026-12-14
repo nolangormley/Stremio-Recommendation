@@ -109,6 +109,18 @@ def test_tmdb_mood_keywords_override_the_lexicon(monkeypatch):
     assert rows["untexted"] == ["melancholy"]  # Keywords tag a title even without text.
 
 
+def test_keyword_tags_tie_order_is_deterministic():
+    with duckdb.connect() as con:
+        con.execute("CREATE TABLE tmdb_keywords (title_id VARCHAR, keyword_id INTEGER, keyword VARCHAR)")
+        con.executemany("INSERT INTO tmdb_keywords VALUES (?, ?, ?)", [
+            ("tt1", 1, "suspenseful"), ("tt1", 2, "amused"),
+            ("tt2", 1, "amused"), ("tt2", 2, "suspenseful"),
+        ])
+        tags = vibes.keyword_tags(con)
+    assert tags["tt1"] == ["feel-good", "tense"]
+    assert tags["tt2"] == tags["tt1"]
+
+
 def test_tone_vectors_are_unit_z_scores_and_zero_without_evidence():
     with duckdb.connect() as con:
         columns = ", ".join(f"{emotion} DOUBLE" for emotion in vibes.EMOTIONS)

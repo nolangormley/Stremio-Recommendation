@@ -58,6 +58,19 @@ def test_build_combines_keywords_and_ddd_votes():
     }
 
 
+def test_ddd_implied_votes_replace_a_rape_keyword_with_implied():
+    with duckdb.connect() as con:
+        con.execute("CREATE TABLE titles (title_id VARCHAR)")
+        con.execute("INSERT INTO titles VALUES ('tt1')")
+        con.execute("CREATE TABLE tmdb_keywords (title_id VARCHAR, keyword_id INTEGER, keyword VARCHAR)")
+        con.execute("INSERT INTO tmdb_keywords VALUES ('tt1', 1, 'rape')")
+        records = {"tt1": ddd_record("tt1", 8, 0, {"Implied": 6})}
+        counts = content_warnings.build(con, records)
+        warnings = table(con)
+    assert counts == {"tmdb_keyword": 0, "ddd": 1, "ucm": 0}
+    assert warnings["tt1"][:2] == ["implied", "ddd"]
+
+
 def ucm_item(title_id: str, *flags: str) -> dict:
     ucm_id = 200 + int(title_id[2:])
     return {"imdb_id": title_id, "ucm_id": ucm_id, "flags": sorted(flags), "url": f"https://www.unconsentingmedia.org/items/{ucm_id}"}
@@ -95,3 +108,16 @@ def test_keyword_matches_lists_the_flagging_keywords_of_pool_titles():
         con.execute("CREATE TABLE tmdb_keywords (title_id VARCHAR, keyword_id INTEGER, keyword VARCHAR)")
         con.execute("INSERT INTO tmdb_keywords VALUES ('tt1', 1, 'gang rape'), ('tt1', 2, 'revenge'), ('tt2', 3, 'grape'), ('tt3', 1, 'rape')")
         assert content_warnings.keyword_matches(con) == {"tt1": ["gang rape"]}
+
+
+def test_warning_rule_level_orders_match_the_shared_severity_order():
+    rules = content_warnings.RULES
+    order = list(rules["levels"])
+
+    def follows_shared_order(levels):
+        positions = [order.index(level) for level in levels if level]
+        return all(level in order for level in levels if level) and positions == sorted(positions)
+
+    assert follows_shared_order([level for _, level in rules["ucm"]["levels"]])
+    assert follows_shared_order([level for _, level in rules["ddd"]["severity"]])
+    assert rules["ddd"]["unclear_severity"] in order

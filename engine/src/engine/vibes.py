@@ -152,9 +152,15 @@ def keyword_tags(con: duckdb.DuckDBPyConnection) -> dict[str, list[str]]:
         return {}
     tag_of = {keyword: tag for tag, keywords in MOOD_KEYWORDS.items() for keyword in keywords}
     tags: dict[str, Counter[str]] = {}
-    for title_id, keyword in con.execute("SELECT title_id, keyword FROM tmdb_keywords WHERE list_contains($k, keyword)", {"k": list(tag_of)}).fetchall():
+    for title_id, keyword in con.execute(
+        "SELECT title_id, keyword FROM tmdb_keywords WHERE list_contains($k, keyword) ORDER BY title_id, keyword",
+        {"k": list(tag_of)},
+    ).fetchall():
         tags.setdefault(title_id, Counter())[tag_of[keyword]] += 1
-    return {title_id: [tag for tag, _ in counts.most_common()] for title_id, counts in tags.items()}
+    return {
+        title_id: [tag for tag, _ in sorted(counts.items(), key=lambda item: (-item[1], item[0]))]
+        for title_id, counts in tags.items()
+    }
 
 
 def mood_features(con: duckdb.DuckDBPyConnection, human: dict[str, list[str]]) -> vibe_model.Features | None:

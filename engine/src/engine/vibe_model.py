@@ -113,14 +113,15 @@ def label_matrix(features: Features, labels: dict[str, set[str]], tags: list[str
 def score(features: Features, labels: dict[str, set[str]], tags: list[str]) -> Scores:
     """Fit one model per tag on the labelled titles and score every title.
 
-    A tag that all or none of the labelled titles carry gets odds 0.
+    A tag that all or none of the labelled titles carry keeps odds 1.0 (the usual odds):
+    there is nothing to learn, so it is never added by the model, while a human tag survives.
     """
     rows, marked = label_matrix(features, labels, tags)
     train = features.matrix[rows]
-    odds = np.zeros((len(features.title_ids), len(tags)))
+    odds = np.ones((len(features.title_ids), len(tags)))
     for column in range(len(tags)):
         if marked[:, column].all() or not marked[:, column].any():
-            continue  # Nothing to learn from: the odds stay 0, so the tag is never given.
+            continue  # Nothing to learn from: the odds stay 1.0, so the tag is never added by the model.
         weights = fit(train, marked[:, column].astype(float))
         odds[:, column] = np.exp(log_odds_ratio(features.matrix, weights, marked[:, column].mean()))
     return Scores(features.title_ids, tags, odds)

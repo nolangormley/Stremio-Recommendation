@@ -194,6 +194,7 @@ def build(con: duckdb.DuckDBPyConnection, labels: dict[str, str] | None = None) 
         FROM titles LEFT JOIN tmdb_keywords USING (title_id) {network_join}
         WHERE titles.kind = 'series'
         GROUP BY ALL
+        ORDER BY titles.title_id
     """).fetchall()
     rule = [classify(genres, keywords, runtime) for _, genres, runtime, _, keywords, _ in rows]
     scores: list[float | None] = [None] * len(rows)
@@ -246,7 +247,7 @@ def agreement(con: duckdb.DuckDBPyConnection, labels: dict[str, str]) -> dict:
         SELECT titles.name, format_labels.label,
             CASE series_format.format WHEN ? THEN ? ELSE series_format.format END AS rule
         FROM format_labels JOIN series_format USING (title_id) JOIN titles USING (title_id)
-        ORDER BY titles.name
+        ORDER BY titles.name, titles.title_id
     """, [ANTHOLOGY, IN_ORDER]).fetchall()
     misses = [(name, label, rule) for name, label, rule in rows if label != rule]
     return {"labels": len(rows), "agree": len(rows) - len(misses), "misses": misses}

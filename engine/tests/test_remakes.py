@@ -16,6 +16,8 @@ def test_remake_tails_keep_the_text_after_each_remake_word():
 def test_same_name_is_the_same_story():
     index = index_with(["the office", "the office", "parks and recreation"])
     assert index.same_story(0, np.array([1, 2])).tolist() == [True, False]
+    short = index_with(["it", "it", "the thing"])
+    assert short.same_story(0, np.array([1, 2])).tolist() == [True, False]
 
 
 def test_an_overview_that_names_the_title_after_a_remake_word_is_the_same_story_both_ways():

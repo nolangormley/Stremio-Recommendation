@@ -125,6 +125,29 @@ def test_build_uses_the_model_when_it_beats_the_rule():
     assert unlabelled == {"tt60": formats.DROP_IN, "tt61": formats.IN_ORDER}
 
 
+def test_build_is_deterministic_across_row_order(monkeypatch):
+    monkeypatch.setattr(formats, "MIN_LABELS", 4)
+    monkeypatch.setattr(formats, "CV_FOLDS", 2)
+    monkeypatch.setattr(formats, "CV_REPEATS", 1)
+    labels = {f"tt{ii}": formats.DROP_IN if ii % 2 == 0 else formats.IN_ORDER for ii in range(4)}
+
+    def run(reverse):
+        with duckdb.connect() as con:
+            con.execute("CREATE TABLE titles (title_id VARCHAR, kind VARCHAR, genres VARCHAR[], runtime_minutes INTEGER, start_year INTEGER)")
+            con.execute("CREATE TABLE tmdb_keywords (title_id VARCHAR, keyword_id INTEGER, keyword VARCHAR)")
+            con.execute("CREATE TABLE tmdb_networks (title_id VARCHAR, network_id INTEGER, network VARCHAR)")
+            rows = [(f"tt{ii}",) for ii in range(8)]
+            if reverse:
+                rows.reverse()
+            con.executemany("INSERT INTO titles VALUES (?, 'series', ['Drama'], 45, 2010)", rows)
+            con.executemany("INSERT INTO tmdb_networks VALUES (?, 1, ?)", [(f"tt{ii}", "CBS" if ii % 2 == 0 else "Netflix") for ii in range(8)])
+            result = formats.build(con, labels)
+            stored = con.execute("SELECT title_id, format, score FROM series_format ORDER BY title_id").fetchall()
+        return result, stored
+
+    assert run(False) == run(True)
+
+
 def test_build_keeps_the_rule_with_too_few_labels():
     labels = {f"tt{ii}": formats.DROP_IN if ii % 2 == 0 else formats.IN_ORDER for ii in range(formats.MIN_LABELS - 1)}
     with duckdb.connect() as con:

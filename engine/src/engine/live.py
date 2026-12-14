@@ -10,6 +10,7 @@ request costs milliseconds.
 
 import json
 import os
+from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -33,6 +34,8 @@ SIMILAR_COUNT = 12
 # The picks are chosen by maximal marginal relevance from this many top candidates,
 # also penalizing similarity to the cards on screen.
 DIVERSITY_POOL = 30
+# The neighbor lists of reacted titles are cached for the life of the process, bounded as an LRU.
+NEIGHBOR_CACHE_SIZE = 256
 
 
 @dataclass(frozen=True)
@@ -84,8 +87,10 @@ class LiveEngine:
             self.remakes = remakes.load_remakes(con, self.graph.title_ids, self.search_names)
         self.hubs = similar_view.hub_factors(self.graph, self.catalog)
         self._groups: dict[tuple, tuple[recommend.Blend, live_marks.Marks]] = {}
+        self._group_locks: dict[tuple, Lock] = {}
         self.clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
-        self._neighbors: dict[int, tuple[np.ndarray, np.ndarray]] = {}
+        self._neighbors: OrderedDict[int, tuple[np.ndarray, np.ndarray]] = OrderedDict()
+        self._neighbor_stamp: tuple[int, int, int] | None = None
         self._lock = Lock()
 
     def _stamp(self) -> tuple[int, int, int]:
@@ -102,26 +107,60 @@ class LiveEngine:
         stamp = self._stamp()
         key = (tuple(sorted(members)), stamp)
         with self._lock:
-            # One entry per group of members, all dropped when ratings or the watched list change.
-            self._groups = {cached: group for cached, group in self._groups.items() if cached[1] == stamp}
-            if key not in self._groups:
-                profiles = recommend.load_profiles(self.ratings_path)
-                unknown = [member for member in members if member not in profiles]
-                if unknown:
-                    raise ValueError(f"unknown profile(s): {', '.join(unknown)}")
-                watched = frozenset(json.loads(self.watched_path.read_text())) if self.watched_path and self.watched_path.exists() else frozenset()
-                history = json.loads(self.history_path.read_text()) if self.history_path and self.history_path.exists() else []
-                implicit = recommend.implicit_weights(history)
-                blend = recommend.blend_profiles(self.graph, self.catalog, profiles, members, watched, implicit)
-                self._groups[key] = (blend, live_marks.load_marks(profiles, members, self.index_of))
-            return self._groups[key]
+            cached = self._groups.get(key)
+            if cached is not None:
+                return cached
+            lock = self._group_locks.get(key)
+            if lock is None:
+                lock = Lock()
+                self._group_locks[key] = lock
+        # Compute a missing group under a per-group lock, not the global lock, so
+        # one slow blend does not block other groups or the /series and /similar reads.
+        with lock:
+            with self._lock:
+                cached = self._groups.get(key)
+                if cached is not None:
+                    return cached
+            profiles = recommend.load_profiles(self.ratings_path)
+            unknown = [member for member in members if member not in profiles]
+            if unknown:
+                raise ValueError(f"unknown profile(s): {', '.join(unknown)}")
+            watched = frozenset(json.loads(self.watched_path.read_text())) if self.watched_path and self.watched_path.exists() else frozenset()
+            history = json.loads(self.history_path.read_text()) if self.history_path and self.history_path.exists() else []
+            implicit = recommend.implicit_weights(history)
+            blend = recommend.blend_profiles(self.graph, self.catalog, profiles, members, watched, implicit)
+            group = (blend, live_marks.load_marks(profiles, members, self.index_of))
+            with self._lock:
+                # One entry per group of members, all dropped when ratings or the watched list change.
+                self._groups = {cached_key: value for cached_key, value in self._groups.items() if cached_key[1] == stamp}
+                self._groups[key] = group
+                self._group_locks = {
+                    cached_key: cached_lock for cached_key, cached_lock in self._group_locks.items()
+                    if cached_key[1] == stamp or cached_lock.locked()
+                }
+            return group
 
     def _title_neighbors(self, index: int) -> tuple[np.ndarray, np.ndarray]:
+        stamp = self._stamp()
         with self._lock:
-            if index not in self._neighbors:
-                neighbors, similarities = recommend.seed_neighbors(self.graph, np.array([index]), SESSION_NEIGHBORS)
-                self._neighbors[index] = (neighbors[0], similarities[0])
-            return self._neighbors[index]
+            if self._neighbor_stamp != stamp:
+                self._neighbors.clear()
+                self._neighbor_stamp = stamp
+            cached = self._neighbors.get(index)
+            if cached is not None:
+                self._neighbors.move_to_end(index)
+                return cached
+        neighbors, similarities = recommend.seed_neighbors(self.graph, np.array([index]), SESSION_NEIGHBORS)
+        value = (neighbors[0], similarities[0])
+        with self._lock:
+            if self._neighbor_stamp != stamp:
+                self._neighbors.clear()
+                self._neighbor_stamp = stamp
+            self._neighbors[index] = value
+            self._neighbors.move_to_end(index)
+            while len(self._neighbors) > NEIGHBOR_CACHE_SIZE:
+                self._neighbors.popitem(last=False)
+        return value
 
     def _series_formats(self) -> np.ndarray:
         """The catalog formats with the household's Drop-in tab labels applied, reloaded when the labels change."""
@@ -385,7 +424,8 @@ def make_handler(engine: LiveEngine, log: Callable[[str], None]) -> type[BaseHTT
                 self._send(500, {"error": f"The live engine failed: {error}"})
 
         def log_message(self, format: str, *args) -> None:
-            log(f"live: {format % args}")
+            # Routine access lines are noisy in the launchd log; failures are logged in do_POST.
+            pass
 
     return Handler
 
