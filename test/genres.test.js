@@ -1,8 +1,15 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { COMMON_GENRES, visibleGenres } = require('../public/genres')
+const GENRE_OPTIONS = require('../engine/src/engine/genre_options.json')
 
 const ALL = ['Action', 'Biography', 'Comedy', 'Drama', 'Film-Noir', 'Short', 'Thriller']
+
+test('the manifest genre options start with the common genres', () => {
+	assert.deepEqual(GENRE_OPTIONS.slice(0, COMMON_GENRES.length), COMMON_GENRES)
+	assert.equal(new Set(GENRE_OPTIONS).size, GENRE_OPTIONS.length)
+	assert.ok(GENRE_OPTIONS.every((genre) => typeof genre === 'string' && genre))
+})
 
 test('collapsed, only the common genres show, in the common order', () => {
 	const { shown, hidden, hasMore } = visibleGenres(ALL, new Set(), false)

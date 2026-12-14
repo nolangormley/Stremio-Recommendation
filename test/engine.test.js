@@ -6,6 +6,7 @@ const { useTempCache } = require('./tempCache')
 
 const cacheDir = useTempCache()
 const engine = require('../lib/engine')
+const { rotateDaily } = require('../lib/rotation')
 const { trackOrigin } = require('../lib/poster')
 
 const watchedItem = (id, state) => ({ _id: id, type: 'movie', state: { lastWatched: '2015-01-01T00:00:00Z', ...state } })
@@ -55,7 +56,24 @@ test('catalogsFor adds a household catalog only for two or more profiles', () =>
 	assert.ok(ids.includes('graph-dropin-household'))
 	assert.ok(!ids.some((id) => id.startsWith('graph-because') && id.endsWith('household')))
 	assert.equal(engine.catalogsFor(['sam'])[0].name, 'Picks for sam')
-	assert.deepEqual(engine.catalogsFor(['sam'])[2], { type: 'series', id: 'graph-dropin-profile-sam', name: 'Drop-in picks for sam' })
+	assert.deepEqual(engine.catalogsFor(['sam'])[2], {
+		type: 'series',
+		id: 'graph-dropin-profile-sam',
+		name: 'Drop-in picks for sam',
+		extra: [{ name: 'genre', options: engine.GENRE_OPTIONS, isRequired: false }]
+	})
+})
+
+test('catalogsFor offers genre options on the Picks rows only', () => {
+	const catalogs = engine.catalogsFor(['Alex Q', 'sam'])
+	for (const catalog of catalogs.filter((entry) => !entry.id.startsWith('graph-because-'))) {
+		assert.deepEqual(catalog.extra, [{ name: 'genre', options: engine.GENRE_OPTIONS, isRequired: false }])
+	}
+	for (const catalog of catalogs.filter((entry) => entry.id.startsWith('graph-because-'))) {
+		assert.equal(catalog.extra, undefined)
+	}
+	assert.equal(engine.GENRE_OPTIONS.length, 22)
+	assert.ok(engine.GENRE_OPTIONS.every((genre) => typeof genre === 'string' && genre))
 })
 
 test('metasFor reads the household labels once for the whole row', () => {
@@ -141,6 +159,51 @@ test('metasFor serves one favorite per day in a "Because ... liked" row', () => 
 	assert.deepEqual(engine.metasFor('graph-because-series-profile-sam', picks).map((meta) => [meta.id, meta.type]), [['tt14', 'series']])
 	assert.deepEqual(engine.metasFor('graph-because-movie-profile-alex-q', PICKS), [])
 	assert.deepEqual(engine.metasFor('graph-because-movie-household', PICKS), [])
+})
+
+test('metasFor serves the selected genre row, or [] for a genre without picks', () => {
+	const genrePick = (id, name) => ({ id, name, year: 2020, score: 1, because: ['Seed'], link: 'director X' })
+	const picks = {
+		profiles: {
+			sam: {
+				movie: [{ id: 'tt1', name: 'Base', year: 2001, score: 1, because: ['Seed'] }],
+				series: [],
+				dropin: [],
+				byGenre: {
+					Comedy: { movie: [genrePick('tt21', 'Funny')], series: [], dropin: [] },
+					Drama: { movie: [genrePick('tt22', 'Serious'), genrePick('tt23', 'Solemn')], series: [], dropin: [] }
+				}
+			}
+		}
+	}
+	const now = new Date(2026, 10, 1, 12)
+	const idsFor = (extra, id = 'graph-movie-profile-sam') => engine.metasFor(id, picks, now, undefined, extra).map((meta) => meta.id)
+
+	const [comedy] = engine.metasFor('graph-movie-profile-sam', picks, now, undefined, { genre: 'Comedy' })
+	assert.equal(comedy.id, 'tt21')
+	assert.equal(comedy.poster, 'https://images.metahub.space/poster/medium/tt21/img')
+	assert.equal(comedy.description, 'Because you liked Seed (director X).')
+	assert.deepEqual(new Set(idsFor({ genre: ['Drama'] })), new Set(['tt22', 'tt23']))
+	assert.deepEqual(idsFor(), ['tt1'])
+	assert.deepEqual(idsFor({ genre: '' }), ['tt1'])
+	assert.deepEqual(idsFor({ genre: [] }), ['tt1'])
+	assert.deepEqual(idsFor({ genre: 'Unknown' }), [])
+	assert.deepEqual(idsFor({ genre: 'Western' }), [])
+	assert.deepEqual(idsFor({ genre: 'Comedy' }, 'graph-series-profile-sam'), [])
+})
+
+test('each genre rotates independently with its own row key', () => {
+	const items = Array.from({ length: 8 }, (_, ii) => ({ id: `tt${ii + 1}`, name: `T${ii + 1}`, year: 2020, score: 1, because: [] }))
+	const rows = { movie: items, series: [], dropin: [] }
+	const picks = { profiles: { sam: { ...rows, byGenre: { Comedy: rows, Drama: rows } } } }
+	const now = new Date(2026, 10, 1, 12)
+	const idsFor = (extra) => engine.metasFor('graph-movie-profile-sam', picks, now, undefined, extra).map((meta) => meta.id)
+	const rotated = (rowKey) => rotateDaily(items, rowKey, now).map((pick) => pick.id)
+
+	assert.deepEqual(idsFor(), rotated('graph-movie-profile-sam'))
+	assert.deepEqual(idsFor({ genre: 'Comedy' }), rotated('graph-movie-profile-sam:Comedy'))
+	assert.deepEqual(idsFor({ genre: 'Drama' }), rotated('graph-movie-profile-sam:Drama'))
+	assert.notDeepEqual(idsFor({ genre: 'Comedy' }), idsFor({ genre: 'Drama' }))
 })
 
 test('metasFor serves the household and handles missing data', () => {

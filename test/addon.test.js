@@ -7,7 +7,14 @@ const { useTempCache } = require('./tempCache')
 const cacheDir = useTempCache()
 fs.writeFileSync(path.join(cacheDir, 'ratings.json'), JSON.stringify({ profiles: { alex: {}, sam: {} } }))
 fs.writeFileSync(path.join(cacheDir, 'engine-picks.json'), JSON.stringify({
-	profiles: { alex: { movie: [{ id: 'tt1', name: 'One', year: 2001, score: 1, because: ['Seed'] }], series: [] }, sam: { movie: [], series: [] } },
+	profiles: {
+		alex: {
+			movie: [{ id: 'tt1', name: 'One', year: 2001, score: 1, because: ['Seed'] }],
+			series: [],
+			byGenre: { Comedy: { movie: [{ id: 'tt20', name: 'Funny', year: 2020, score: 1, because: ['Seed'] }], series: [], dropin: [] } }
+		},
+		sam: { movie: [], series: [] }
+	},
 	household: { movie: [], series: [] }
 }))
 fs.writeFileSync(path.join(cacheDir, 'ucm.json'), JSON.stringify({
@@ -26,6 +33,24 @@ test('the manifest has the engine catalogs for each profile and the household, t
 test('engine catalogs serve the engine picks', async () => {
 	const { metas } = await addon.get('catalog', 'movie', 'graph-movie-profile-alex', {})
 	assert.deepEqual(metas.map((meta) => meta.id), ['tt1'])
+})
+
+test('engine catalogs pass the genre extra to the engine picks', async () => {
+	const { metas } = await addon.get('catalog', 'movie', 'graph-movie-profile-alex', { genre: 'Comedy' })
+	assert.deepEqual(metas.map((meta) => meta.id), ['tt20'])
+	const unknown = await addon.get('catalog', 'movie', 'graph-movie-profile-alex', { genre: 'Western' })
+	assert.deepEqual(unknown.metas, [])
+})
+
+test('the manifest offers a genre extra on the Picks catalogs only', () => {
+	const picks = addon.manifest.catalogs.find((catalog) => catalog.id === 'graph-movie-profile-alex')
+	assert.deepEqual(picks.extra, [{
+		name: 'genre',
+		options: require('../engine/src/engine/genre_options.json'),
+		isRequired: false
+	}])
+	const because = addon.manifest.catalogs.find((catalog) => catalog.id === 'graph-because-movie-profile-alex')
+	assert.equal(because.extra, undefined)
 })
 
 test('an unknown catalog is empty', async () => {
