@@ -21,27 +21,16 @@ const state = {
 }
 
 function loadSetting(key) {
-	try { return localStorage.getItem(key) } catch { return null }
+	return loadSaved(key, null, { parse: false })
 }
 
 function saveSetting(key, value) {
-	try { localStorage.setItem(key, value) } catch {}
-}
-
-function el(tag, props = {}, children = []) {
-	const node = Object.assign(document.createElement(tag), props)
-	for (const child of children) node.append(child)
-	return node
+	saveSaved(key, value)
 }
 
 function setStatus(message, isError = false) {
 	if (typeof clearToastTimer === 'function') clearToastTimer()
-	const bar = document.getElementById('statusBar')
-	const text = document.getElementById('status')
-	bar.classList.toggle('error', isError)
-	bar.querySelectorAll('button').forEach((button) => button.remove())
-	text.textContent = message
-	bar.hidden = !message
+	setStatusContent(document.getElementById('statusBar'), document.getElementById('status'), message, { error: isError })
 }
 
 // Mutations run one at a time in the order the user made them, so an answer
@@ -51,19 +40,6 @@ function queueMutation(request) {
 	const run = mutationQueue.then(request)
 	mutationQueue = run.catch(() => {})
 	return run
-}
-
-async function api(path, body) {
-	const res = await fetch(path, body === undefined ? {} : {
-		method: 'POST',
-		headers: { 'content-type': 'application/json' },
-		body: JSON.stringify(body)
-	})
-	const text = await res.text()
-	let data = {}
-	try { data = text ? JSON.parse(text) : {} } catch { data = {} }
-	if (!res.ok) throw new Error(data.error || res.statusText)
-	return data
 }
 
 function saveJudgement(id, judgement) {

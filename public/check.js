@@ -5,12 +5,6 @@
 // up in a second request. The query is kept in the URL (?q=), so a check can
 // be reloaded or shared.
 
-function el(tag, props = {}, children = []) {
-	const node = Object.assign(document.createElement(tag), props)
-	for (const child of children) node.append(child)
-	return node
-}
-
 function setStatus(message, error = false, retry = null) {
 	const status = document.getElementById('status')
 	status.classList.toggle('error', error)
@@ -23,14 +17,6 @@ function setStatus(message, error = false, retry = null) {
 		const button = el('button', { className: 'btn-sm', type: 'button', textContent: 'Retry', onclick: retry })
 		status.replaceChildren(text, button)
 	} else status.replaceChildren(text)
-}
-
-async function responseJson(res) {
-	const text = await res.text()
-	let data = {}
-	try { data = text ? JSON.parse(text) : {} } catch { data = {} }
-	if (!res.ok) throw new Error(data.error || res.statusText)
-	return data
 }
 
 function externalLink(href, label) {
@@ -121,8 +107,7 @@ async function search(query) {
 	history.replaceState(null, '', `?q=${encodeURIComponent(query)}`)
 	try {
 		lastQuery = query
-		const res = await fetch(`/api/check?q=${encodeURIComponent(query)}`)
-		const data = await responseJson(res)
+		const data = await api(`/api/check?q=${encodeURIComponent(query)}`)
 		if (token !== searchToken) return
 		setStatus(data.results.length ? '' : 'No movie or show with that name on TMDB.')
 		const pending = data.dddEnabled && data.results.some((result) => result.id && !result.ddd)
@@ -146,8 +131,7 @@ async function search(query) {
 
 // The second request: the server fetches the missing DDD votes (a few seconds per title).
 async function lookUpDdd(query, list, token) {
-	const res = await fetch(`/api/check?q=${encodeURIComponent(query)}&ddd=1`)
-	const data = await responseJson(res)
+	const data = await api(`/api/check?q=${encodeURIComponent(query)}&ddd=1`)
 	if (token === searchToken) {
 		list.replaceChildren(...data.results.map((result) => resultCard(result, false)))
 		setResultCount(data.results.length)
@@ -171,8 +155,7 @@ async function refreshResults() {
 	const query = lastQuery
 	const focused = document.activeElement
 	try {
-		const res = await fetch(`/api/check?q=${encodeURIComponent(query)}&ddd=1`)
-		const data = await responseJson(res)
+		const data = await api(`/api/check?q=${encodeURIComponent(query)}&ddd=1`)
 		if (token !== searchToken) return
 		const list = document.getElementById('results')
 		for (const result of data.results) {

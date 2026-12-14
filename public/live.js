@@ -27,7 +27,7 @@ const RUNTIMES = [
 	{ label: 'Under 2h15', value: 135 }
 ]
 
-const saved = loadSaved()
+const saved = loadSaved('live-filters', {})
 const state = {
 	optionsLoaded: false,
 	optionsError: null,
@@ -46,48 +46,13 @@ const state = {
 	epoch: 0
 }
 
-function loadSaved() {
-	try { return JSON.parse(localStorage.getItem('live-filters')) || {} } catch { return {} }
-}
-
 function save() {
 	const { members, kind, genres, vibes, era, runtime } = state
-	try {
-		localStorage.setItem('live-filters', JSON.stringify({ members: [...members], kind, genres: [...genres], vibes: [...vibes], era, runtime }))
-	} catch {}
-}
-
-function el(tag, props = {}, children = []) {
-	const node = Object.assign(document.createElement(tag), props)
-	for (const child of children) node.append(child)
-	return node
+	saveSaved('live-filters', { members: [...members], kind, genres: [...genres], vibes: [...vibes], era, runtime })
 }
 
 function setStatus(message, { error = false, undo = null } = {}) {
-	const bar = document.getElementById('statusBar')
-	const text = document.getElementById('status')
-	bar.classList.toggle('error', error)
-	bar.querySelectorAll('button').forEach((button) => button.remove())
-	text.textContent = message
-	if (!message && !undo) {
-		bar.hidden = true
-		return
-	}
-	if (undo) bar.append(el('button', { textContent: 'Undo', onclick: undo }))
-	bar.hidden = false
-}
-
-async function api(path, body) {
-	const res = await fetch(path, body === undefined ? {} : {
-		method: 'POST',
-		headers: { 'content-type': 'application/json' },
-		body: JSON.stringify(body)
-	})
-	const text = await res.text()
-	let data = {}
-	try { data = text ? JSON.parse(text) : {} } catch { data = {} }
-	if (!res.ok) throw Object.assign(new Error(data.error || res.statusText), { status: res.status })
-	return data
+	setStatusContent(document.getElementById('statusBar'), document.getElementById('status'), message, { error, undo })
 }
 
 // The live engine needs a few seconds after a restart; retry while it reports 503.

@@ -50,7 +50,7 @@
 	--text-xl: 1.375rem;
 	--text-2xl: 1.75rem;
 
-	--font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+	--font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 	--shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 12px 32px rgb(0 0 0 / 0.4);
 	--control-height: 2.75rem;
 	--page-width: 64rem;
@@ -125,7 +125,7 @@ kbd {
 	margin: 0 auto;
 	padding: var(--space-5) var(--gutter-end) var(--space-6) var(--gutter-start);
 }
-.page-narrow { --page-width: 56rem; }
+body:has(.page-narrow) { --page-width: 56rem; }
 .page-head { margin-bottom: var(--space-5); }
 .page-title { font-size: var(--text-2xl); font-weight: 700; }
 .page-lede { color: var(--muted); font-size: var(--text-sm); margin-top: var(--space-2); max-width: 40rem; }
@@ -238,37 +238,25 @@ input[type="text"], input[type="search"] {
 input::placeholder { color: var(--faint); }
 input:focus { border-color: var(--accent); }
 
-/* Chips: toggle buttons inside a .chips group. */
+/* Chips and compact filters: pill toggle buttons. */
 
 .chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.filters { display: flex; gap: var(--space-1); }
+.chips button, .filters button { border-radius: var(--radius-pill); font-weight: 500; }
 .chips button {
 	min-height: 2.25rem;
 	padding: 0 var(--space-4);
-	border-radius: var(--radius-pill);
-	font-weight: 500;
 }
-
-/* Segmented control: one choice from a few (tabs, filters). */
-
-.segmented {
-	display: flex;
-	gap: var(--space-1);
-	padding: var(--space-1);
-	background: var(--surface);
-	border: 1px solid var(--border);
-	border-radius: var(--radius);
-}
-.segmented button {
-	flex: 1;
-	min-height: 2.5rem;
-	padding: 0 var(--space-2);
+.filters button {
+	min-height: 2rem;
+	padding: 0 var(--space-3);
 	background: transparent;
 	border-color: transparent;
 	color: var(--muted);
-	border-radius: var(--radius-sm);
+	font-size: var(--text-sm);
 }
-.segmented button:hover { color: var(--text); background: var(--raised); }
-.segmented button.active { background: var(--raised-hover); color: var(--text); border-color: var(--border-strong); }
+.filters button:hover { color: var(--text); }
+.filters button.active { background: var(--raised-hover); border-color: var(--border-strong); color: var(--text); }
 
 /* Badges: small read-only labels. */
 

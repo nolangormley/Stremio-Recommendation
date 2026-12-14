@@ -170,9 +170,6 @@ function actionToast(message, onUndo) {
 	const text = document.getElementById('status')
 	clearTimeout(toastTimer)
 	const token = ++toastToken
-	bar.classList.remove('error')
-	bar.querySelectorAll('button').forEach((node) => node.remove())
-	text.textContent = message
 	let button = null
 	const arm = () => {
 		clearTimeout(toastTimer)
@@ -192,8 +189,7 @@ function actionToast(message, onUndo) {
 		button.onpointerenter = () => clearTimeout(toastTimer)
 		button.onpointerleave = () => { if (document.activeElement !== button) arm() }
 	}
-	if (button) bar.append(button)
-	bar.hidden = false
+	setStatusContent(bar, text, message, { button })
 	arm()
 }
 

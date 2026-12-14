@@ -94,7 +94,8 @@ test('dialogs, detail triggers and external links have accessible names', () => 
 
 test('the toast keeps live text separate from Undo and pauses while hovered or focused', () => {
 	const stage = read('stage.js')
-	assert.match(stage, /textContent: message/)
+	assert.match(read('dom.js'), /text\.textContent = message/)
+	assert.match(stage, /setStatusContent\(bar, text, message, \{ button \}\)/)
 	assert.match(stage, /button\.onfocus = \(\) => clearTimeout\(toastTimer\)/)
 	assert.match(stage, /button\.onpointerenter = \(\) => clearTimeout\(toastTimer\)/)
 	assert.match(read('rate.html'), /<div id="statusBar"[^>]*>\s*<span id="status" role="status"/)
@@ -155,6 +156,19 @@ test('mobile and TV layout keeps safe areas, touch targets and modal scrolling',
 	assert.match(css, /min-height: 2\.75rem/)
 	assert.match(read('rate.js'), /scrollIntoView/)
 	assert.match(read('rate.css'), /person-name \{ max-width:/)
+})
+
+test('pages load shared dom helpers and do not block first paint on Google Fonts', () => {
+	for (const file of ['live.html', 'rate.html', 'check.html', 'configure.html']) {
+		const html = read(file)
+		assert.match(html, /<script src="dom\.js"><\/script>/, file)
+		assert.doesNotMatch(html, /fonts\.googleapis\.com/, file)
+	}
+	const css = read('app.css')
+	assert.doesNotMatch(css, /\.segmented/)
+	assert.match(css, /--font: system-ui/)
+	assert.match(css, /body:has\(\.page-narrow\)/)
+	assert.doesNotMatch(read('live.css'), /\.question\b/)
 })
 
 test('minor lows: profile form replaces prompt, check retry, profile error handling', () => {

@@ -11,12 +11,6 @@ const GROUPS = [
 	['tmdb_', 'TMDB keywords']
 ]
 
-function el(tag, props = {}, children = []) {
-	const node = Object.assign(document.createElement(tag), props)
-	for (const child of children) node.append(child)
-	return node
-}
-
 // "Unconsenting Media: rape on screen" -> "rape on screen" inside its group.
 const shortTitle = (title) => title.replace(/^[^:]+: /, '')
 
@@ -42,11 +36,7 @@ async function init() {
 	status.classList.remove('error')
 	status.replaceChildren()
 	try {
-		const res = await fetch('/manifest.json')
-		const text = await res.text()
-		let manifest = {}
-		try { manifest = text ? JSON.parse(text) : {} } catch { manifest = {} }
-		if (!res.ok) throw new Error(manifest.error || res.statusText)
+		const manifest = await api('/manifest.json')
 		const { config: fields = [] } = manifest
 		for (const [prefix, legend] of GROUPS) {
 			const group = fields.filter((field) => field.key.startsWith(prefix))

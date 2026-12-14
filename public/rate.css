@@ -93,18 +93,6 @@
 	gap: var(--space-2) var(--space-4);
 	margin-bottom: var(--space-4);
 }
-.filters { display: flex; gap: var(--space-1); }
-.filters button {
-	min-height: 2rem;
-	padding: 0 var(--space-3);
-	border-radius: var(--radius-pill);
-	background: transparent;
-	border-color: transparent;
-	color: var(--muted);
-	font-size: var(--text-sm);
-}
-.filters button:hover { color: var(--text); }
-.filters button.active { background: var(--raised-hover); border-color: var(--border-strong); color: var(--text); }
 .mode-note { flex: 1 1 100%; order: 3; font-size: var(--text-sm); color: var(--muted); }
 .mode-note:empty { display: none; }
 .mode-count { margin-left: auto; font-size: var(--text-sm); color: var(--faint); font-variant-numeric: tabular-nums; }

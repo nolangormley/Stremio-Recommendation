@@ -4,9 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>What to watch · Picks</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="/app.css">
 <link rel="stylesheet" href="/live.css">
 </head>
@@ -31,27 +28,27 @@
 	<button id="inboxBtn" class="inbox" hidden></button>
 
 	<div id="filters">
-		<div class="question" role="group" aria-labelledby="membersHeading">
+		<div class="filter-question" role="group" aria-labelledby="membersHeading">
 			<h2 class="eyebrow" id="membersHeading">Who's watching?</h2>
 			<div class="chips" id="members"></div>
 		</div>
-		<div class="question" role="group" aria-labelledby="kindHeading">
+		<div class="filter-question" role="group" aria-labelledby="kindHeading">
 			<h2 class="eyebrow" id="kindHeading">Movie or show?</h2>
 			<div class="chips" id="kind"></div>
 		</div>
-		<div class="question" role="group" aria-labelledby="genresHeading">
+		<div class="filter-question" role="group" aria-labelledby="genresHeading">
 			<h2 class="eyebrow" id="genresHeading">Genre <span class="hint">any if none picked</span></h2>
 			<div class="chips" id="genres"></div>
 		</div>
-		<div class="question" role="group" aria-labelledby="eraHeading">
+		<div class="filter-question" role="group" aria-labelledby="eraHeading">
 			<h2 class="eyebrow" id="eraHeading">When was it made?</h2>
 			<div class="chips" id="era"></div>
 		</div>
-		<div class="question" id="vibeQuestion" role="group" aria-labelledby="vibeHeading" hidden>
+		<div class="filter-question" id="vibeQuestion" role="group" aria-labelledby="vibeHeading" hidden>
 			<h2 class="eyebrow" id="vibeHeading">Vibe <span class="hint">any if none picked</span></h2>
 			<div class="chips" id="vibes"></div>
 		</div>
-		<div class="question" id="runtimeQuestion" role="group" aria-labelledby="runtimeHeading">
+		<div class="filter-question" id="runtimeQuestion" role="group" aria-labelledby="runtimeHeading">
 			<h2 class="eyebrow" id="runtimeHeading">How long?</h2>
 			<div class="chips" id="runtime"></div>
 		</div>
@@ -75,6 +72,7 @@
 	<div class="modal-body"><div id="questions"></div></div>
 </dialog>
 
+<script src="dom.js"></script>
 <script src="dpad.js"></script>
 <script src="emblems.js"></script>
 <script src="media.js"></script>

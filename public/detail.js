@@ -74,11 +74,7 @@ function showTop() {
 async function loadDetail(card) {
 	const params = new URLSearchParams({ id: card.id, members: detail.members.join(',') })
 	try {
-		const res = await fetch(`/api/similar?${params}`)
-		const text = await res.text()
-		let data = {}
-		try { data = text ? JSON.parse(text) : {} } catch { data = {} }
-		if (!res.ok) throw new Error(data.error || res.statusText)
+		const data = await api(`/api/similar?${params}`)
 		detail.responses.set(card.id, data)
 		if (detail.stack.at(-1) === card) renderDetail(card, data)
 	} catch (err) {
