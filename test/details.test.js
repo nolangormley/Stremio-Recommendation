@@ -66,6 +66,28 @@ test('withDetails refetches entries cached before trailers existed', async () =>
 	assert.equal(card.trailer, 'new')
 })
 
+test('concurrent withDetails calls keep both cache entries', async () => {
+	const gates = []
+	const client = {
+		findByImdbId: (id) => new Promise((resolve) => gates.push(() => resolve({ movie_results: [{ id: 1, overview: `about ${id}` }], tv_results: [] }))),
+		videos: async () => ({ results: [] })
+	}
+	const first = withDetails([{ id: 'tt1', type: 'movie', name: 'One' }], client)
+	const second = withDetails([{ id: 'tt2', type: 'movie', name: 'Two' }], client)
+	const waitFor = async (count) => {
+		for (let attempt = 0; attempt < 50 && gates.length < count; attempt++) await new Promise((resolve) => setTimeout(resolve, 1))
+	}
+	await waitFor(1)
+	assert.equal(gates.length, 1)
+	gates[0]()
+	await waitFor(2)
+	gates[1]()
+	const [[one], [two]] = await Promise.all([first, second])
+	assert.equal(one.overview, 'about tt1')
+	assert.equal(two.overview, 'about tt2')
+	assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(cacheDir, 'card-details.json'), 'utf8'))).sort(), ['tt1', 'tt2'])
+})
+
 test('a title unknown to TMDB, or a TMDB failure, still yields a card', async () => {
 	const [unknown] = await withDetails([{ id: 'tt9', type: 'movie', name: 'Y' }], fakeTmdb({ match: false }))
 	assert.equal(unknown.overview, '')

@@ -48,6 +48,24 @@ test('renderPoster draws the emblem on the poster once and caches the result', a
 	assert.ok(bottomBlue > 80)
 })
 
+test('concurrent renderPoster calls for one title share one fetch', async () => {
+	const source = await sharp({ create: { width: 500, height: 750, channels: 3, background: '#204060' } }).jpeg().toBuffer()
+	let requests = 0
+	let release
+	const gate = new Promise((resolve) => { release = resolve })
+	const fakeFetch = async () => {
+		requests += 1
+		await gate
+		return { ok: true, arrayBuffer: async () => source }
+	}
+	const first = poster.renderPoster('rape', 'tt9', fakeFetch)
+	const second = poster.renderPoster('rape', 'tt9', fakeFetch)
+	release()
+	const [one, two] = await Promise.all([first, second])
+	assert.equal(requests, 1)
+	assert.ok(one.equals(two))
+})
+
 test('renderPoster fails when metahub has no poster', async () => {
 	await assert.rejects(poster.renderPoster('rape', 'tt8', async () => ({ ok: false, status: 404 })), /HTTP 404/)
 })

@@ -126,6 +126,35 @@ test('a TMDB failure for one title marks it not checked and keeps the others', a
 	assert.deepEqual(retry.calls, ['search:accused', 'details:tv/2'])
 })
 
+test('a result without an IMDb id does not report Unconsenting Media as not found', async () => {
+	fs.writeFileSync(path.join(cacheDir, 'ucm.json'), JSON.stringify({ items: {} }))
+	const [, , bare] = await checkTitles('accused', fakeTmdb({ results: SEARCH, details: DETAILS }))
+	assert.equal(bare.id, null)
+	assert.equal(bare.ucm, null)
+	assert.equal(bare.ddd, null)
+})
+
+test('concurrent checkTitles calls keep both cache entries', async () => {
+	const gates = []
+	const client = {
+		searchMulti: async (query) => ({ results: [{ media_type: 'movie', id: query === 'one' ? 1 : 2, title: query }] }),
+		details: (tmdbType, tmdbId) => new Promise((resolve) => gates.push(() => resolve({ imdb_id: `tt${tmdbId}`, keywords: { keywords: [] } })))
+	}
+	const first = checkTitles('one', client)
+	const second = checkTitles('two', client)
+	const waitFor = async (count) => {
+		for (let attempt = 0; attempt < 50 && gates.length < count; attempt++) await new Promise((resolve) => setTimeout(resolve, 1))
+	}
+	await waitFor(1)
+	assert.equal(gates.length, 1)
+	gates[0]()
+	await waitFor(2)
+	gates[1]()
+	await Promise.all([first, second])
+	const entries = JSON.parse(fs.readFileSync(path.join(cacheDir, 'check-details.json'), 'utf8'))
+	assert.deepEqual(Object.keys(entries).sort(), ['movie:1', 'movie:2'])
+})
+
 test('checkTitles lets decisive DDD votes replace the keywords, and looks up titles on request', async () => {
 	const fetched = []
 	const fetchDdd = async (titles) => {
