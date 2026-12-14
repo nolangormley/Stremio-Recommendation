@@ -210,7 +210,116 @@ def test_drop_in_series_get_their_own_row(title_graph_and_catalog):
 def test_catalogs_handle_a_profile_without_judgements(title_graph_and_catalog):
     title_graph, catalog = title_graph_and_catalog
     output = picks_json.catalogs(title_graph, catalog, {"alex": ALEX, "new": {}})
-    assert output["profiles"]["new"] == {"movie": [], "series": [], "dropin": [], "explore": [], "because": {"movie": [], "series": []}}
+    empty_rows = {"movie": [], "series": [], "dropin": []}
+    assert output["profiles"]["new"] == {
+        **empty_rows,
+        "byGenre": {genre: empty_rows for genre in picks_json.GENRE_OPTIONS},
+        "explore": [],
+        "because": {"movie": [], "series": []},
+    }
+
+
+def test_load_catalog_carries_imdb_genres():
+    with duckdb.connect() as con:
+        con.execute("CREATE TABLE titles (title_id VARCHAR, kind VARCHAR, name VARCHAR, avg_rating DOUBLE, genres VARCHAR[], start_year INTEGER, num_votes INTEGER)")
+        con.executemany("INSERT INTO titles VALUES (?, ?, ?, ?, ?, ?, ?)", [
+            ("g1", "movie", "Both", 8.0, ["Drama", "Comedy"], 2000, 5000),
+            ("g2", "series", "No Genre", 7.0, None, 2001, 5000),
+            ("g3", "movie", "Drama Only", 7.0, ["Drama"], 2002, 5000),
+        ])
+        con.execute("CREATE TABLE credits (title_id VARCHAR, person_id VARCHAR, role VARCHAR, billing INTEGER)")
+        con.executemany("INSERT INTO credits VALUES (?, ?, ?, NULL)", [
+            ("g1", "p1", "director"), ("g2", "p1", "director"), ("g3", "p2", "director"),
+        ])
+        con.execute("CREATE TABLE people (person_id VARCHAR, name VARCHAR)")
+        con.execute("INSERT INTO people VALUES ('p1', 'A'), ('p2', 'B')")
+        graph.build(con)
+        catalog = recommend.load_catalog(con, graph.load(con))
+
+    assert catalog.genres == [["Drama", "Comedy"], [], ["Drama"]]
+
+
+def genre_catalog(title_graph, catalog):
+    genres = {
+        "m1": ["Drama"], "m2": ["Drama", "Action"], "m3": ["Comedy"], "m4": ["Comedy"],
+        "m5": ["Action"], "m6": ["Comedy"], "m7": ["Drama"], "s1": ["Comedy"],
+    }
+    formats = np.where(title_graph.title_ids == "s1", DROP_IN, catalog.formats)
+    return replace(catalog, formats=formats, genres=[genres[str(title_id)] for title_id in title_graph.title_ids])
+
+
+def test_genre_filter_keeps_only_matching_titles_and_the_same_rules(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    catalog = genre_catalog(title_graph, catalog)
+
+    drama = recommend.recommend(title_graph, catalog, {"alex": ALEX}, ["alex"], genre="Drama")
+    action = recommend.recommend(title_graph, catalog, {"alex": ALEX}, ["alex"], genre="Action")
+    comedy = recommend.recommend(title_graph, catalog, {"alex": ALEX}, ["alex"], genre="Comedy")
+
+    # A title with two genres appears in both genre rows.
+    assert ids(drama["movie"]) == ["m2"]
+    assert ids(action["movie"]) == ["m2"]
+    assert set(ids(comedy["movie"])) == {"m3", "m6"}
+    # Judged titles stay out, and drop-in series stay in the drop-in row of their genre.
+    assert not {"m1", "m4", "m7"} & set(ids(drama["movie"]) + ids(action["movie"]) + ids(comedy["movie"]))
+    assert ids(drama["series"]) == [] and comedy["series"] == []
+    assert ids(comedy["dropin"]) == ["s1"]
+    assert comedy["series"] == []
+    # The base rows are unchanged when no genre is given.
+    base = recommend.recommend(title_graph, catalog, {"alex": ALEX}, ["alex"])
+    assert base == recommend.recommend(title_graph, catalog, {"alex": ALEX}, ["alex"], genre=None)
+    assert "m6" in ids(base["movie"]) and len({"m2", "m3"} & set(ids(base["movie"]))) == 1
+    assert ids(base["dropin"]) == ["s1"]
+
+
+def test_genre_filter_leaves_out_excluded_titles(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    catalog = genre_catalog(title_graph, catalog)
+    results = recommend.recommend(title_graph, catalog, {"alex": ALEX}, ["alex"], exclude=frozenset({"m2", "s1"}), genre="Drama")
+    assert results["movie"] == []
+    results = recommend.recommend(title_graph, catalog, {"alex": ALEX}, ["alex"], exclude=frozenset({"s1"}), genre="Comedy")
+    assert results["dropin"] == []
+
+
+def test_catalogs_carry_genre_rows_for_profiles_and_the_household(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    catalog = genre_catalog(title_graph, catalog)
+    genres = {str(title_graph.title_ids[index]): values for index, values in enumerate(catalog.genres)}
+    kinds = {str(title_graph.title_ids[index]): str(catalog.kinds[index]) for index in range(len(title_graph.title_ids))}
+    profiles = {"alex": ALEX, "sam": {"m5": {"rating": 9}, "m6": {"rating": 3}}}
+    output = picks_json.catalogs(title_graph, catalog, profiles, exclude=frozenset({"m6"}))
+
+    for owner in ("alex", "household"):
+        lists = output["profiles"]["alex"] if owner == "alex" else output["household"]
+        assert set(lists["byGenre"]) == set(picks_json.GENRE_OPTIONS)
+        for genre, rows in lists["byGenre"].items():
+            for row, picks in rows.items():
+                for item in picks:
+                    assert genre in genres[item["id"]]
+                    assert item["id"] not in {"m1", "m4", "m7", "m6"}
+                    assert kinds[item["id"]] == ("movie" if row == "movie" else "series")
+
+    alex = output["profiles"]["alex"]
+    assert ids_from_picks(alex["byGenre"]["Drama"]["movie"]) == ["m2"]
+    assert ids_from_picks(alex["byGenre"]["Comedy"]["movie"]) == ["m3"]
+    assert ids_from_picks(alex["byGenre"]["Comedy"]["dropin"]) == ["s1"]
+    assert alex["byGenre"]["Comedy"]["series"] == []
+    # The base row is still the unfiltered recommendation.
+    assert len(set(ids_from_picks(alex["movie"])) & {"m2", "m3"}) == 1
+
+
+def ids_from_picks(picks):
+    return [item["id"] for item in picks]
+
+
+def test_catalog_genre_rows_respect_the_catalog_count(title_graph_and_catalog):
+    title_graph, catalog = title_graph_and_catalog
+    catalog = genre_catalog(title_graph, catalog)
+    output = picks_json.catalogs(title_graph, catalog, {"alex": ALEX}, count=1)
+    rows = output["profiles"]["alex"]["byGenre"]
+    comedy_movie = ids_from_picks(rows["Comedy"]["movie"])
+    assert len(comedy_movie) == 1 and comedy_movie[0] in {"m3", "m6"}
+    assert all(len(picks) <= 1 for genre_rows in rows.values() for picks in genre_rows.values())
 
 
 def test_dismissed_titles_carry_no_taste_signal():

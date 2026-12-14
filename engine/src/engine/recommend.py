@@ -135,6 +135,7 @@ class Catalog:
     collections: np.ndarray  # TMDB collection id, or -1
     formats: np.ndarray  # Series format (see formats.py), or "" for movies and unclassified titles.
     keywords: list[list[str]]  # TMDB keywords that flag sexual assault, per title (see content_warnings.py); empty when none.
+    genres: list[list[str]]  # IMDb genres per title; empty when none.
 
 
 @dataclass(frozen=True)
@@ -166,7 +167,7 @@ def load_catalog(con: duckdb.DuckDBPyConnection, graph: Graph) -> Catalog:
             coalesce(titles.avg_rating, 0) AS avg_rating, coalesce(titles.num_votes, 0) AS num_votes,
             ln(1 + coalesce(titles.num_votes, 0)) AS popularity,
             {collection} AS collection_id, {vibe_tags} AS vibes, coalesce(quality.genre_quality, 0.5) AS genre_quality,
-            {series_format} AS series_format
+            {series_format} AS series_format, coalesce(titles.genres, []::VARCHAR[]) AS genres
         FROM titles {join} {vibe_join} {format_join} LEFT JOIN ({GENRE_QUALITY_SQL}) AS quality USING (title_id)
         ORDER BY titles.title_id
     """).fetchnumpy()
@@ -187,6 +188,7 @@ def load_catalog(con: duckdb.DuckDBPyConnection, graph: Graph) -> Catalog:
         collections=rows["collection_id"],
         formats=rows["series_format"],
         keywords=[keywords.get(str(title_id), []) for title_id in graph.title_ids],
+        genres=[list(genres) if genres is not None else [] for genres in rows["genres"]],
     )
 
 
@@ -500,6 +502,7 @@ def recommend(
     implicit: dict[str, float] | None = None,
     blend: Blend | None = None,
     holdout_ids_by_profile: Mapping[str, frozenset[str]] | None = None,
+    genre: str | None = None,
 ) -> dict[str, list[Recommendation]]:
     """Top titles per row for one profile, or a blend of several.
 
@@ -511,6 +514,7 @@ def recommend(
     so that every pick has a reason. The top `count` by score are then
     re-ranked for diversity (see `diversify`). `blend` is the precomputed
     `blend_profiles()` result for the same arguments, if the caller has it.
+    With `genre`, only titles whose IMDb genres include it are recommended.
     """
     if blend is None:
         blend = blend_profiles(
@@ -518,6 +522,8 @@ def recommend(
         )
     blended = blend.scores
     allowed = blend.evidence & (blended > 0) & ~blend.judged
+    if genre is not None:
+        allowed &= np.array([genre in title_genres for title_genres in catalog.genres], dtype=bool)
 
     results: dict[str, list[Recommendation]] = {}
     is_series = catalog.kinds == "series"

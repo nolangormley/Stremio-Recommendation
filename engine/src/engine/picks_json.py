@@ -1,10 +1,14 @@
 """The picks file that the addon reads (`engine catalog`, `.cache/engine-picks.json`)."""
 
+import json
 from collections.abc import Mapping
+from pathlib import Path
 
 from engine.graph import Graph
 from engine.recommend import Catalog, Recommendation, blend_profiles, explore_sample, recommend
 from engine.seed_rows import seed_rows
+
+GENRE_OPTIONS = json.loads((Path(__file__).parent / "genre_options.json").read_text())
 
 
 def catalogs(
@@ -18,8 +22,9 @@ def catalogs(
 ) -> dict:
     """JSON-ready picks for each profile and, with two or more profiles, for the household.
 
-    Each profile also gets `because`: per kind, a short row for each of its
-    favorite titles (see `seed_rows`).
+    Each profile gets `byGenre` with the three Picks rows filtered to each
+    canonical genre. Each profile also gets `because`: per kind, a short row
+    for each of its favorite titles (see `seed_rows`).
     """
     index_of = {title_id: index for index, title_id in enumerate(graph.title_ids)}
 
@@ -50,6 +55,12 @@ def catalogs(
     def describe(results: dict[str, list[Recommendation]]) -> dict[str, list[dict]]:
         return {row: [pick(item) for item in items] for row, items in results.items()}
 
+    def genre_rows(members: list[str], blend) -> dict[str, dict[str, list[dict]]]:
+        return {
+            genre: describe(recommend(graph, catalog, profiles, members, count, exclude, implicit, blend, genre=genre))
+            for genre in GENRE_OPTIONS
+        }
+
     def profile_output(name: str) -> dict:
         blend = blend_profiles(
             graph, catalog, profiles, [name], exclude, implicit, holdout_ids_by_profile=holdout_ids_by_profile
@@ -60,6 +71,7 @@ def catalogs(
                 graph, catalog, profiles, [name], count, exclude, implicit, blend,
                 holdout_ids_by_profile=holdout_ids_by_profile,
             )),
+            "byGenre": genre_rows([name], blend),
             "explore": [card(index) for index in explore_sample(graph, catalog, name, profiles[name])],
             "because": {
                 kind: [{"seed": card(seed), "picks": [pick(item) for item in items]} for seed, items in rows]
@@ -75,8 +87,15 @@ def catalogs(
         str(title_id): keywords for title_id, keywords in zip(graph.title_ids, catalog.keywords, strict=True) if keywords
     }
     if len(profiles) > 1:
-        output["household"] = describe(recommend(
-            graph, catalog, profiles, list(profiles), count, exclude, implicit,
-            holdout_ids_by_profile=holdout_ids_by_profile,
-        ))
+        members = list(profiles)
+        blend = blend_profiles(
+            graph, catalog, profiles, members, exclude, implicit, holdout_ids_by_profile=holdout_ids_by_profile
+        )
+        output["household"] = {
+            **describe(recommend(
+                graph, catalog, profiles, members, count, exclude, implicit, blend,
+                holdout_ids_by_profile=holdout_ids_by_profile,
+            )),
+            "byGenre": genre_rows(members, blend),
+        }
     return output
