@@ -14,6 +14,7 @@ const state = {
 	undoStack: [],
 	ratedThisSession: 0,
 	fetching: null,
+	deckEpoch: 0,
 	exhausted: false,
 	anchors: {}
 }
@@ -33,9 +34,19 @@ function el(tag, props = {}, children = []) {
 }
 
 function setStatus(message, isError = false) {
+	if (typeof clearToastTimer === 'function') clearToastTimer()
 	const status = document.getElementById('status')
 	status.textContent = message
 	status.classList.toggle('error', isError)
+}
+
+// Mutations run one at a time in the order the user made them, so an answer
+// and the undo right after it reach the server in that order.
+let mutationQueue = Promise.resolve()
+function queueMutation(request) {
+	const run = mutationQueue.then(request)
+	mutationQueue = run.catch(() => {})
+	return run
 }
 
 async function api(path, body) {
@@ -50,8 +61,11 @@ async function api(path, body) {
 }
 
 function saveJudgement(id, judgement) {
-	return api('/api/ratings', { profile: state.profile, id, ...judgement })
-		.catch((err) => setStatus(`Could not save: ${err.message}`, true))
+	return queueMutation(() => api('/api/ratings', { profile: state.profile, id, ...judgement }))
+		.catch((err) => {
+			setStatus(`Could not save: ${err.message}`, true)
+			return null
+		})
 }
 
 // Profiles
@@ -83,6 +97,8 @@ function loadAnchors() {
 
 async function selectProfile(name) {
 	state.profile = name
+	state.anchors = {}
+	state.ratedThisSession = 0
 	saveSetting('profile', name)
 	resetDeck()
 	await renderProfiles()
@@ -130,6 +146,8 @@ function resetDeck() {
 	state.skipped = new Set()
 	state.undoStack = []
 	state.exhausted = false
+	state.fetching = null
+	state.deckEpoch += 1
 }
 
 function renderTypes() {
@@ -150,20 +168,26 @@ document.querySelectorAll('[data-type]').forEach((btn) => {
 // asks for enough extra to cover the cards it already holds or skipped.
 function fetchCards() {
 	if (state.fetching || state.exhausted) return state.fetching
+	const epoch = state.deckEpoch
+	const profile = state.profile
+	const type = state.type
 	const held = new Set([...state.skipped, ...state.queue.map((card) => card.id)])
-	const params = new URLSearchParams({ profile: state.profile, count: BATCH + held.size })
-	if (state.type) params.set('type', state.type)
+	const params = new URLSearchParams({ profile, count: BATCH + held.size })
+	if (type) params.set('type', type)
+	const current = () => epoch === state.deckEpoch && profile === state.profile && type === state.type
 
-	state.fetching = api(`/api/deck?${params}`)
+	const request = api(`/api/deck?${params}`)
 		.then((cards) => {
+			if (!current()) return
 			const fresh = cards.filter((card) => !held.has(card.id))
 			if (!fresh.length) state.exhausted = true
 			state.queue.push(...fresh)
 			for (const card of fresh.slice(0, 3)) if (card.poster) new Image().src = card.poster
 		})
-		.catch((err) => setStatus(`Could not load titles: ${err.message}`, true))
-		.finally(() => { state.fetching = null })
-	return state.fetching
+		.catch((err) => { if (current()) setStatus(`Could not load titles: ${err.message}`, true) })
+		.finally(() => { if (state.fetching === request) state.fetching = null })
+	state.fetching = request
+	return request
 }
 
 async function showCard() {
@@ -265,8 +289,11 @@ function decide(action, rating) {
 
 function comparePair(card, outcome) {
 	const [first, second] = card.pair
-	api('/api/comparisons', { profile: state.profile, first: first.id, second: second.id, outcome })
-		.catch((err) => setStatus(`Could not save: ${err.message}`, true))
+	return queueMutation(() => api('/api/comparisons', { profile: state.profile, first: first.id, second: second.id, outcome }))
+		.catch((err) => {
+			setStatus(`Could not save: ${err.message}`, true)
+			return null
+		})
 }
 
 function undo() {

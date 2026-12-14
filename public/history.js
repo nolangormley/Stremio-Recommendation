@@ -3,15 +3,20 @@
 // was only played briefly. It uses state, api(), el(), setStatus() and
 // saveJudgement() from rate.js, and renderStage() from stage.js.
 
-const watchHistory = { items: [], undoStack: [] }
+const watchHistory = { items: [], undoStack: [], epoch: 0 }
 
 async function loadHistory() {
+	const epoch = ++watchHistory.epoch
+	const profile = state.profile
 	const container = document.getElementById('historyCard')
 	stageEmpty(container, 'Loading…', true)
 	watchHistory.undoStack = []
 	try {
-		watchHistory.items = await api(`/api/watched?${new URLSearchParams({ profile: state.profile })}`)
+		const items = await api(`/api/watched?${new URLSearchParams({ profile })}`)
+		if (epoch !== watchHistory.epoch || profile !== state.profile || state.tab !== 'history') return
+		watchHistory.items = items
 	} catch (err) {
+		if (epoch !== watchHistory.epoch || profile !== state.profile || state.tab !== 'history') return
 		watchHistory.items = []
 		setStatus(`Could not load history: ${err.message}`, true)
 	}

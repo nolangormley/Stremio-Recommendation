@@ -153,9 +153,16 @@ function quietButton(label, onclick, title) {
 
 // The toast at the bottom says what the last answer did and offers to undo it.
 let toastTimer = null
+let toastToken = 0
+function clearToastTimer() {
+	clearTimeout(toastTimer)
+	toastTimer = null
+	toastToken += 1
+}
 function actionToast(message, onUndo) {
 	const status = document.getElementById('status')
 	clearTimeout(toastTimer)
+	const token = ++toastToken
 	status.classList.remove('error')
 	status.replaceChildren(el('span', { textContent: message }), ...(onUndo ? [el('button', {
 		className: 'btn-sm',
@@ -165,7 +172,7 @@ function actionToast(message, onUndo) {
 			onUndo()
 		}
 	})] : []))
-	toastTimer = setTimeout(() => setStatus(''), TOAST_MS)
+	toastTimer = setTimeout(() => { if (token === toastToken) setStatus('') }, TOAST_MS)
 }
 
 function stageEmpty(container, message, loading = false) {

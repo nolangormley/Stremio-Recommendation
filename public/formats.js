@@ -18,32 +18,47 @@ const formatDeck = {
 	handled: new Set(),
 	undoStack: [],
 	progress: null,
-	fetching: null
+	fetching: null,
+	epoch: 0
+}
+
+function resetFormats() {
+	formatDeck.epoch += 1
+	formatDeck.fetching = null
+	formatDeck.queue = []
+	formatDeck.handled = new Set()
+	formatDeck.undoStack = []
+	formatDeck.progress = null
 }
 
 function saveFormat(id, format) {
-	return api('/api/formats', { profile: state.profile, id, format })
-		.catch((err) => setStatus(`Could not save: ${err.message}`, true))
+	return queueMutation(() => api('/api/formats', { profile: state.profile, id, format }))
+		.catch((err) => {
+			setStatus(`Could not save: ${err.message}`, true)
+			return null
+		})
 }
 
 function fetchFormats() {
 	if (formatDeck.fetching) return formatDeck.fetching
-	formatDeck.fetching = api(`/api/formats?${new URLSearchParams({ profile: state.profile })}`)
+	const epoch = formatDeck.epoch
+	const profile = state.profile
+	const request = api(`/api/formats?${new URLSearchParams({ profile })}`)
 		.then((data) => {
+			if (epoch !== formatDeck.epoch || profile !== state.profile) return
 			const queued = new Set(formatDeck.queue.map((card) => card.id))
 			formatDeck.queue.push(...data.cards.filter((card) => !formatDeck.handled.has(card.id) && !queued.has(card.id)))
 			formatDeck.progress = data.progress
 			for (const card of formatDeck.queue.slice(0, 3)) new Image().src = card.poster
 		})
-		.catch((err) => setStatus(`Could not load shows: ${err.message}`, true))
-		.finally(() => { formatDeck.fetching = null })
-	return formatDeck.fetching
+		.catch((err) => { if (epoch === formatDeck.epoch) setStatus(`Could not load shows: ${err.message}`, true) })
+		.finally(() => { if (formatDeck.fetching === request) formatDeck.fetching = null })
+	formatDeck.fetching = request
+	return request
 }
 
 async function loadFormats() {
-	formatDeck.queue = []
-	formatDeck.handled = new Set()
-	formatDeck.undoStack = []
+	resetFormats()
 	stageEmpty(document.getElementById('formatCard'), 'Loading…', true)
 	await fetchFormats()
 	renderFormats()

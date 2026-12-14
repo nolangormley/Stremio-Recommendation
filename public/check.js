@@ -82,7 +82,10 @@ function resultCard(result, pending) {
 	])
 }
 
+let searchToken = 0
+
 async function search(query) {
+	const token = ++searchToken
 	const list = document.getElementById('results')
 	list.replaceChildren(el('div', { className: 'empty loading', textContent: 'Checking…' }))
 	setStatus('')
@@ -91,22 +94,30 @@ async function search(query) {
 		const res = await fetch(`/api/check?q=${encodeURIComponent(query)}`)
 		const data = await res.json()
 		if (!res.ok) throw new Error(data.error || res.statusText)
+		if (token !== searchToken) return
 		setStatus(data.results.length ? '' : 'No movie or show with that name on TMDB.')
 		const pending = data.dddEnabled && data.results.some((result) => result.id && !result.ddd)
 		list.replaceChildren(...data.results.map((result) => resultCard(result, pending)))
-		if (pending) await lookUpDdd(query, list)
+		if (pending) {
+			try {
+				await lookUpDdd(query, list, token)
+			} catch (err) {
+				if (token === searchToken) setStatus(`DDD lookup failed: ${err.message}`, true)
+			}
+		}
 	} catch (err) {
+		if (token !== searchToken) return
 		list.replaceChildren()
 		setStatus(`Search failed: ${err.message}`, true)
 	}
 }
 
 // The second request: the server fetches the missing DDD votes (a few seconds per title).
-async function lookUpDdd(query, list) {
+async function lookUpDdd(query, list, token) {
 	const res = await fetch(`/api/check?q=${encodeURIComponent(query)}&ddd=1`)
 	const data = await res.json()
 	if (!res.ok) throw new Error(data.error || res.statusText)
-	if (new URLSearchParams(location.search).get('q') === query) list.replaceChildren(...data.results.map((result) => resultCard(result, false)))
+	if (token === searchToken) list.replaceChildren(...data.results.map((result) => resultCard(result, false)))
 }
 
 const input = document.getElementById('q')

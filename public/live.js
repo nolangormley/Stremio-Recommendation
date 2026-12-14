@@ -38,7 +38,9 @@ const state = {
 	session: {},
 	shown: [],
 	slots: [],
-	history: []
+	history: [],
+	reacting: new Set(),
+	epoch: 0
 }
 
 function loadSaved() {
@@ -155,15 +157,21 @@ async function fetchPicks(count) {
 }
 
 async function showPicks() {
+	const epoch = ++state.epoch
 	document.getElementById('filters').hidden = true
 	state.shown = []
+	state.slots = []
+	state.reacting = new Set()
 	state.history = []
 	setStatus('')
 	document.getElementById('picks').replaceChildren(el('div', { className: 'empty loading', textContent: 'Finding something…' }))
 	try {
-		state.slots = await fetchPicks(PICKS_SHOWN)
+		const picks = await fetchPicks(PICKS_SHOWN)
+		if (epoch !== state.epoch) return
+		state.slots = picks
 		setStatus(state.slots.length ? '' : 'Nothing matches. Try fewer filters.')
 	} catch (err) {
+		if (epoch !== state.epoch) return
 		state.slots = []
 		setStatus(`Could not get picks: ${err.message}`, { error: true })
 	}
@@ -182,6 +190,7 @@ function describeWhy(pick) {
 
 function pickCard(pick, slot) {
 	const [media, player] = mediaControls(pick)
+	const busy = state.reacting.has(slot)
 	const runtime = pick.runtime && pick.kind === 'movie' ? `${Math.floor(pick.runtime / 60)}h ${pick.runtime % 60}m` : null
 	const meta = [pick.year, pick.kind === 'series' ? 'Show' : 'Movie', runtime, `IMDb ${pick.rating}`, pick.genres.join(', ')]
 	return el('article', { className: 'title-card title-card--row pick' }, [
@@ -194,9 +203,9 @@ function pickCard(pick, slot) {
 			el('div', { className: 'why', textContent: describeWhy(pick) }),
 			media,
 			el('div', { className: 'pick-actions' }, [
-				el('button', { textContent: '👍', className: 'high', title: 'More like this', onclick: () => react(slot, 'up') }),
-				el('button', { textContent: '😐', title: 'Not this one', onclick: () => react(slot, 'neutral') }),
-				el('button', { textContent: '👎', className: 'low', title: 'Less like this', onclick: () => react(slot, 'down') }),
+				el('button', { textContent: '👍', className: 'high', title: 'More like this', disabled: busy, onclick: () => react(slot, 'up') }),
+				el('button', { textContent: '😐', title: 'Not this one', disabled: busy, onclick: () => react(slot, 'neutral') }),
+				el('button', { textContent: '👎', className: 'low', title: 'Less like this', disabled: busy, onclick: () => react(slot, 'down') }),
 				el('a', { className: 'btn btn-primary', href: `stremio:///detail/${pick.kind}/${pick.id}`, textContent: 'Open in Stremio' })
 			])
 		]),
@@ -212,30 +221,48 @@ function renderPicks() {
 }
 
 const VERDICT_FOR = { up: 'want', down: 'pass' }
+let persistQueue = Promise.resolve()
 
 function persist(id, verdict) {
-	if (state.members.size !== 1) return
+	if (state.members.size !== 1) return Promise.resolve()
 	const [profile] = state.members
 	const body = verdict ? { profile, id, verdict } : { profile, id, undo: true }
-	api('/api/ratings', body).catch((err) => setStatus(`Could not save: ${err.message}`, { error: true }))
+	const run = persistQueue.then(() => api('/api/ratings', body))
+	persistQueue = run.catch(() => {})
+	return run
 }
 
 async function react(slot, reaction) {
 	const pick = state.slots[slot]
-	if (!pick) return
+	if (!pick || state.reacting.has(slot)) return
+	const epoch = state.epoch
+	state.reacting.add(slot)
+	renderPicks()
 	state.session[pick.id] = reaction
-	if (VERDICT_FOR[reaction]) persist(pick.id, VERDICT_FOR[reaction])
+	let saveError = null
+	const save = VERDICT_FOR[reaction]
+		? persist(pick.id, VERDICT_FOR[reaction]).catch((err) => { saveError = err })
+		: Promise.resolve()
 
 	let replacement = null
+	let pickError = null
 	try {
 		;[replacement] = await fetchPicks(1)
 	} catch (err) {
-		setStatus(`Could not get more picks: ${err.message}`, { error: true })
+		pickError = err
+	}
+	await save
+	if (epoch !== state.epoch) {
+		state.reacting.delete(slot)
+		return
 	}
 	state.slots[slot] = replacement || null
 	state.history.push({ slot, pick, replacement, reaction })
+	state.reacting.delete(slot)
 	const said = { up: '👍 More like that.', neutral: '😐 Skipped.', down: '👎 Less like that.' }[reaction]
-	setStatus(said, { undo })
+	if (pickError) setStatus(`Could not get more picks: ${pickError.message}`, { error: true })
+	else if (saveError) setStatus(`Could not save: ${saveError.message}`, { error: true })
+	else setStatus(said, { undo })
 	renderPicks()
 }
 
@@ -243,7 +270,9 @@ function undo() {
 	const last = state.history.pop()
 	if (!last) return
 	delete state.session[last.pick.id]
-	if (VERDICT_FOR[last.reaction]) persist(last.pick.id, null)
+	if (VERDICT_FOR[last.reaction]) {
+		persist(last.pick.id, null).catch((err) => setStatus(`Could not save: ${err.message}`, { error: true }))
+	}
 	if (last.replacement) state.shown = state.shown.filter((id) => id !== last.replacement.id)
 	state.slots[last.slot] = last.pick
 	setStatus('', state.history.length ? { undo } : {})

@@ -27,10 +27,13 @@ const feedback = {
 	handled: new Set(),
 	undoStack: [],
 	progress: null,
-	fetching: null
+	fetching: null,
+	epoch: 0
 }
 
 function resetFeedback() {
+	feedback.epoch += 1
+	feedback.fetching = null
 	feedback.queue = []
 	feedback.handled = new Set()
 	feedback.undoStack = []
@@ -39,17 +42,24 @@ function resetFeedback() {
 
 function fetchFeedback() {
 	if (feedback.fetching) return feedback.fetching
-	const params = new URLSearchParams({ profile: state.profile, mode: feedback.mode })
-	feedback.fetching = api(`/api/feedback?${params}`)
+	const epoch = feedback.epoch
+	const profile = state.profile
+	const mode = feedback.mode
+	const params = new URLSearchParams({ profile, mode })
+	const request = api(`/api/feedback?${params}`)
 		.then((data) => {
+			if (epoch !== feedback.epoch || profile !== state.profile || mode !== feedback.mode) return
 			const queued = new Set(feedback.queue.map((card) => card.id))
 			feedback.queue.push(...data.cards.filter((card) => !feedback.handled.has(card.id) && !queued.has(card.id)))
 			feedback.progress = data.progress
 			for (const card of feedback.queue.slice(0, 3)) new Image().src = card.poster
 		})
-		.catch((err) => setStatus(`Could not load feedback: ${err.message}`, true))
-		.finally(() => { feedback.fetching = null })
-	return feedback.fetching
+		.catch((err) => {
+			if (epoch === feedback.epoch) setStatus(`Could not load feedback: ${err.message}`, true)
+		})
+		.finally(() => { if (feedback.fetching === request) feedback.fetching = null })
+	feedback.fetching = request
+	return request
 }
 
 async function loadFeedback() {
