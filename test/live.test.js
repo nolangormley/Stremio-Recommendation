@@ -43,3 +43,24 @@ test('the restart delay backs off and has a cap', () => {
 	assert.equal(nextRestartDelay(2), 20000)
 	assert.equal(nextRestartDelay(50), 5 * 60 * 1000)
 })
+
+test('the live engine stops when the server crashes', async () => {
+	const { spawnSync } = require('child_process')
+	const fs = require('fs')
+	const os = require('os')
+	const path = require('path')
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'live-orphan-'))
+	const pidFile = path.join(dir, 'engine.pid')
+	fs.writeFileSync(path.join(dir, 'uv'), `#!/bin/sh\necho $$ > ${pidFile}\nexec sleep 30\n`, { mode: 0o755 })
+	const script = `
+		require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'live.js'))}).startLiveEngine(() => {})
+		const wait = () => require('fs').existsSync(${JSON.stringify(pidFile)}) ? (() => { throw new Error('crash') })() : setTimeout(wait, 20)
+		wait()
+	`
+	spawnSync(process.execPath, ['-e', script], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }, timeout: 10000 })
+	const pid = Number(fs.readFileSync(pidFile, 'utf8'))
+	const alive = () => { try { process.kill(pid, 0); return true } catch { return false } }
+	for (let tries = 0; alive() && tries < 50; tries++) await new Promise((resolve) => setTimeout(resolve, 20))
+	assert.equal(alive(), false)
+	fs.rmSync(dir, { recursive: true, force: true })
+})
