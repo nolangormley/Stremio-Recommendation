@@ -125,7 +125,7 @@ kbd {
 	margin: 0 auto;
 	padding: var(--space-5) var(--gutter-end) var(--space-6) var(--gutter-start);
 }
-body:has(.page-narrow) { --page-width: 56rem; }
+.page-narrow { --page-width: 56rem; }
 .page-head { margin-bottom: var(--space-5); }
 .page-title { font-size: var(--text-2xl); font-weight: 700; }
 .page-lede { color: var(--muted); font-size: var(--text-sm); margin-top: var(--space-2); max-width: 40rem; }

@@ -167,7 +167,8 @@ test('pages load shared dom helpers and do not block first paint on Google Fonts
 	const css = read('app.css')
 	assert.doesNotMatch(css, /\.segmented/)
 	assert.match(css, /--font: system-ui/)
-	assert.match(css, /body:has\(\.page-narrow\)/)
+	assert.match(css, /^\.page-narrow \{ --page-width: 56rem; \}$/m)
+	assert.doesNotMatch(css, /body:has\(\.page-narrow\)/, 'the header keeps the same width on every page')
 	assert.doesNotMatch(read('live.css'), /\.question\b/)
 })
 
