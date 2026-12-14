@@ -14,12 +14,29 @@ test('createProfile adds a profile once and trims the name', () => {
 	assert.deepEqual(ratings.createProfile('alex'), ['alex'])
 })
 
-test('isValidProfileName rejects empty, long, and odd names', () => {
+test('isValidProfileName rejects empty, long, odd and reserved names', () => {
 	assert.equal(ratings.isValidProfileName('sam'), true)
 	assert.equal(ratings.isValidProfileName('   '), false)
 	assert.equal(ratings.isValidProfileName('x'.repeat(25)), false)
 	assert.equal(ratings.isValidProfileName('<script>'), false)
 	assert.equal(ratings.isValidProfileName(undefined), false)
+	assert.equal(ratings.isValidProfileName('household'), false)
+	assert.equal(ratings.isValidProfileName('Household'), false)
+	assert.equal(ratings.isValidProfileName('__proto__'), false)
+})
+
+test('profile names that are prototype keys stay own properties', () => {
+	ratings.createProfile('constructor')
+	ratings.judge('constructor', 'tt1', { rating: 8 })
+	assert.equal(ratings.forProfile('constructor').tt1.rating, 8)
+	assert.deepEqual(ratings.forProfile('toString'), {})
+})
+
+test('effectiveRating averages the first rating and its re-rates', () => {
+	assert.equal(ratings.effectiveRating({ rating: 7 }), 7)
+	assert.equal(ratings.effectiveRating({ rating: 7, rerates: [{ rating: 9 }] }), 8)
+	assert.equal(ratings.effectiveRating({ rating: 7, rerates: [{ rating: 9 }, { rating: 5 }] }), 7)
+	assert.equal(ratings.effectiveRating({ notInterested: true }), null)
 })
 
 test('judge keeps each profile separate', () => {

@@ -33,9 +33,19 @@ test('POST /api/ratings saves a judgement, and undo puts the earlier one back', 
 	assert.deepEqual(ratings.forProfile('alex'), {})
 })
 
-test('POST /api/ratings rejects an unknown profile and a missing id', async () => {
+test('POST /api/ratings rejects an unknown profile and a missing or invalid id', async () => {
 	assert.equal((await post('/api/ratings', { profile: 'ghost', id: 'tt1', rating: 8 })).status, 400)
 	assert.equal((await post('/api/ratings', { profile: 'alex', rating: 8 })).status, 400)
+	assert.equal((await post('/api/ratings', { profile: 'alex', id: 'not-an-id', rating: 8 })).status, 400)
+})
+
+test('POST endpoints reject malformed IMDb ids and attribute unknown warning profiles to the household', async () => {
+	assert.equal((await post('/api/formats', { profile: 'alex', id: 'x', format: 'drop_in' })).status, 400)
+	assert.equal((await post('/api/comparisons', { profile: 'alex', first: 'x', second: 'tt2', outcome: 'first' })).status, 400)
+	assert.equal((await post('/api/warnings', { id: 'x', level: 'rape' })).status, 400)
+	const saved = await post('/api/warnings', { id: 'tt99', level: 'rape', profile: 'ghost' })
+	assert.equal(saved.status, 200)
+	assert.equal(saved.data.by, 'household')
 })
 
 test('POST /api/ratings rejects an empty or misspelled judgement without clearing the stored one', async () => {
