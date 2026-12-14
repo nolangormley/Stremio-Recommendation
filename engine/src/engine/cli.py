@@ -128,7 +128,8 @@ def run_evaluation(
     api_key = os.environ.get("TMDB_API_KEY")
     with duckdb.connect(DB_PATH) as con:
         if api_key:
-            rated = [title_id for title_id, judgement in judgements.items() if judgement.get("rating") is not None]
+            training = evaluate.training_judgements(judgements)
+            rated = [title_id for title_id, judgement in training.items() if judgement.get("rating") is not None]
             print(f"fetched TMDB recommendations for {tmdb.fetch_recommendations(con, tmdb.make_fetch(api_key), rated)} new titles")
         else:
             print("TMDB_API_KEY not set: the TMDB baseline uses only the recommendations cached already")
@@ -150,8 +151,8 @@ def run_evaluation(
 def run_fit(ratings_path: Path, profile: str, watched_path: Path | None, repeats: int, history_path: Path | None) -> None:
     judgements = recommend.load_profiles(ratings_path)[profile]
     watched = frozenset(json.loads(watched_path.read_text())) if watched_path else frozenset()
-    implicit = recommend.implicit_weights(load_history(history_path))
-    training = {title_id: judgement for title_id, judgement in judgements.items() if not judgement.get("holdout")}
+    implicit = evaluate.without_holdout_ids(recommend.implicit_weights(load_history(history_path)), judgements)
+    training = evaluate.training_judgements(judgements)
 
     with duckdb.connect(DB_PATH, read_only=True) as con:
         title_graph = graph.load(con)

@@ -71,6 +71,12 @@ def test_seed_weights_handle_a_single_rating():
     assert recommend.seed_weights({"m1": {"notInterested": True}}) == {"m1": recommend.NOT_INTERESTED_WEIGHT}
 
 
+def test_seed_weights_ignore_holdout_judgements_and_implicit_seeds():
+    holdout = {"m2": {"rating": 1, "holdout": True}, "m3": {"verdict": "disliked", "holdout": True}}
+    assert recommend.seed_weights({**ALEX, **holdout}, implicit={"m2": 1.0}) == recommend.seed_weights(ALEX)
+    assert recommend.seed_weights({"m2": {"rating": 9, "holdout": True}}, implicit={"m2": 1.0}) == {}
+
+
 def test_recommends_neighbors_of_liked_titles_and_explains_them(title_graph_and_catalog):
     title_graph, catalog = title_graph_and_catalog
     results = recommend.recommend(title_graph, catalog, {"alex": ALEX}, ["alex"])

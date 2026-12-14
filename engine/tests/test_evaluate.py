@@ -29,6 +29,23 @@ def test_folds_hide_each_labeled_title_once_per_repeat(title_graph_and_catalog):
     assert all("s1" in fold.train for fold in folds)
 
 
+def test_folds_leave_holdout_judgements_out_of_training_and_baselines(title_graph_and_catalog):
+    title_graph, _ = title_graph_and_catalog
+    judgements = {
+        **ALEX,
+        "m2": {"notInterested": True},
+        "m3": {"rating": 10, "holdout": True},
+        "m5": {"verdict": "want", "holdout": True},
+    }
+    folds = evaluate.make_folds(title_graph, judgements, folds=2, repeats=1)
+    assert len(folds) == 2
+    for fold in folds:
+        assert "m3" not in fold.train and "m5" not in fold.train
+        assert not {"m3", "m5"} & set(title_graph.title_ids[i] for i in np.concatenate([fold.liked, fold.negative]))
+    weights = evaluate.without_holdout_ids({"m3": 1.0, "m5": 1.0, "m1": 0.5}, judgements)
+    assert weights == {"m1": 0.5}
+
+
 def test_eval_scoring_matches_production_scoring(title_graph_and_catalog):
     title_graph, catalog = title_graph_and_catalog
     params = evaluate.Params(popularity=0.0, era=0.0, genre_quality=0.0, decade=0.0, floor=0.0)

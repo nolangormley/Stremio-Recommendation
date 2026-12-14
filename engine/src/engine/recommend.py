@@ -243,17 +243,25 @@ def seed_weights(
     mid_weight: float = MID_RATING_WEIGHT,
     pair_spread: float = PAIR_SPREAD,
 ) -> dict[str, float]:
-    """Seed weight per title. `implicit` weights apply to titles without a judgement."""
-    rated = [title_id for title_id, judgement in judgements.items() if judgement.get("rating") is not None]
-    nudge = pairwise.offsets(judgements, pair_spread)
-    values = np.array([rating_of(judgements[title_id]) + nudge.get(title_id, 0.0) for title_id in rated], dtype=float)
+    """Seed weight per title. `implicit` weights apply to titles without a judgement.
+
+    Test-set (holdout) judgements are left out before normalization, pairwise
+    offsets and implicit seeds, so they never affect the other seed weights.
+    """
+    holdout_ids = {title_id for title_id, judgement in judgements.items() if judgement.get("holdout")}
+    visible = {title_id: judgement for title_id, judgement in judgements.items() if title_id not in holdout_ids}
+    rated = [title_id for title_id, judgement in visible.items() if judgement.get("rating") is not None]
+    nudge = pairwise.offsets(visible, pair_spread)
+    values = np.array([rating_of(visible[title_id]) + nudge.get(title_id, 0.0) for title_id in rated], dtype=float)
     rating_weight = dict(zip(rated, rating_weights(values, rating_scale, mid_weight)))
 
-    weights = {title_id: weight for title_id, weight in (implicit or {}).items() if title_id not in judgements}
-    for title_id, judgement in judgements.items():
-        if judgement.get("holdout"):
-            weights.pop(title_id, None)
-        elif judgement.get("rating") is not None:
+    weights = {
+        title_id: weight
+        for title_id, weight in (implicit or {}).items()
+        if title_id not in visible and title_id not in holdout_ids
+    }
+    for title_id, judgement in visible.items():
+        if judgement.get("rating") is not None:
             weights[title_id] = rating_weight[title_id]
         elif judgement.get("notInterested"):
             weights[title_id] = not_interested

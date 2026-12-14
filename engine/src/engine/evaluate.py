@@ -91,15 +91,27 @@ def auc(positive: np.ndarray, negative: np.ndarray) -> float:
     return float((greater + 0.5 * ties) / (positive.size * negative.size))
 
 
+def training_judgements(judgements: dict[str, dict]) -> dict[str, dict]:
+    """The judgements that are not test-set (holdout) answers."""
+    return {title_id: judgement for title_id, judgement in judgements.items() if not judgement.get("holdout")}
+
+
+def without_holdout_ids(weights: dict[str, float], judgements: dict[str, dict]) -> dict[str, float]:
+    """Drop seed weights for test-set titles, for example implicit history seeds."""
+    holdout_ids = {title_id for title_id, judgement in judgements.items() if judgement.get("holdout")}
+    return {title_id: weight for title_id, weight in weights.items() if title_id not in holdout_ids}
+
+
 def make_folds(
     graph: Graph, judgements: dict[str, dict], folds: int, repeats: int, seed: int = 0
 ) -> list[Fold]:
     index_of = {title_id: index for index, title_id in enumerate(graph.title_ids)}
-    ratings = np.array([recommend.rating_of(j) for j in judgements.values() if j.get("rating") is not None], dtype=float)
-    mean, spread = ratings.mean(), ratings.std() or 1.0
+    visible = training_judgements(judgements)
+    ratings = np.array([recommend.rating_of(j) for j in visible.values() if j.get("rating") is not None], dtype=float)
+    mean, spread = (ratings.mean(), ratings.std() or 1.0) if ratings.size else (0.0, 1.0)
 
     labels: dict[str, str] = {}
-    for title_id, judgement in judgements.items():
+    for title_id, judgement in visible.items():
         if title_id not in index_of:
             continue
         if judgement.get("rating") is not None:
@@ -122,7 +134,7 @@ def make_folds(
                 return np.array([index_of[t] for t in hidden if labels[t] in kinds], dtype=np.int64)
 
             result.append(Fold(
-                train={t: j for t, j in judgements.items() if t not in hidden_set},
+                train={t: j for t, j in visible.items() if t not in hidden_set},
                 liked=indices("liked"),
                 negative=indices("disliked", "not_interested"),
                 negative_rated=indices("disliked"),
@@ -264,11 +276,12 @@ def run(
         related.setdefault(title_id, []).append(rec)
 
     fold_list = make_folds(graph, judgements, folds, repeats)
-    cache = NeighborCache(graph, sorted(set(judgements) | set(watched)), catalog)
+    visible = training_judgements(judgements)
+    cache = NeighborCache(graph, sorted(set(visible) | set(watched)), catalog)
 
     def engine_score(params: Params) -> Callable[[Fold], np.ndarray]:
         def score(fold: Fold) -> np.ndarray:
-            implicit = recommend.implicit_weights(history, params.implicit)
+            implicit = without_holdout_ids(recommend.implicit_weights(history, params.implicit), judgements)
             weights = recommend.seed_weights(fold.train, params.not_interested, params.unseen, implicit, params.rating_scale, params.mid_weight, params.pair_spread)
             return cache.score(weights, params, fold.train)
         return score
@@ -348,7 +361,7 @@ def run_holdout(
     related: dict[str, list[str]] = {}
     for title_id, rec in con.execute("SELECT title_id, rec_title_id FROM tmdb_recommendations ORDER BY title_id, rank").fetchall():
         related.setdefault(title_id, []).append(rec)
-    train = {title_id: judgement for title_id, judgement in judgements.items() if not judgement.get("holdout")}
+    train = training_judgements(judgements)
     cache = NeighborCache(graph, sorted(set(train) | set(watched)), catalog)
 
     def result(name: str, scores: np.ndarray) -> HoldoutResult:
@@ -362,7 +375,7 @@ def run_holdout(
         result("baseline: TMDB recs (addon's old rows)", tmdb_scores(graph, train, related, catalog.popularity)),
     ]
     for params in configs:
-        implicit = recommend.implicit_weights(history, params.implicit)
+        implicit = without_holdout_ids(recommend.implicit_weights(history, params.implicit), judgements)
         weights = recommend.seed_weights(train, params.not_interested, params.unseen, implicit, params.rating_scale, params.mid_weight, params.pair_spread)
         results.append(result(params_label(params), cache.score(weights, params, train)))
     return results, positive.size, negative.size
