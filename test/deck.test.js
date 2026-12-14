@@ -207,6 +207,56 @@ test('rerateCard picks the oldest mid rating of a pool title that was never rate
 	assert.equal(deck.rerateCard(pool, ['series'], judgements, now), null)
 })
 
+test('ratingAnchors and pairCard use the mean of re-rated titles', () => {
+	const item = (id) => ({ id, type: 'movie', name: id, year: '2001' })
+	fs.writeFileSync(path.join(cacheDir, 'deck-pool.json'), JSON.stringify({
+		movie: { pagesFetched: 1, items: [item('tt1'), item('tt2')] },
+		series: { pagesFetched: 0, items: [] }
+	}))
+	ratings.judge('alex', 'tt1', { rating: 6 })
+	ratings.rerate('alex', 'tt1', 8)
+	ratings.judge('alex', 'tt2', { rating: 7 })
+	assert.deepEqual(deck.ratingAnchors('alex', 2).movie[7].map((anchor) => anchor.id), ['tt1', 'tt2'])
+	assert.equal(deck.pairCard({ movie: { items: [item('tt1'), item('tt2')] }, series: { items: [] } }, ['movie'], ratings.forProfile('alex')).id, 'pair:tt1:tt2')
+})
+
+test('nextCards stops when discover returns an empty page', async () => {
+	const calls = []
+	const tmdbClient = {
+		discover: async (tmdbType, { page }) => {
+			calls.push(`${tmdbType}:${page}`)
+			return { results: [], total_pages: 0 }
+		},
+		externalIds: async () => ({ imdb_id: 'tt-none' })
+	}
+	assert.deepEqual(await deck.nextCards({ tmdbClient, profile: 'alex', types: ['movie'], count: 3 }), [])
+	await deck.nextCards({ tmdbClient, profile: 'alex', types: ['movie'], count: 3 })
+	assert.deepEqual(calls, ['movie:1'])
+})
+
+test('nextCards retries a page when an external id lookup failed', async () => {
+	let failFirst = true
+	const calls = []
+	const tmdbClient = {
+		discover: async (tmdbType, { page }) => {
+			calls.push(`${tmdbType}:${page}`)
+			return { results: [{ id: 0, title: 'Zero' }, { id: 1, title: 'One' }] }
+		},
+		externalIds: async (tmdbType, id) => {
+			if (id === 0 && failFirst) {
+				failFirst = false
+				throw new Error('TMDB 503')
+			}
+			return { imdb_id: `tt-${id}` }
+		}
+	}
+	const first = await deck.nextCards({ tmdbClient, profile: 'alex', types: ['movie'], count: 2 })
+	assert.deepEqual(first.map((card) => card.id), ['tt-1'])
+	const second = await deck.nextCards({ tmdbClient, profile: 'alex', types: ['movie'], count: 2 })
+	assert.deepEqual(second.map((card) => card.id), ['tt-1', 'tt-0'])
+	assert.deepEqual(calls, ['movie:1', 'movie:1'])
+})
+
 test('pairCard pairs same-rated titles of one type that were never compared', () => {
 	const item = (id, type = 'movie') => ({ id, type, name: id, year: '2001' })
 	const pool = {
